@@ -100,9 +100,3 @@ export async function runApplySuggestion(
     return fail(isStaleBranchError(error) ? { kind: 'stale' } : { kind: 'failed', error }, true)
   }
 }
-
-export const LINES_CHANGED_MESSAGE = 'The lines changed since this suggestion was made.'
-
-export function staleMessage(branch: string): string {
-  return `New commits were pushed to ${branch}. Refresh to see them, then apply.`
-}

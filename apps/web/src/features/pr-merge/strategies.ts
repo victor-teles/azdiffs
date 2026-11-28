@@ -3,24 +3,20 @@
 // its settings (older configurations: useSquashMerge). Without such a policy, or with
 // settings this cannot read, every type is offered and Azure DevOps has the last word.
 import { MERGE_STRATEGIES, type MergeStrategy, type PolicyEvaluation } from '@azdiffs/azure-devops'
+import { messages } from '../../i18n/index.ts'
 
 /** The policy type id of "Require a merge strategy". */
 export const MERGE_STRATEGY_POLICY_TYPE_ID = 'fa4e907d-c16b-4a4c-9dfa-4916e5d171ab'
 const MERGE_STRATEGY_POLICY_NAME = 'require a merge strategy'
 
-export const MERGE_STRATEGY_LABELS: Readonly<Record<MergeStrategy, string>> = {
-  noFastForward: 'Merge (no fast-forward)',
-  squash: 'Squash commit',
-  rebase: 'Rebase and fast-forward',
-  rebaseMerge: 'Semi-linear merge',
+/** A merge type's name, in the page's language. */
+export function mergeStrategyLabel(strategy: MergeStrategy): string {
+  return messages().merge.strategies[strategy]
 }
 
 /** How the summary sentence names each type: "Merge a into b with …". */
-export const MERGE_STRATEGY_PHRASES: Readonly<Record<MergeStrategy, string>> = {
-  noFastForward: 'a merge commit (no fast-forward)',
-  squash: 'a squash commit',
-  rebase: 'rebase and fast-forward',
-  rebaseMerge: 'a semi-linear merge',
+export function mergeStrategyPhrase(strategy: MergeStrategy): string {
+  return messages().merge.strategyPhrases[strategy]
 }
 
 const SETTING_KEYS: Readonly<Record<MergeStrategy, string>> = {

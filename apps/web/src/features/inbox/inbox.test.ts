@@ -1,10 +1,11 @@
-import { describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, test } from 'bun:test'
 import {
   type PullRequest,
   type Reviewer,
   toCreatedByMe,
   toReviewQueue,
 } from '@azdiffs/azure-devops'
+import { setLocale } from '../../i18n/locale.ts'
 import {
   createdRows,
   filterRows,
@@ -138,6 +139,33 @@ describe('row details', () => {
       { pullRequest: pr(2), vote: 0, group: 'not-voted', isRequired: false },
     ])
     expect(plain && rowBadges(plain)).toEqual([])
+  })
+})
+
+describe('row details in another language', () => {
+  afterEach(() => setLocale('en'))
+
+  test('pt-BR vote summary counts each vote in its own plural', () => {
+    setLocale('pt-BR')
+    expect(voteSummary(pr(1, { reviewers: [] }))).toBe('Sem revisores')
+    expect(
+      voteSummary(
+        pr(1, {
+          reviewers: [reviewer('a', 10), reviewer('b', 5), reviewer('c', -5), reviewer('d', -10)],
+        }),
+      ),
+    ).toBe('2 aprovações · 1 aguardando · 1 rejeição')
+  })
+
+  test('es badges', () => {
+    setLocale('es')
+    const [row] = reviewRows('contoso', [
+      { pullRequest: pr(1, { isDraft: true }), vote: 5, group: 'approved', isRequired: false },
+    ])
+    expect(row && rowBadges(row).map((badge) => badge.label)).toEqual([
+      'Borrador',
+      'Aprobaste con sugerencias',
+    ])
   })
 })
 

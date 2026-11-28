@@ -5,15 +5,13 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useId, useRef, useState } from 'react'
 import { CheckIcon, ChevronDownIcon } from '../../../components/ui/icons.tsx'
 import { MENU_SURFACE } from '../../../components/ui/menu.tsx'
+import { useT } from '../../../i18n/index.ts'
 import { clientFor } from '../../../lib/azure-devops.ts'
 import { type PullRequestLocation, pullRequestKeys } from '../../pull-request/queries.ts'
 import { useCurrentUser } from '../../session/queries.ts'
 import { credentialMethod } from '../../session/session.ts'
-import { sameId, VOTE_OPTIONS, voteOption, withVote } from '../votes.ts'
+import { sameId, voteOption, voteOptions, withVote } from '../votes.ts'
 import { describeWriteError } from '../write-errors.ts'
-
-/** The votes the menu offers as a choice; "Reset feedback" follows them. */
-const CHOICES = VOTE_OPTIONS.filter((option) => option.vote !== VOTES.none)
 
 const MENU_ITEM =
   'flex w-full items-center gap-2 rounded-[6px] px-2 py-1.5 text-left text-[13px] text-fg outline-none hover:bg-hover focus:bg-hover aria-disabled:cursor-not-allowed aria-disabled:text-muted'
@@ -28,10 +26,12 @@ export function VoteControl({
   location: PullRequestLocation
   pullRequest: PullRequest
 }) {
+  const t = useT()
   const user = useCurrentUser(location.organization)
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  // The failure itself: its words are chosen while rendering, in the page's language.
+  const [error, setError] = useState<{ failure: unknown } | null>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   const items = useRef<(HTMLButtonElement | null)[]>([])
@@ -76,15 +76,7 @@ export function VoteControl({
           current === undefined ? current : withVote(current, me, context.previous),
         )
       }
-      const problem = describeWriteError(failure, {
-        repository: pullRequest.repository.name,
-        method: credentialMethod(location.organization),
-      })
-      setError(
-        problem.kind === 'sign-in'
-          ? 'Azure DevOps did not accept the sign-in; your vote was not saved. Reload to sign in again.'
-          : problem.message,
-      )
+      setError({ failure })
     },
   })
 
@@ -94,6 +86,21 @@ export function VoteControl({
       ? 0
       : (pullRequest.reviewers.find((entry) => sameId(entry.id, me.id))?.vote ?? 0)
   const currentOption = voteOption(current)
+  /** The votes the menu offers as a choice; "Reset feedback" follows them. */
+  const choices = voteOptions().filter((option) => option.vote !== VOTES.none)
+  const problem =
+    error === null
+      ? null
+      : describeWriteError(error.failure, {
+          repository: pullRequest.repository.name,
+          method: credentialMethod(location.organization),
+        })
+  const errorText =
+    problem === null
+      ? null
+      : problem.kind === 'sign-in'
+        ? t.review.voteControl.signInFailed
+        : problem.message
   // Buttons stay focusable while a vote is in flight (focus returns to the menu button);
   // a second vote waits until the first one settled.
   const disabled = me === undefined
@@ -111,7 +118,9 @@ export function VoteControl({
     if (!open) return
     const index = Math.max(
       0,
-      CHOICES.findIndex((option) => option.vote === current),
+      voteOptions()
+        .filter((option) => option.vote !== VOTES.none)
+        .findIndex((option) => option.vote === current),
     )
     items.current[index]?.focus()
     const onPointerDown = (event: PointerEvent) => {
@@ -149,9 +158,9 @@ export function VoteControl({
   const showState = current !== VOTES.none && !approved
   return (
     <div className="relative flex items-center gap-2" data-testid="vote-control">
-      {error !== null && (
-        <p role="alert" className="max-w-[16rem] truncate text-xs text-danger" title={error}>
-          {error}
+      {errorText !== null && (
+        <p role="alert" className="max-w-[16rem] truncate text-xs text-danger" title={errorText}>
+          {errorText}
         </p>
       )}
       <div className="flex items-center">
@@ -165,7 +174,7 @@ export function VoteControl({
           data-testid="vote-approve"
         >
           <CheckIcon className="size-3.5" />
-          {approved ? 'Approved' : 'Approve'}
+          {approved ? t.review.votes.approved.state : t.review.votes.approved.action}
         </button>
         <button
           ref={trigger}
@@ -176,8 +185,8 @@ export function VoteControl({
           aria-controls={open ? menuId : undefined}
           aria-label={
             showState && currentOption !== undefined
-              ? `Your vote: ${currentOption.state}. Other votes`
-              : 'Other votes'
+              ? t.review.voteControl.yourVote(currentOption.state)
+              : t.review.voteControl.otherVotes
           }
           disabled={disabled}
           onClick={() => setOpen((value) => !value)}
@@ -202,12 +211,12 @@ export function VoteControl({
           ref={menu}
           id={menuId}
           role="menu"
-          aria-label="Vote"
+          aria-label={t.review.voteControl.menu}
           tabIndex={-1}
           onKeyDown={onMenuKeyDown}
           className={`absolute top-[calc(100%+6px)] right-0 w-60 ${MENU_SURFACE}`}
         >
-          {CHOICES.map((option, index) => (
+          {choices.map((option, index) => (
             <button
               key={option.vote}
               ref={(element) => {
@@ -230,7 +239,7 @@ export function VoteControl({
           {/* Reset is an action, not one of the votes; with no vote there is nothing to reset. */}
           <button
             ref={(element) => {
-              items.current[CHOICES.length] = element
+              items.current[choices.length] = element
             }}
             type="button"
             role="menuitem"
@@ -240,7 +249,7 @@ export function VoteControl({
             className={MENU_ITEM}
           >
             <span aria-hidden="true" className="w-4" />
-            Reset feedback
+            {t.review.votes.none.action}
           </button>
         </div>
       )}

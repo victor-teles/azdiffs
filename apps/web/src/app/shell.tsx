@@ -3,10 +3,12 @@
 import { Link } from '@tanstack/react-router'
 import type { CSSProperties, ReactNode } from 'react'
 import { SessionIndicator } from '../features/session/session-indicator.tsx'
+import { useT } from '../i18n/index.ts'
+import { LanguageMenu } from '../i18n/language-menu.tsx'
 
 export function AppFrame({
   sidebar,
-  sidebarLabel = 'Sidebar',
+  sidebarLabel,
   sidebarWidth = 260,
   sidebarId,
   afterSidebar,
@@ -23,11 +25,12 @@ export function AppFrame({
   topBar?: ReactNode
   children: ReactNode
 }) {
+  const t = useT()
   return (
     <div className="flex h-full min-h-0 bg-canvas">
       {sidebar !== undefined && (
         <aside
-          aria-label={sidebarLabel}
+          aria-label={sidebarLabel ?? t.common.sidebar}
           {...(sidebarId === undefined ? {} : { id: sidebarId })}
           className="flex h-full min-h-0 shrink-0 flex-col border-r border-border bg-sidebar"
           style={{ width: sidebarWidth } satisfies CSSProperties}
@@ -54,8 +57,11 @@ export function SidebarLayout({ top, children }: { top?: ReactNode; children: Re
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-[52px] shrink-0 items-center gap-2 px-3">{top ?? <Brand />}</div>
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>
-      <div className="shrink-0 border-t border-border px-3 py-2.5">
-        <SessionIndicator />
+      <div className="flex shrink-0 items-center gap-2 border-t border-border px-3 py-2.5">
+        <div className="min-w-0 flex-1">
+          <SessionIndicator />
+        </div>
+        <LanguageMenu />
       </div>
     </div>
   )
@@ -108,8 +114,9 @@ export function PageMessage({ title, children }: { title: string; children: Reac
 
 /** Breadcrumb parts separated by a slash, as in the top bar. */
 export function Breadcrumbs({ children }: { children: ReactNode }) {
+  const t = useT()
   return (
-    <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-[13px]">
+    <nav aria-label={t.common.breadcrumb} className="flex min-w-0 items-center gap-2 text-[13px]">
       {children}
     </nav>
   )

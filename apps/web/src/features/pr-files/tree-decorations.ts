@@ -1,6 +1,7 @@
 // What a file row of the tree shows in its decoration lane (pure): `+n −m` in the
 // addition / deletion colors and, once viewed, a check; the title says it in words.
 import type { FileTreeRowDecoration } from '@pierre/trees'
+import { messages } from '../../i18n/index.ts'
 
 /** A text decoration (the tree's text variant), with colored parts and a title. */
 export type TextDecoration = FileTreeRowDecoration & {
@@ -18,6 +19,7 @@ export function rowDecoration(
   stats: { additions: number; deletions: number } | null | undefined,
   viewed: boolean,
 ): TextDecoration | null {
+  const words = messages().files.tree
   const parts: { text: string; color: string }[] = []
   const titles: string[] = []
   if (stats !== null && stats !== undefined) {
@@ -30,13 +32,11 @@ export function rowDecoration(
         color: DELETED_COLOR,
       })
     }
-    titles.push(
-      `${stats.additions} ${stats.additions === 1 ? 'addition' : 'additions'}, ${stats.deletions} ${stats.deletions === 1 ? 'deletion' : 'deletions'}`,
-    )
+    titles.push(words.lineCounts(stats.additions, stats.deletions))
   }
   if (viewed) {
     parts.push({ text: `${parts.length > 0 ? '\u00a0' : ''}✓`, color: VIEWED_COLOR })
-    titles.unshift('Viewed')
+    titles.unshift(words.viewed)
   }
   if (parts.length === 0) return null
   return { text: parts.map((part) => part.text).join(''), parts, title: titles.join(' · ') }

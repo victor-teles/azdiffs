@@ -1,6 +1,8 @@
 // How the Conflicts tab names things (pure). Branches, never "ours/theirs" or "source/target"
 // alone (Plan 013, principle 1).
 import type { Conflict } from '@azdiffs/azure-devops'
+import { formatShortDate } from '../../i18n/format.ts'
+import { messages } from '../../i18n/index.ts'
 import type { Side } from './merge3.ts'
 import type { AutoMark } from './safe.ts'
 
@@ -42,35 +44,36 @@ export function branchNames(source: string, target: string): BranchNames {
 /** The conflict's kind in words, naming branches by their short names. */
 export function conflictTypeText(conflict: Conflict, names: BranchNames): string {
   const { source, target } = names.short
+  const type = messages().conflicts.type
   switch (conflict.type) {
     case 'editEdit':
-      return 'Both changed'
+      return type.editEdit
     case 'addAdd':
-      return 'Added on both'
+      return type.addAdd
     case 'editDelete':
-      return `Changed in ${source}, deleted in ${target}`
+      return type.editDelete(source, target)
     case 'deleteEdit':
-      return `Deleted in ${source}, changed in ${target}`
+      return type.deleteEdit(source, target)
     case 'rename1to2':
-      return 'Renamed differently on each side'
+      return type.rename1to2
     case 'rename2to1':
-      return 'Two files renamed to the same name'
+      return type.rename2to1
     case 'renameRename':
-      return 'Renamed on both sides'
+      return type.renameRename
     case 'renameAdd':
-      return `Renamed in ${source}, added in ${target}`
+      return type.renameAdd(source, target)
     case 'addRename':
-      return `Added in ${source}, renamed in ${target}`
+      return type.addRename(source, target)
     case 'renameDelete':
-      return `Renamed in ${source}, deleted in ${target}`
+      return type.renameDelete(source, target)
     case 'deleteRename':
-      return `Deleted in ${source}, renamed in ${target}`
+      return type.deleteRename(source, target)
     case 'directoryFile':
     case 'fileDirectory':
     case 'directoryChild':
-      return 'A file and a folder share this name'
+      return type.fileAndFolder
     case 'none':
-      return 'A conflict azdiffs cannot read'
+      return type.unreadable
   }
 }
 
@@ -81,7 +84,7 @@ export function unsupportedDetail(conflict: Conflict, names: BranchNames): strin
   const source = name(conflict.sourceNewPath)
   const target = name(conflict.targetNewPath)
   if (conflict.type === 'rename1to2' && source !== null && target !== null) {
-    return `${names.short.source} renamed it to ${source}, ${names.short.target} to ${target}.`
+    return messages().conflicts.type.renamedApart(names.short.source, source, names.short.target, target)
   }
   return conflictTypeText(conflict, names)
 }
@@ -89,15 +92,16 @@ export function unsupportedDetail(conflict: Conflict, names: BranchNames): strin
 /** How a saved resolution reads ("Kept feature's version"), or null when there is none. */
 export function resolutionText(conflict: Conflict, names: BranchNames): string | null {
   const { source, target } = names.short
+  const words = messages().conflicts.resolution
   if (conflict.kind === 'content') {
     switch (conflict.mergeType) {
       case 'takeSourceContent':
-        return `Used ${source}'s file`
+        return words.usedFile(source)
       case 'takeTargetContent':
-        return `Used ${target}'s file`
+        return words.usedFile(target)
       case 'userMerged':
       case 'autoMerged':
-        return 'Merged content'
+        return words.merged
       case 'undecided':
         return null
     }
@@ -107,37 +111,39 @@ export function resolutionText(conflict: Conflict, names: BranchNames): string |
     const keeps = (conflict.type === 'editDelete') === (conflict.action === 'pickSourceAction')
     if (keeps) {
       const owner = conflict.type === 'editDelete' ? source : target
-      return `Kept the file, ${owner}'s version`
+      return words.keptFile(owner)
     }
-    return 'Deleted the file'
+    return words.deletedFile
   }
   return null
 }
 
 /** Why "Fill safe choices" decided a block, in branch names. */
 export function autoText(mark: AutoMark, names: BranchNames): string {
+  const auto = messages().conflicts.auto
   switch (mark.reason) {
     case 'different-lines':
-      return 'The branches changed different lines: combined'
+      return auto.differentLines
     case 'same-change':
-      return `Same change on both; kept ${names.short.target}'s formatting`
+      return auto.sameChange(names.short.target)
     case 'formatting-only': {
       const dropped = mark.dropped ?? 'source'
       const kept = dropped === 'source' ? 'target' : 'source'
-      return `${names.short[dropped]} only changed whitespace here; used ${names.short[kept]}`
+      return auto.formattingOnly(names.short[dropped], names.short[kept])
     }
   }
 }
 
-/** "2 min ago", "3 h ago", "Nov 26". */
+/** "2 min ago", "3 h ago", "Nov 26" (in the page's language). */
 export function ago(iso: string | null, now: number = Date.now()): string {
   if (iso === null) return ''
   const time = Date.parse(iso)
   if (Number.isNaN(time)) return ''
+  const words = messages().conflicts.ago
   const minutes = Math.max(0, Math.round((now - time) / 60_000))
-  if (minutes < 1) return 'just now'
-  if (minutes < 60) return `${minutes} min ago`
+  if (minutes < 1) return words.justNow
+  if (minutes < 60) return words.minutes(minutes)
   const hours = Math.round(minutes / 60)
-  if (hours < 24) return `${hours} h ago`
-  return new Date(time).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+  if (hours < 24) return words.hours(hours)
+  return formatShortDate(time)
 }

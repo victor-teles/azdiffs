@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { SECONDARY_BUTTON } from '../../../components/ui/controls.tsx'
+import { useT } from '../../../i18n/index.ts'
 import { SHORTCUTS, type Shortcut } from '../keyboard.ts'
 
 /** The `?` dialog. A native modal dialog: focus stays inside, Esc closes it. */
@@ -12,6 +13,7 @@ export function ShortcutHelp({
   onClose(): void
   shortcuts?: readonly Shortcut[]
 }) {
+  const t = useT()
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const element = dialog.current
@@ -27,7 +29,7 @@ export function ShortcutHelp({
       className="m-auto w-[22rem] rounded-[12px] border border-border bg-surface p-5 text-fg shadow-[var(--azd-shadow)] backdrop:bg-black/50"
     >
       <h2 id="azd-shortcuts-title" className="mb-4 text-[15px] font-semibold text-fg-strong">
-        Keyboard shortcuts
+        {t.files.shortcuts.title}
       </h2>
       <dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 text-[13px]">
         {shortcuts.map((shortcut) => (
@@ -37,14 +39,14 @@ export function ShortcutHelp({
                 {shortcut.keys}
               </kbd>
             </dt>
-            <dd className="text-muted">{shortcut.description}</dd>
+            <dd className="text-muted">{shortcut.description(t)}</dd>
           </div>
         ))}
       </dl>
-      <p className="mt-4 text-xs text-muted">Shortcuts are off while typing in a field.</p>
+      <p className="mt-4 text-xs text-muted">{t.files.shortcuts.typingNote}</p>
       <form method="dialog" className="mt-3 text-right">
         <button type="submit" className={SECONDARY_BUTTON}>
-          Close
+          {t.files.shortcuts.close}
         </button>
       </form>
     </dialog>

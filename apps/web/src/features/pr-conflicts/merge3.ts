@@ -5,6 +5,7 @@
 // branch changed, combine edits that touch different lines, and build a result from lines
 // picked on either side.
 import { diffArrays, diffWordsWithSpace } from 'diff'
+import { messages } from '../../i18n/index.ts'
 
 export type Side = 'source' | 'target'
 
@@ -285,13 +286,13 @@ function overlaps(a: Hunk, b: Hunk): boolean {
  */
 export function combine(region: ConflictRegion): CombineResult {
   if (!region.hasBase) {
-    return { ok: false, reason: 'No common version to combine from' }
+    return { ok: false, reason: messages().conflicts.combine.noBase }
   }
   for (const a of region.sourceHunks) {
     for (const b of region.targetHunks) {
       if (overlaps(a, b)) {
         const line = region.baseLine + Math.max(a.start, b.start)
-        return { ok: false, reason: `Both changed line ${line}` }
+        return { ok: false, reason: messages().conflicts.combine.sameLine(line) }
       }
     }
   }

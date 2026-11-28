@@ -5,7 +5,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ApiRoute } from '../server.ts'
 import { isTokenRequestAllowed } from '../token-guard.ts'
-import { buildSummaryPrompt, type SkippedFile, type SkipReason } from './prompt.ts'
+import {
+  buildSummaryPrompt,
+  SUMMARY_LANGUAGES,
+  type SkippedFile,
+  type SkipReason,
+  type SummaryLanguage,
+} from './prompt.ts'
 import type { Summarizer } from './run-tool.ts'
 import { type AiToolId, type AiToolInfo, type DetectedTool, toolInfo } from './tools.ts'
 
@@ -62,6 +68,7 @@ export interface SummaryResponse {
   generatedAt: string
   iterationId: number
   sourceCommit: string
+  language: SummaryLanguage
   coverage: SummaryCoverage
 }
 
@@ -78,6 +85,8 @@ export interface SummaryRequest {
   /** Files in the diff. */
   includedFiles: number
   skipped: SkippedFile[]
+  /** The language to write the summary in; `en` when the page does not say. */
+  language: SummaryLanguage
   /** Answer from the cache only; never runs a tool. */
   cachedOnly: boolean
   /** Run again even when a summary of this update is cached. */
@@ -156,6 +165,7 @@ export function createAiRoutes(options: AiRoutesOptions): ApiRoute[] {
           generatedAt: new Date((options.now ?? Date.now)()).toISOString(),
           iterationId: parsed.iterationId,
           sourceCommit: parsed.sourceCommit,
+          language: parsed.language,
           coverage: coverageOf(parsed),
         }
         cache.set(parsed, tool.id, result)
@@ -181,6 +191,7 @@ function promptFor(request: SummaryRequest): string {
     sourceBranch: request.sourceBranch,
     skipped: request.skipped,
     patch: request.patch,
+    language: request.language,
   })
 }
 
@@ -206,9 +217,17 @@ interface SummaryCache {
   set(request: SummaryRequest, tool: AiToolId, value: SummaryResponse): void
 }
 
+/** Per language too: a summary in another language is not this reader's summary. */
 function pullRequestKey(request: SummaryRequest, tool: AiToolId): string {
   const { organization, project, repository, pullRequestId } = request.pullRequest
-  return JSON.stringify([tool, organization.toLowerCase(), project, repository, pullRequestId])
+  return JSON.stringify([
+    tool,
+    request.language,
+    organization.toLowerCase(),
+    project,
+    repository,
+    pullRequestId,
+  ])
 }
 
 /** An update's content never changes, so the diff itself is not part of the key. */
@@ -286,7 +305,12 @@ export function parseSummaryRequest(raw: string): SummaryRequest | 'invalid' | '
   const pr = body.pullRequest
   const cachedOnly = flag(body.cachedOnly)
   const regenerate = flag(body.regenerate)
+  const language =
+    body.language === undefined
+      ? 'en'
+      : SUMMARY_LANGUAGES.find((candidate) => candidate === body.language)
   if (
+    language === undefined ||
     !text(body.tool, 32, 1) ||
     !text(pr.organization, MAX_NAME, 1) ||
     !text(pr.project, MAX_NAME, 1) ||
@@ -333,6 +357,7 @@ export function parseSummaryRequest(raw: string): SummaryRequest | 'invalid' | '
     patch: body.patch,
     includedFiles: body.includedFiles,
     skipped,
+    language,
     cachedOnly,
     regenerate,
   }

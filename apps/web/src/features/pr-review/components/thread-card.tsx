@@ -6,13 +6,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { type CodeBlockInfo, Markdown } from '../../../components/markdown.tsx'
 import { Avatar, SMALL_BUTTON as SMALL_BUTTON_FRAMED } from '../../../components/ui/controls.tsx'
 import { ChevronDownIcon, ChevronRightIcon } from '../../../components/ui/icons.tsx'
+import { useT } from '../../../i18n/index.ts'
 import { absoluteTime, relativeTime } from '../../../lib/relative-time.ts'
-import {
-  anchorThread,
-  isResolved,
-  THREAD_STATUS_LABELS,
-  visibleComments,
-} from '../../pr-files/thread-anchors.ts'
+import { anchorThread, isResolved, visibleComments } from '../../pr-files/thread-anchors.ts'
 import { editKey, replyKey, threadKey } from '../anchors.ts'
 import { withMentionNames } from '../mentions.ts'
 import { type ReviewController, useReview } from '../review-controller.tsx'
@@ -41,6 +37,7 @@ const SMALL_BUTTON =
   'rounded-md px-1.5 py-0.5 text-xs text-muted hover:bg-hover hover:text-fg disabled:cursor-not-allowed disabled:opacity-50'
 
 function StatusChip({ thread }: { thread: CommentThread }) {
+  const statuses = useT().review.thread.statuses
   if (thread.status === null) return null
   const resolved = isResolved(thread.status)
   return (
@@ -49,13 +46,14 @@ function StatusChip({ thread }: { thread: CommentThread }) {
       data-testid="thread-status"
     >
       <span aria-hidden="true">{resolved ? '✓' : '●'}</span>
-      {THREAD_STATUS_LABELS[thread.status]}
+      {statuses[thread.status]}
     </span>
   )
 }
 
 /** One thread: its first comment, replies indented. Resolved threads start as one line. */
 export function ThreadCard({ thread, label }: { thread: CommentThread; label?: string }) {
+  const words = useT().review.thread
   const review = useReview()
   const comments = visibleComments(thread)
   const [expanded, setExpanded] = useState(() => !isResolved(thread.status))
@@ -69,7 +67,7 @@ export function ThreadCard({ thread, label }: { thread: CommentThread; label?: s
       data-testid="thread"
       data-thread-id={sending ? undefined : thread.id}
       data-sending={sending ? 'true' : undefined}
-      aria-label={label ?? `Comment thread by ${first.author.displayName}`}
+      aria-label={label ?? words.threadBy(first.author.displayName)}
       aria-busy={sending}
     >
       <header className="flex min-w-0 items-center gap-2 px-3 py-2">
@@ -86,7 +84,7 @@ export function ThreadCard({ thread, label }: { thread: CommentThread; label?: s
               <ChevronRightIcon className="size-3.5" />
             )}
           </span>
-          <span className="sr-only">{expanded ? 'Collapse thread' : 'Expand thread'}</span>
+          <span className="sr-only">{expanded ? words.collapse : words.expand}</span>
           <Avatar name={first.author.displayName} size="sm" />
           <span className="shrink-0 font-medium">{first.author.displayName}</span>
           <time
@@ -99,14 +97,12 @@ export function ThreadCard({ thread, label }: { thread: CommentThread; label?: s
           {!expanded && (
             <span className="min-w-0 truncate text-muted">
               {plainSummary(withMentionNames(first.content, thread.identities))}
-              {replies.length > 0
-                ? ` · ${replies.length} ${replies.length === 1 ? 'reply' : 'replies'}`
-                : ''}
+              {replies.length > 0 ? ` · ${words.replyCount(replies.length)}` : ''}
             </span>
           )}
         </button>
         {sending ? (
-          <span className="text-xs text-muted">Sending…</span>
+          <span className="text-xs text-muted">{words.sending}</span>
         ) : (
           <StatusChip thread={thread} />
         )}
@@ -140,6 +136,7 @@ function CommentMeta({
   thread: CommentThread
   review: ReviewController | null
 }) {
+  const words = useT().review.thread
   return (
     <p className="mb-1 flex items-center gap-2">
       <Avatar name={comment.author.displayName} size="sm" />
@@ -151,7 +148,7 @@ function CommentMeta({
       >
         {relativeTime(comment.publishedDate)}
       </time>
-      {isTemporary(comment.id) && <span className="text-xs text-muted">Sending…</span>}
+      {isTemporary(comment.id) && <span className="text-xs text-muted">{words.sending}</span>}
       {review !== null && <OwnCommentActions thread={thread} comment={comment} review={review} />}
     </p>
   )
@@ -208,6 +205,7 @@ function CommentEditor({
   comment: ThreadComment
   review: ReviewController
 }) {
+  const words = useT().review.thread
   const key = editKey(thread.id, comment.id)
   const busy = useReviewUi(review.store, (state) => state.busy.has(key))
   const error = useReviewUi(review.store, (state) => state.errors.get(key))
@@ -219,9 +217,9 @@ function CommentEditor({
         suggestion={suggestion}
         drafts={review.drafts}
         draftKey={key}
-        label="Edit comment"
+        label={words.editComment}
         initialText={comment.content}
-        submitLabel="Save"
+        submitLabel={words.save}
         busy={busy}
         autoFocus={focus}
         onFocused={() => review.store.update(() => ({ focus: null }))}
@@ -253,6 +251,7 @@ function OwnCommentActions({
   comment: ThreadComment
   review: ReviewController
 }) {
+  const words = useT().review.thread
   const [confirming, setConfirming] = useState(false)
   const busy = useReviewUi(review.store, (state) => state.busy.has(threadKey(thread.id)))
   const deleteButton = useRef<HTMLButtonElement>(null)
@@ -271,7 +270,7 @@ function OwnCommentActions({
   if (confirming) {
     return (
       <span className="ml-auto flex items-center gap-1.5 text-xs">
-        <span role="alert">Delete this comment?</span>
+        <span role="alert">{words.deleteQuestion}</span>
         <button
           ref={confirmButton}
           type="button"
@@ -281,7 +280,7 @@ function OwnCommentActions({
             review.remove(thread, comment)
           }}
         >
-          Delete
+          {words.delete}
         </button>
         <button
           type="button"
@@ -294,7 +293,7 @@ function OwnCommentActions({
             if (event.key === 'Escape') setConfirming(false)
           }}
         >
-          Cancel
+          {words.cancel}
         </button>
       </span>
     )
@@ -305,20 +304,20 @@ function OwnCommentActions({
         type="button"
         className={SMALL_BUTTON}
         disabled={busy}
-        aria-label="Edit comment"
+        aria-label={words.editComment}
         onClick={() => review.setEditing(thread.id, comment.id, true)}
       >
-        Edit
+        {words.edit}
       </button>
       <button
         ref={deleteButton}
         type="button"
         className={SMALL_BUTTON}
         disabled={busy}
-        aria-label="Delete comment"
+        aria-label={words.deleteComment}
         onClick={() => setConfirming(true)}
       >
-        Delete
+        {words.delete}
       </button>
     </span>
   )
@@ -326,6 +325,7 @@ function OwnCommentActions({
 
 /** Reply box, Resolve / Reopen, and the status control. */
 function ThreadFooter({ thread, review }: { thread: CommentThread; review: ReviewController }) {
+  const words = useT().review.thread
   const key = replyKey(thread.id)
   const open = useReviewUi(review.store, (state) => state.replies.has(thread.id))
   const replyBusy = useReviewUi(review.store, (state) => state.busy.has(key))
@@ -349,14 +349,14 @@ function ThreadFooter({ thread, review }: { thread: CommentThread; review: Revie
           suggestion={suggestion}
           drafts={review.drafts}
           draftKey={key}
-          label="Reply"
-          placeholder="Reply (Markdown)"
-          submitLabel="Reply"
+          label={words.reply}
+          placeholder={words.replyPlaceholder}
+          submitLabel={words.reply}
           secondary={
             resolved
               ? undefined
               : {
-                  label: 'Reply & resolve',
+                  label: words.replyAndResolve,
                   onSubmit: (text) => review.reply(thread, text, { resolve: true }),
                 }
           }
@@ -385,11 +385,11 @@ function ThreadFooter({ thread, review }: { thread: CommentThread; review: Revie
             ref={opener}
             type="button"
             disabled={full}
-            title={full ? 'This thread has reached 500 comments' : undefined}
+            title={full ? words.full : undefined}
             onClick={() => review.setReplyOpen(thread.id, true)}
             className="h-7 min-w-0 flex-1 rounded-[7px] border border-border bg-canvas px-2.5 text-left text-xs text-muted hover:border-border-strong hover:text-fg disabled:opacity-50"
           >
-            Reply…
+            {words.replyOpener}
           </button>
         )}
         <span className={`flex items-center gap-2 ${showComposer ? 'ml-auto' : ''}`}>
@@ -399,10 +399,10 @@ function ThreadFooter({ thread, review }: { thread: CommentThread; review: Revie
             disabled={statusBusy}
             onClick={() => review.setStatus(thread, resolved ? 'active' : 'fixed')}
           >
-            {resolved ? 'Reopen' : 'Resolve'}
+            {resolved ? words.reopen : words.resolve}
           </button>
           <label className="sr-only" htmlFor={`status-${thread.id}`}>
-            Thread status
+            {words.status}
           </label>
           <select
             id={`status-${thread.id}`}
@@ -416,12 +416,12 @@ function ThreadFooter({ thread, review }: { thread: CommentThread; review: Revie
           >
             {thread.status !== null && !STATUS_CHOICES.includes(thread.status) && (
               <option value={thread.status} disabled>
-                {THREAD_STATUS_LABELS[thread.status]}
+                {words.statuses[thread.status]}
               </option>
             )}
             {STATUS_CHOICES.map((choice) => (
               <option key={choice} value={choice}>
-                {THREAD_STATUS_LABELS[choice]}
+                {words.statuses[choice]}
               </option>
             ))}
           </select>

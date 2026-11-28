@@ -1,6 +1,7 @@
 // Policy evaluations and pull request statuses → one list of checks, its order and its
 // summary sentence (pure). This is the one place that maps their states.
 import type { PolicyEvaluation, PullRequestStatusEntry } from '@azdiffs/azure-devops'
+import { getLocale, type Locale, messages } from '../../i18n/index.ts'
 
 export type CheckState = 'failed' | 'running' | 'pending' | 'passed'
 
@@ -33,17 +34,20 @@ const STATUS_STATES: Readonly<Record<string, CheckState>> = {
 }
 
 /** `settings.displayName` (builds carry their own name), else the policy type's name. */
-export function policyName(evaluation: PolicyEvaluation): string {
+export function policyName(evaluation: PolicyEvaluation, locale: Locale = getLocale()): string {
   const own = evaluation.configuration.settings.displayName
   if (typeof own === 'string' && own.trim().length > 0) return own.trim()
   const type = evaluation.configuration.type.displayName.trim()
-  return type.length > 0 ? type : 'Policy'
+  return type.length > 0 ? type : messages(locale).overview.checks.policyFallback
 }
 
 /** `genre/name`, or the name alone when there is no genre. */
-export function statusName(status: PullRequestStatusEntry): string {
+export function statusName(
+  status: PullRequestStatusEntry,
+  locale: Locale = getLocale(),
+): string {
   const { genre, name } = status.context
-  const label = name.trim().length > 0 ? name.trim() : 'Status'
+  const label = name.trim().length > 0 ? name.trim() : messages(locale).overview.checks.statusFallback
   return genre.trim().length > 0 ? `${genre.trim()}/${label}` : label
 }
 
@@ -75,6 +79,7 @@ function buildUrl(evaluation: PolicyEvaluation, links: CheckLinks): string | und
 export function checksFromEvaluations(
   evaluations: readonly PolicyEvaluation[],
   links: CheckLinks,
+  locale: Locale = getLocale(),
 ): Check[] {
   const checks: Check[] = []
   for (const evaluation of evaluations) {
@@ -84,14 +89,14 @@ export function checksFromEvaluations(
     if (state === undefined) continue // notApplicable, or a status this version does not know.
     const check: Check = {
       id: `policy:${evaluation.evaluationId || config.id}`,
-      name: policyName(evaluation),
+      name: policyName(evaluation, locale),
       state,
       blocking: config.isBlocking,
       source: 'policy',
     }
     const url = buildUrl(evaluation, links)
     if (url !== undefined) check.url = url
-    if (evaluation.context?.isExpired === true) check.detail = 'Expired'
+    if (evaluation.context?.isExpired === true) check.detail = messages(locale).overview.checks.expired
     checks.push(check)
   }
   return checks
@@ -101,7 +106,10 @@ export function checksFromEvaluations(
  * Statuses as checks: the latest one per context (Azure DevOps keeps every status posted,
  * one per push). Not-applicable ones are dropped.
  */
-export function checksFromStatuses(statuses: readonly PullRequestStatusEntry[]): Check[] {
+export function checksFromStatuses(
+  statuses: readonly PullRequestStatusEntry[],
+  locale: Locale = getLocale(),
+): Check[] {
   const latest = new Map<string, PullRequestStatusEntry>()
   for (const status of statuses) {
     const key = `${status.context.genre.toLowerCase()}/${status.context.name.toLowerCase()}`
@@ -114,7 +122,7 @@ export function checksFromStatuses(statuses: readonly PullRequestStatusEntry[]):
     if (state === undefined) continue
     const check: Check = {
       id: `status:${status.context.genre}/${status.context.name}`,
-      name: statusName(status),
+      name: statusName(status, locale),
       state,
       blocking: false,
       source: 'status',
@@ -165,23 +173,16 @@ export function summarizeChecks(checks: readonly Check[]): ChecksSummary {
   const required = checks.filter((check) => check.blocking)
   const requiredNotPassed = required.filter((check) => check.state !== 'passed').length
   const failed = checks.filter((check) => check.state === 'failed').length
+  const words = messages().overview.checks
   let text: string
-  if (checks.length === 0) text = 'No checks'
-  else if (required.length === 0) text = 'No required checks'
-  else if (requiredNotPassed === 0) text = 'All required checks passed'
-  else
-    text = `${requiredNotPassed} of ${required.length} required ${required.length === 1 ? 'check' : 'checks'} not passed`
+  if (checks.length === 0) text = words.none
+  else if (required.length === 0) text = words.noneRequired
+  else if (requiredNotPassed === 0) text = words.allPassed
+  else text = words.notPassed(requiredNotPassed, required.length)
   return { required: required.length, requiredNotPassed, failed, text }
 }
 
 /** Whether checks are still moving (refreshed faster while they are). */
 export function hasActiveChecks(checks: readonly Check[]): boolean {
   return checks.some((check) => check.state === 'running' || check.state === 'pending')
-}
-
-export const CHECK_STATE_LABELS: Readonly<Record<CheckState, string>> = {
-  failed: 'Failed',
-  running: 'Running',
-  pending: 'Waiting',
-  passed: 'Passed',
 }

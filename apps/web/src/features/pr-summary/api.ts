@@ -1,6 +1,7 @@
 // The page's side of `/api/ai/*` on the local server: which AI tools are installed, and
 // summaries. Guarded by the launch key, like `/api/token`. Errors carry a kind only.
 import * as v from 'valibot'
+import type { Locale } from '../../i18n/locale.ts'
 import { readLaunchKey } from '../session/launch-key.ts'
 import type { SkippedFile } from './collect.ts'
 
@@ -70,6 +71,8 @@ export interface SummaryTarget {
   pullRequest: { organization: string; project: string; repository: string; pullRequestId: number }
   iterationId: number
   sourceCommit: string
+  /** The page's language: the summary is written in it, and cached per language. */
+  language: Locale
 }
 
 export interface SummaryContent {

@@ -3,6 +3,7 @@
 // click, so the selection they act on stays.
 import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useRef, useState } from 'react'
 import { LinkIcon } from '../../../components/ui/icons.tsx'
+import { useT } from '../../../i18n/index.ts'
 import type { LineAction, WrapAction } from '../markdown-editing.ts'
 
 export type ToolbarAction = WrapAction | LineAction | 'code-block' | 'link' | 'suggestion'
@@ -19,8 +20,8 @@ interface Shortcut {
 }
 
 interface ToolbarItem {
+  /** Also names its words (`t.review.toolbar`). */
   action: ToolbarAction
-  label: string
   shortcut: Shortcut | null
   icon: ReactNode
 }
@@ -46,7 +47,6 @@ const GROUPS: readonly (readonly ToolbarItem[])[] = [
   [
     {
       action: 'heading',
-      label: 'Heading',
       shortcut: null,
       icon: (
         <Glyph>
@@ -56,7 +56,6 @@ const GROUPS: readonly (readonly ToolbarItem[])[] = [
     },
     {
       action: 'bold',
-      label: 'Bold',
       shortcut: { key: 'b', shift: false, label: 'B' },
       icon: (
         <Glyph>
@@ -69,7 +68,6 @@ const GROUPS: readonly (readonly ToolbarItem[])[] = [
     },
     {
       action: 'italic',
-      label: 'Italic',
       shortcut: { key: 'i', shift: false, label: 'I' },
       icon: (
         <Glyph>
@@ -79,7 +77,6 @@ const GROUPS: readonly (readonly ToolbarItem[])[] = [
     },
     {
       action: 'strikethrough',
-      label: 'Strikethrough',
       shortcut: { key: 'x', shift: true, label: 'Shift+X' },
       icon: (
         <Glyph>
@@ -91,7 +88,6 @@ const GROUPS: readonly (readonly ToolbarItem[])[] = [
   [
     {
       action: 'quote',
-      label: 'Quote',
       shortcut: { code: 'Period', shift: true, label: 'Shift+.' },
       icon: (
         <Glyph>
@@ -101,7 +97,6 @@ const GROUPS: readonly (readonly ToolbarItem[])[] = [
     },
     {
       action: 'code',
-      label: 'Inline code',
       shortcut: { key: 'e', shift: false, label: 'E' },
       icon: (
         <Glyph>
@@ -111,7 +106,6 @@ const GROUPS: readonly (readonly ToolbarItem[])[] = [
     },
     {
       action: 'code-block',
-      label: 'Code block',
       shortcut: null,
       icon: (
         <Glyph>
@@ -122,7 +116,6 @@ const GROUPS: readonly (readonly ToolbarItem[])[] = [
     },
     {
       action: 'link',
-      label: 'Link',
       shortcut: { key: 'k', shift: false, label: 'K' },
       icon: <LinkIcon className="size-4" />,
     },
@@ -130,7 +123,6 @@ const GROUPS: readonly (readonly ToolbarItem[])[] = [
   [
     {
       action: 'bulleted-list',
-      label: 'Bulleted list',
       shortcut: { code: 'Digit8', shift: true, label: 'Shift+8' },
       icon: (
         <Glyph>
@@ -141,7 +133,6 @@ const GROUPS: readonly (readonly ToolbarItem[])[] = [
     },
     {
       action: 'numbered-list',
-      label: 'Numbered list',
       shortcut: { code: 'Digit7', shift: true, label: 'Shift+7' },
       icon: (
         <Glyph>
@@ -155,7 +146,6 @@ const GROUPS: readonly (readonly ToolbarItem[])[] = [
     },
     {
       action: 'task-list',
-      label: 'Task list',
       shortcut: null,
       icon: (
         <Glyph>
@@ -169,7 +159,6 @@ const GROUPS: readonly (readonly ToolbarItem[])[] = [
 
 const SUGGESTION: ToolbarItem = {
   action: 'suggestion',
-  label: 'Suggest change',
   shortcut: { key: 'g', shift: false, label: 'G' },
   icon: (
     <Glyph>
@@ -187,8 +176,8 @@ export function shortcutText(shortcut: Shortcut): string {
   return IS_MAC ? `⌘${shortcut.label.replace('Shift+', '⇧')}` : `${MODIFIER}${shortcut.label}`
 }
 
-function tooltip(item: ToolbarItem): string {
-  return item.shortcut === null ? item.label : `${item.label} (${shortcutText(item.shortcut)})`
+function tooltip(item: ToolbarItem, label: string): string {
+  return item.shortcut === null ? label : `${label} (${shortcutText(item.shortcut)})`
 }
 
 /** The helper a key press asks for (Cmd on macOS, Ctrl elsewhere), or null. */
@@ -227,6 +216,7 @@ export function MarkdownToolbar({
   /** The toolbar's accessible name. */
   label: string
 }) {
+  const names = useT().review.toolbar
   const groups = suggestion ? [...GROUPS, [SUGGESTION]] : GROUPS
   const items = groups.flat()
   const [active, setActive] = useState(0)
@@ -268,8 +258,8 @@ export function MarkdownToolbar({
                 }}
                 type="button"
                 tabIndex={position === active ? 0 : -1}
-                aria-label={item.label}
-                title={tooltip(item)}
+                aria-label={names[item.action]}
+                title={tooltip(item, names[item.action])}
                 {...(item.shortcut?.key === undefined
                   ? {}
                   : {
@@ -289,7 +279,7 @@ export function MarkdownToolbar({
               >
                 {item.icon}
                 {/* The word shows where there is room; the name is always there. */}
-                {isSuggestion && <span className="hidden @[27rem]:inline">Suggest change</span>}
+                {isSuggestion && <span className="hidden @[27rem]:inline">{names.suggestion}</span>}
               </button>
             )
           })}

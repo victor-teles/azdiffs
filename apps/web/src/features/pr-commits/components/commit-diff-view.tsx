@@ -5,6 +5,7 @@ import { useMemo } from 'react'
 import { RoutePending } from '../../../app/route-error.tsx'
 import { GHOST_BUTTON, SECONDARY_BUTTON } from '../../../components/ui/controls.tsx'
 import { CommitIcon } from '../../../components/ui/icons.tsx'
+import { useT } from '../../../i18n/index.ts'
 import { FilesWorkspace } from '../../pr-files/components/files-view.tsx'
 import type { FilesScope } from '../../pr-files/queries.ts'
 import { PullRequestLink } from '../../pull-request/links.tsx'
@@ -89,18 +90,19 @@ function CommitBanner({
   location: PullRequestLocation
   shortForm: boolean
 }) {
+  const words = useT().commits.banner
   const subject = diff === undefined ? '' : commitSubject(diff.commit.comment)
   const parent = diff?.commit.parents[0]
   return (
     <div
       role="note"
-      aria-label="Commit shown"
+      aria-label={words.label}
       className="mx-5 mt-4 flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-[10px] border border-border bg-surface px-3.5 py-2 text-[13px]"
       data-testid="commit-banner"
     >
       <span className="flex min-w-0 items-center gap-2">
         <CommitIcon className="size-4 text-muted" />
-        <span className="text-muted">Commit</span>
+        <span className="text-muted">{words.commit}</span>
         <CopyHash commitId={commitId} />
         <span className="min-w-0 truncate font-medium text-fg" title={subject}>
           {subject}
@@ -108,10 +110,10 @@ function CommitBanner({
       </span>
       <span className="text-xs text-muted">
         {diff === undefined
-          ? 'Loading…'
+          ? words.loading
           : parent === undefined
-            ? 'Root commit: every file is added'
-            : `Compared with its parent ${shortHash(parent)} · read-only`}
+            ? words.root
+            : words.compared(shortHash(parent))}
       </span>
       <span className="ml-auto flex items-center gap-1">
         <PullRequestLink
@@ -120,7 +122,7 @@ function CommitBanner({
           page={{ tab: 'commits' }}
           className={GHOST_BUTTON}
         >
-          All commits
+          {words.allCommits}
         </PullRequestLink>
         <PullRequestLink
           location={location}
@@ -129,7 +131,7 @@ function CommitBanner({
           className={SECONDARY_BUTTON.replace('h-8', 'h-7')}
           testId="back-to-all-changes"
         >
-          Back to all changes
+          {words.backToAllChanges}
         </PullRequestLink>
       </span>
     </div>

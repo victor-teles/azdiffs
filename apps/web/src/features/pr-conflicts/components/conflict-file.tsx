@@ -12,6 +12,7 @@ import { type ReactNode, useEffect, useId, useState } from 'react'
 import { ExternalLink } from '../../../components/external-link.tsx'
 import { GHOST_BUTTON, SECONDARY_BUTTON } from '../../../components/ui/controls.tsx'
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon } from '../../../components/ui/icons.tsx'
+import { type Locale, useLocale, useT } from '../../../i18n/index.ts'
 import type { FilesScope } from '../../pr-files/queries.ts'
 import type { PullRequestLocation } from '../../pull-request/queries.ts'
 import type { ConflictDraftStore } from '../drafts.ts'
@@ -39,6 +40,7 @@ export function ConflictFile({
   save: SaveControl
   footer: FooterProps
 }) {
+  const t = useT()
   const [changing, setChanging] = useState(false)
   if (conflict.resolutionStatus === 'resolved' && !changing && conflict.kind !== 'unsupported') {
     return (
@@ -79,11 +81,10 @@ export function ConflictFile({
         >
           <div className="space-y-2 px-3.5 py-3 text-[13px]" data-testid="unsupported-conflict">
             <p className="text-fg">{unsupportedDetail(conflict, names)}</p>
-            <p className="text-muted">
-              azdiffs can't resolve this kind of conflict yet. Resolve it in Azure DevOps; the other
-              files can still be resolved here.
-            </p>
-            <ExternalLink href={pullRequestWebUrl(location)}>Open in Azure DevOps</ExternalLink>
+            <p className="text-muted">{t.conflicts.file.unsupported}</p>
+            <ExternalLink href={pullRequestWebUrl(location)}>
+              {t.conflicts.file.openInAzureDevOps}
+            </ExternalLink>
           </div>
         </FileCard>
       )
@@ -112,6 +113,7 @@ function ContentFile({
   save: SaveControl
   footer: FooterProps
 }) {
+  const t = useT()
   const [base, source, target] = useBlobs(scope, [
     conflict.baseBlob,
     conflict.sourceBlob,
@@ -125,12 +127,12 @@ function ContentFile({
         conflict={conflict}
         names={names}
         save={save}
-        blockedReason="File versions did not load"
+        blockedReason={t.conflicts.file.notLoaded}
         onMarkResolved={() => {}}
         footer={{ ...footer, regionKeys: false }}
       >
         <p role="alert" className="flex items-center gap-2 px-3.5 py-3 text-[13px] text-muted">
-          The file's versions could not be loaded.
+          {t.conflicts.file.notLoadedDetail}
           <button
             type="button"
             onClick={() => {
@@ -138,7 +140,7 @@ function ContentFile({
             }}
             className="font-medium text-fg hover:underline"
           >
-            Try again
+            {t.conflicts.file.tryAgain}
           </button>
         </p>
       </FileCard>
@@ -150,12 +152,12 @@ function ContentFile({
         conflict={conflict}
         names={names}
         save={save}
-        blockedReason="Loading"
+        blockedReason={t.conflicts.file.loading}
         onMarkResolved={() => {}}
         footer={{ ...footer, regionKeys: false }}
       >
         <div className="space-y-2 px-3.5 py-4" aria-busy="true">
-          <span className="sr-only">Loading the file's versions</span>
+          <span className="sr-only">{t.conflicts.file.loadingDetail}</span>
           {[70, 52, 64].map((width) => (
             <div
               key={width}
@@ -196,11 +198,16 @@ function sizeOf(blob: BlobText | undefined): number | null {
   return blob.kind === 'text' ? blob.bytes.byteLength : blob.size
 }
 
-function formatSize(bytes: number | null): string {
+function formatSize(bytes: number | null, locale: Locale): string {
   if (bytes === null) return ''
   if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+  const oneDecimal = new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+    useGrouping: false,
+  })
+  if (bytes < 1024 * 1024) return `${oneDecimal.format(bytes / 1024)} KB`
+  return `${oneDecimal.format(bytes / 1024 / 1024)} MB`
 }
 
 interface ChoiceCard {
@@ -255,6 +262,7 @@ function ChoiceCards({
 }
 
 function Preview({ lines }: { lines: readonly string[] | null }) {
+  const t = useT()
   const [open, setOpen] = useState(false)
   if (lines === null) return null
   return (
@@ -273,7 +281,7 @@ function Preview({ lines }: { lines: readonly string[] | null }) {
         ) : (
           <ChevronRightIcon className="size-3.5" />
         )}
-        {open ? 'Hide the file' : 'Show the file'}
+        {open ? t.conflicts.file.hideFile : t.conflicts.file.showFile}
       </button>
       {open && (
         <span className="mt-1 block max-h-72 overflow-auto rounded-[6px] bg-code py-0.5">
@@ -306,6 +314,8 @@ function PickOneFile({
   save: SaveControl
   footer: FooterProps
 }) {
+  const t = useT()
+  const words = t.conflicts.file
   const [choice, setChoice] = useState<Side | null>(null)
   // The side that edited keeps the file; the other deleted it.
   const keeper: Side = conflict.type === 'editDelete' ? 'source' : 'target'
@@ -315,25 +325,19 @@ function PickOneFile({
   const cards: ChoiceCard[] = [
     {
       value: keeper,
-      title: 'Keep the file',
+      title: words.keepFile,
       chip: <BranchChip side={keeper} names={names} short={true} />,
-      detail: (
-        <>
-          <span className="font-mono">{names.target}</span> keeps the file with{' '}
-          {names.short[keeper]}'s changes.
-        </>
+      detail: words.keepFileDetail(
+        <span className="font-mono">{names.target}</span>,
+        names.short[keeper],
       ),
       preview: <Preview lines={keptLines} />,
     },
     {
       value: deleter,
-      title: 'Delete the file',
+      title: words.deleteFile,
       chip: <BranchChip side={deleter} names={names} short={true} />,
-      detail: (
-        <>
-          As {names.short[deleter]} did. {names.short[keeper]}'s changes to it are lost.
-        </>
-      ),
+      detail: words.deleteFileDetail(names.short[deleter], names.short[keeper]),
     },
   ]
   const mark = () => {
@@ -346,12 +350,12 @@ function PickOneFile({
       conflict={conflict}
       names={names}
       save={save}
-      blockedReason={choice === null ? 'Choose one' : null}
+      blockedReason={choice === null ? words.chooseOne : null}
       onMarkResolved={mark}
       footer={{ ...footer, regionKeys: false }}
     >
       <ChoiceCards
-        label="Keep or delete the file"
+        label={words.keepOrDelete}
         cards={cards}
         value={choice}
         onChange={setChoice}
@@ -376,12 +380,14 @@ function SideChoiceFile({
   reason: string
   sizes: Record<Side, number | null>
 }) {
+  const words = useT().conflicts.file
+  const locale = useLocale()
   const [choice, setChoice] = useState<Side | null>(null)
   const cards: ChoiceCard[] = (['source', 'target'] as const).map((side) => ({
     value: side,
-    title: `Use ${names.short[side]}'s file`,
+    title: words.useFile(names.short[side]),
     chip: <BranchChip side={side} names={names} short={true} />,
-    detail: formatSize(sizes[side]),
+    detail: formatSize(sizes[side], locale),
   }))
   const mark = () => {
     if (choice === null) return
@@ -395,13 +401,13 @@ function SideChoiceFile({
       conflict={conflict}
       names={names}
       save={save}
-      blockedReason={choice === null ? 'Choose one' : null}
+      blockedReason={choice === null ? words.chooseOne : null}
       onMarkResolved={mark}
       footer={{ ...footer, regionKeys: false }}
     >
       <p className="px-3.5 pt-3 text-xs text-muted">{reason}</p>
       <ChoiceCards
-        label="Which version to keep"
+        label={words.whichVersion}
         cards={cards}
         value={choice}
         onChange={setChoice}
@@ -436,6 +442,7 @@ function ResolvedFile({
   footer: FooterProps
   onChange(): void
 }) {
+  const t = useT()
   const how = resolutionText(conflict, names)
   const who = conflict.resolvedBy?.displayName
   const when = ago(conflict.resolvedDate)
@@ -450,7 +457,7 @@ function ResolvedFile({
       footer={{ ...footer, regionKeys: false }}
       tools={
         <button type="button" onClick={onChange} className={`${SECONDARY_BUTTON} h-7 px-2.5`}>
-          Change
+          {t.conflicts.file.change}
         </button>
       }
     >
@@ -459,10 +466,10 @@ function ResolvedFile({
         data-testid="resolved-file"
       >
         <CheckIcon className="size-4 text-added" />
-        <span className="font-medium text-fg">{how ?? 'Resolved'}</span>
+        <span className="font-medium text-fg">{how ?? t.conflicts.resolution.resolved}</span>
         {(who !== undefined || when.length > 0) && (
           <span className="text-muted">
-            {who === undefined ? '' : `by ${who}`}
+            {who === undefined ? '' : t.conflicts.resolution.by(who)}
             {who !== undefined && when.length > 0 ? ' · ' : ''}
             {when}
           </span>

@@ -1,3 +1,4 @@
+import { useLocale } from '../../../i18n/index.ts'
 import { SessionProblem } from '../../session/sign-in-state.tsx'
 import type { ReviewController } from '../review-controller.tsx'
 
@@ -13,6 +14,8 @@ export function ProblemNote({
   error: unknown
   organization: string
 }) {
+  // The message is worded while rendering: re-render when the language changes.
+  useLocale()
   const problem = review.describe(error)
   if (problem.kind === 'sign-in') {
     // The text stays; after signing in again the reviewer sends it once more.

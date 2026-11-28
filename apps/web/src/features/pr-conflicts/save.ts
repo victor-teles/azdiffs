@@ -9,6 +9,7 @@ import {
   isAzureDevOpsError,
   type PullRequest,
 } from '@azdiffs/azure-devops'
+import { messages } from '../../i18n/index.ts'
 
 /** The calls the flow makes; injected so the guards can be tested without a network. */
 export interface SaveCalls {
@@ -94,23 +95,22 @@ export async function runSave(calls: SaveCalls, input: SaveInput): Promise<SaveO
   }
 }
 
-/** What a failed save tells the user. Their choices are always kept. */
+/** What a failed save tells the user, in the page's language. Their choices are always kept. */
 export function failureText(
   outcome: Extract<SaveOutcome, { kind: 'failed' }>,
   context: { method: 'pat' | 'azure-cli' | null; describe(error: unknown): string },
 ): string {
-  const kept = 'Your choices are kept.'
+  const words = messages().conflicts.save
   // A write refused while reads work: Azure DevOps answers 401, often without CORS headers
   // (the browser then reports a network error). Either way the sign-in itself is fine.
   const refused = isAzureDevOpsError(outcome.error, 'unauthorized')
   if (refused || isAzureDevOpsError(outcome.error, 'network')) {
-    if (!outcome.sent) return `Could not reach Azure DevOps; nothing was saved. ${kept}`
+    if (!outcome.sent) return words.unreachable
     if (outcome.saved === false || refused) {
-      return context.method === 'pat'
-        ? `Azure DevOps refused the save without saying why, and nothing was saved. Your token can read this pull request but probably cannot write: a Personal Access Token needs Code (Read & write). ${kept}`
-        : `Azure DevOps refused the save without saying why, and nothing was saved. Your account may not be allowed to contribute to this pull request. ${kept}`
+      return context.method === 'pat' ? words.refusedPat : words.refused
     }
-    return `Could not reach Azure DevOps. The resolution may have been saved; the list was reloaded. ${kept}`
+    return words.maybeSaved
   }
-  return context.describe(outcome.error).replace('Your text is kept', 'Your choices are kept')
+  if (isAzureDevOpsError(outcome.error, 'rate-limited')) return words.throttled
+  return context.describe(outcome.error).replace(words.textKept, words.choicesKept)
 }

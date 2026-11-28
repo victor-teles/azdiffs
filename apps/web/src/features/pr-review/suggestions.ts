@@ -2,6 +2,7 @@
 // `suggestion` whose content replaces the lines the thread is on (right side only). This
 // module finds the blocks in a comment, builds the block "Suggest change" inserts, the
 // before/after rows a suggestion shows, and the new file bytes when one is applied.
+import { messages } from '../../i18n/index.ts'
 
 /** One ```suggestion block: its replacement lines (empty = delete the lines). */
 export interface SuggestionBlock {
@@ -207,11 +208,15 @@ export function toBase64(bytes: Uint8Array): string {
   return btoa(binary)
 }
 
-/** The default commit message of an applied suggestion. */
+/** The default commit message of an applied suggestion, in the page's language (the author can edit it). */
 export function suggestionCommitMessage(input: {
   reviewer: string
   pullRequestId: number
   threadId: number
 }): string {
-  return `Apply suggestion from ${input.reviewer}\n\nPull request #${input.pullRequestId}, thread ${input.threadId}`
+  return messages().review.suggestion.commitMessage(
+    input.reviewer,
+    input.pullRequestId,
+    input.threadId,
+  )
 }

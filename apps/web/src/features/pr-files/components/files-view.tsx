@@ -29,6 +29,7 @@ import {
 import { AppFrame, PageMessage } from '../../../app/shell.tsx'
 import { IconButton, LineCounts } from '../../../components/ui/controls.tsx'
 import { ConflictIcon, SearchIcon, SidebarIcon } from '../../../components/ui/icons.tsx'
+import { useT } from '../../../i18n/index.ts'
 import { DIFF_THEME, DIFF_UNSAFE_CSS } from '../../../lib/diffs/worker-pool.tsx'
 import { useConflicts } from '../../pr-conflicts/queries.ts'
 import type { ComposerAnchor } from '../../pr-review/anchors.ts'
@@ -119,19 +120,17 @@ export function FilesView({
   location,
   initialPanel = 'files',
 }: FilesViewProps) {
+  const t = useT()
   const { pullRequest } = usePullRequestPage()
   if (!pullRequest.supportsIterations) {
     return (
       <AppFrame
-        sidebarLabel="Inbox"
+        sidebarLabel={t.files.inboxSidebar}
         sidebar={<PullRequestInboxSidebar location={location} />}
         topBar={<PullRequestTopBar mode="review" />}
       >
-        <PageMessage title="This pull request has no updates to compare">
-          <p>
-            Azure DevOps reports that this pull request does not support iterations, so its changed
-            files cannot be listed. Open it in Azure DevOps instead.
-          </p>
+        <PageMessage title={t.files.noIterations.title}>
+          <p>{t.files.noIterations.text}</p>
         </PageMessage>
       </AppFrame>
     )
@@ -148,6 +147,7 @@ export function FilesView({
 
 /** "Conflict" on a file card: opens the file in the Conflicts tab (Plan 013). */
 function ConflictPill({ path }: { path: string }) {
+  const words = useT().files.conflict
   const { location, shortForm } = usePullRequestPage()
   return (
     <PullRequestLink
@@ -156,10 +156,10 @@ function ConflictPill({ path }: { path: string }) {
       page={{ tab: 'conflicts', file: `/${path}` }}
       className="inline-flex h-5 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs text-warning shadow-[0_0_0_1px_var(--azd-border)] hover:bg-hover"
       testId="file-conflict"
-      title={`Resolve the conflict in ${path}`}
+      title={words.title(path)}
     >
       <ConflictIcon className="size-3" />
-      Conflict
+      {words.label}
     </PullRequestLink>
   )
 }
@@ -188,6 +188,7 @@ export interface FilesWorkspaceProps {
 
 /** The diff surface: a pull request comparison (Files tab) or one commit (read-only). */
 export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspaceProps) {
+  const t = useT()
   const readOnly = source.kind === 'commit'
   const since = source.kind === 'pull-request' ? source.since : null
   const scope = useMemo<FilesScope>(
@@ -716,19 +717,19 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
       </div>
     )
   } else if (!readOnly && iterations.data !== undefined && iterations.data.length === 0) {
-    body = <EmptyState title="No updates yet" text="This pull request has no pushes to compare." />
+    body = <EmptyState title={t.files.empty.noUpdatesTitle} text={t.files.empty.noUpdatesText} />
   } else if (changeSetData === undefined) {
     body = <DiffSkeleton />
   } else if (files.length === 0) {
     body = (
       <EmptyState
-        title={readOnly ? 'No file changes in this commit' : 'No file changes in this comparison'}
+        title={readOnly ? t.files.empty.commitTitle : t.files.empty.comparisonTitle}
         text={
           readOnly
-            ? 'This commit changes no files that can be shown (only folders or submodules).'
+            ? t.files.empty.commitText
             : comparison?.since === null
-              ? 'The source branch has no changes against the target.'
-              : 'Nothing changed between these updates. Choose All changes to see the whole pull request.'
+              ? t.files.empty.branchText
+              : t.files.empty.updatesText
         }
       />
     )
@@ -808,7 +809,7 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
   const partial = totals.ready < totals.files
   const workspace = (
     <AppFrame
-      sidebarLabel="Review"
+      sidebarLabel={t.files.reviewSidebar}
       sidebarId="azd-file-panel"
       sidebarWidth={view.panelWidth}
       sidebar={sidebar}
@@ -818,7 +819,9 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
           mode="review"
           lead={
             <IconButton
-              label={view.panelCollapsed ? 'Show the sidebar' : 'Hide the sidebar'}
+              label={
+                view.panelCollapsed ? t.files.toolbar.showSidebar : t.files.toolbar.hideSidebar
+              }
               aria-expanded={!view.panelCollapsed}
               aria-controls="azd-file-panel"
               onClick={() => updateViewState({ panelCollapsed: !view.panelCollapsed })}
@@ -831,10 +834,10 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
             changeSetData !== undefined && files.length > 0 ? (
               <span
                 className="shrink-0"
-                title={partial ? `${totals.ready} of ${totals.files} files counted` : undefined}
+                title={partial ? t.files.filesCounted(totals.ready, totals.files) : undefined}
               >
                 <LineCounts additions={totals.additions} deletions={totals.deletions} />
-                {partial && <span className="sr-only"> (partial)</span>}
+                {partial && <span className="sr-only">{t.files.toolbar.partial}</span>}
               </span>
             ) : null
           }
@@ -844,8 +847,8 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
                 <ViewedProgress viewed={viewed.size} total={files.length} />
               )}
               <IconButton
-                label="Search in the diff"
-                title="Search in the diff (⌘F / Ctrl+F)"
+                label={t.files.toolbar.search}
+                title={t.files.toolbar.searchTitle}
                 framed={true}
                 onClick={() => handle.current?.openSearch()}
                 disabled={changeSetData === undefined || files.length === 0}
@@ -870,7 +873,10 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
         />
       }
     >
-      <section aria-label="Diff" className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+      <section
+        aria-label={t.files.diffRegion}
+        className="relative flex min-h-0 min-w-0 flex-1 flex-col"
+      >
         {source.kind === 'commit' && source.banner}
         {sessionProblem !== null && (
           <div
@@ -902,11 +908,12 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
 
 /** The gutter `+`, shown by the diff engine on the hovered line or a selection's last line. */
 function GutterComment({ onActivate }: { onActivate(): void }) {
+  const words = useT().files.gutter
   return (
     <button
       type="button"
-      aria-label="Comment on this line"
-      title="Comment on this line (drag across line numbers to cover several)"
+      aria-label={words.label}
+      title={words.title}
       data-testid="gutter-comment"
       onClick={onActivate}
       className="azd-gutter-comment relative z-10 flex size-[18px] items-center justify-center rounded bg-accent text-accent-fg shadow-sm"
@@ -926,6 +933,7 @@ function GutterComment({ onActivate }: { onActivate(): void }) {
 
 /** Drag (or arrow keys) to resize the file tree; the width persists. */
 function PanelResizer({ width }: { width: number }) {
+  const t = useT()
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault()
     const startX = event.clientX
@@ -953,7 +961,7 @@ function PanelResizer({ width }: { width: number }) {
     <div
       role="separator"
       aria-orientation="vertical"
-      aria-label="Resize file tree"
+      aria-label={t.files.resizeTree}
       aria-valuenow={width}
       aria-valuemin={PANEL_MIN_WIDTH}
       aria-valuemax={PANEL_MAX_WIDTH}
@@ -975,8 +983,9 @@ function EmptyState({ title, text }: { title: string; text: string }) {
 }
 
 function TreeSkeleton() {
+  const t = useT()
   return (
-    <div className="space-y-2 p-3" role="status" aria-busy="true" aria-label="Loading files">
+    <div className="space-y-2 p-3" role="status" aria-busy="true" aria-label={t.files.loadingFiles}>
       {[72, 56, 64, 48, 80, 60].map((width, index) => (
         <div
           // biome-ignore lint/suspicious/noArrayIndexKey: static placeholder rows.
@@ -990,9 +999,10 @@ function TreeSkeleton() {
 }
 
 function DiffSkeleton() {
+  const t = useT()
   return (
     <div className="space-y-3 px-5 py-4" aria-busy="true" data-testid="files-loading">
-      <p className="sr-only">Loading the changed files…</p>
+      <p className="sr-only">{t.files.loadingChangedFiles}</p>
       {[0, 1, 2].map((index) => (
         <div key={index} className="overflow-hidden rounded-[10px] border border-border">
           <div className="azd-pulse h-11 bg-header" />

@@ -15,6 +15,7 @@ import {
 } from '@azdiffs/azure-devops'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'react'
+import { type Locale, useLocale } from '../../i18n/index.ts'
 import { clientFor, retryAzureDevOps } from '../../lib/azure-devops.ts'
 import { type FilesScope, filesKeys, THREAD_REFRESH_MS } from '../pr-files/queries.ts'
 import {
@@ -82,10 +83,11 @@ function toChecks(
   evaluations: readonly PolicyEvaluation[] | undefined,
   statuses: readonly PullRequestStatusEntry[] | undefined,
   links: { organization: string; project: string },
+  locale?: Locale,
 ): Check[] {
   return sortChecks([
-    ...checksFromEvaluations(evaluations ?? [], links),
-    ...checksFromStatuses(statuses ?? []),
+    ...checksFromEvaluations(evaluations ?? [], links, locale),
+    ...checksFromStatuses(statuses ?? [], locale),
   ])
 }
 
@@ -124,9 +126,11 @@ export function useChecks(scope: OverviewScope): ChecksResult {
     ...refresh,
   })
   const { organization, project } = scope
+  // Check names and details carry words: a new language builds them again.
+  const locale = useLocale()
   const checks = useMemo(
-    () => toChecks(evaluations.data, statuses.data, { organization, project }),
-    [evaluations.data, statuses.data, organization, project],
+    () => toChecks(evaluations.data, statuses.data, { organization, project }, locale),
+    [evaluations.data, statuses.data, organization, project, locale],
   )
   return {
     checks,

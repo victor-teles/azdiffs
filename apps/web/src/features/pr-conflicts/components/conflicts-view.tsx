@@ -14,6 +14,7 @@ import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'rea
 import { AppFrame, PageMessage, SidebarLayout } from '../../../app/shell.tsx'
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../../components/ui/controls.tsx'
 import { ArrowLeftIcon, CheckIcon, InfoIcon, SparkIcon } from '../../../components/ui/icons.tsx'
+import { type Messages, messages, useT } from '../../../i18n/index.ts'
 import { clientFor } from '../../../lib/azure-devops.ts'
 import { ReviewTabs } from '../../pr-files/components/review-sidebar.tsx'
 import { ShortcutHelp } from '../../pr-files/components/shortcut-help.tsx'
@@ -29,7 +30,7 @@ import { useCurrentUser } from '../../session/queries.ts'
 import { credentialMethod } from '../../session/session.ts'
 import { SessionProblem } from '../../session/sign-in-state.tsx'
 import { createConflictDraftStore, localStorageOrNull } from '../drafts.ts'
-import { fillAll } from '../fill-all.ts'
+import { type FillAllResult, fillAll } from '../fill-all.ts'
 import { blobTextQuery, conflictKeys, conflictProgress, useConflicts } from '../queries.ts'
 import { failureText, runSave, type SaveOutcome } from '../save.ts'
 import { ago, type BranchNames, branchNames, conflictTypeText } from '../wording.ts'
@@ -45,12 +46,6 @@ type Group = 'open' | 'resolved' | 'elsewhere'
 function groupOf(conflict: Conflict): Group {
   if (conflict.resolutionStatus === 'resolved') return 'resolved'
   return conflict.kind === 'unsupported' ? 'elsewhere' : 'open'
-}
-
-const GROUP_TITLES: Readonly<Record<Group, string>> = {
-  open: 'To resolve',
-  resolved: 'Resolved',
-  elsewhere: 'Resolve in Azure DevOps',
 }
 
 /** The files in sidebar order: to resolve, resolved, elsewhere; by path within each. */
@@ -91,9 +86,12 @@ export function ConflictsView({
     null
   const progress = conflictProgress(conflicts)
   const go = usePullRequestNavigate(location, shortForm)
+  const t = useT()
   const [helpOpen, setHelpOpen] = useState(false)
-  const [notice, setNotice] = useState<string | null>(null)
-  const [announcement, setAnnouncement] = useState('')
+  /** The branch new commits were pushed to. */
+  const [staleBranch, setStaleBranch] = useState<string | null>(null)
+  /** Files left after the last save, for the announcer. */
+  const [filesLeft, setFilesLeft] = useState<number | null>(null)
 
   const index = current === null ? -1 : conflicts.indexOf(current)
   const select = (conflict: Conflict | undefined) => {
@@ -107,7 +105,7 @@ export function ConflictsView({
 
   const queryClient = useQueryClient()
   const [filling, setFilling] = useState(false)
-  const [fillResult, setFillResult] = useState<string | null>(null)
+  const [fillResult, setFillResult] = useState<FillAllResult | 'failed' | null>(null)
   const [fillVersion, setFillVersion] = useState(0)
   const fillable = conflicts.filter(
     (conflict) => conflict.kind === 'content' && conflict.resolutionStatus !== 'resolved',
@@ -121,15 +119,11 @@ export function ConflictsView({
         (objectId) => queryClient.fetchQuery(blobTextQuery(filesScope, objectId)),
         save.store,
       )
-      setFillResult(
-        outcome.filled === 0
-          ? 'Nothing safe to fill: every remaining conflict needs your choice.'
-          : `Filled ${outcome.filled} ${outcome.filled === 1 ? 'block' : 'blocks'} in ${outcome.files} ${outcome.files === 1 ? 'file' : 'files'}. ${outcome.left === 0 ? 'Review them, then Mark resolved.' : `${outcome.left} ${outcome.left === 1 ? 'block is' : 'blocks are'} left to you.`}`,
-      )
+      setFillResult(outcome)
       // The open file reads its draft again.
       setFillVersion((version) => version + 1)
     } catch {
-      setFillResult('Some file versions could not be loaded; nothing was filled for them.')
+      setFillResult('failed')
     } finally {
       setFilling(false)
     }
@@ -140,16 +134,11 @@ export function ConflictsView({
         (conflict) =>
           conflict.conflictId !== saved.conflictId && conflict.resolutionStatus !== 'resolved',
       )
-      setAnnouncement(
-        left.length === 0
-          ? 'File resolved. No conflicts left.'
-          : `File resolved. ${left.length} ${left.length === 1 ? 'file' : 'files'} left.`,
-      )
+      setFilesLeft(left.length)
       const next = ordered(left).find((conflict) => conflict.kind !== 'unsupported')
       if (next !== undefined) onFileChange(next.path)
     },
-    onStale: (branch) =>
-      setNotice(`New commits were pushed to ${branch}. The conflicts were recalculated.`),
+    onStale: setStaleBranch,
   })
 
   const sidebar = (
@@ -163,7 +152,7 @@ export function ConflictsView({
           testId="back-to-overview"
         >
           <ArrowLeftIcon className="size-3.5" />
-          Back
+          {t.conflicts.page.back}
         </PullRequestLink>
       }
     >
@@ -175,7 +164,7 @@ export function ConflictsView({
         />
       </div>
       <nav
-        aria-label="Conflicted files"
+        aria-label={t.conflicts.page.files}
         className="azd-scrollbar min-h-0 flex-1 overflow-y-auto pb-3"
       >
         <ConflictList conflicts={conflicts} current={current} names={names} onSelect={select} />
@@ -186,10 +175,8 @@ export function ConflictsView({
   let body: ReactNode
   if (pullRequest.status !== 'active') {
     body = (
-      <PageMessage title="Nothing to resolve">
-        <p>
-          This pull request is {pullRequest.status}. Conflicts are resolved on active pull requests.
-        </p>
+      <PageMessage title={t.conflicts.page.notActiveTitle}>
+        <p>{t.conflicts.page.notActive(pullRequest.status)}</p>
       </PageMessage>
     )
   } else if (query.isPending) {
@@ -205,20 +192,15 @@ export function ConflictsView({
   } else if (conflicts.length === 0) {
     body =
       pullRequest.mergeStatus === 'conflicts' ? (
-        <PageMessage title="Azure DevOps lists no conflicts yet">
-          <p>
-            It reports conflicts with {pullRequest.targetBranch} but has not listed them. This can
-            take a moment after a push.
-          </p>
+        <PageMessage title={t.conflicts.page.notListedTitle}>
+          <p>{t.conflicts.page.notListed(pullRequest.targetBranch)}</p>
           <button type="button" onClick={() => void query.refetch()} className={SECONDARY_BUTTON}>
-            Check again
+            {t.conflicts.page.checkAgain}
           </button>
         </PageMessage>
       ) : (
-        <PageMessage title="No conflicts">
-          <p>
-            {pullRequest.sourceBranch} merges into {pullRequest.targetBranch} without conflicts.
-          </p>
+        <PageMessage title={t.conflicts.page.noneTitle}>
+          <p>{t.conflicts.page.none(pullRequest.sourceBranch, pullRequest.targetBranch)}</p>
         </PageMessage>
       )
   } else {
@@ -230,10 +212,10 @@ export function ConflictsView({
         >
           <InfoIcon className="mt-0.5 size-4 text-accent" />
           <span>
-            Your resolutions go into the merge into{' '}
-            <span className="font-mono font-medium">{pullRequest.targetBranch}</span> when this pull
-            request completes. <span className="font-mono">{pullRequest.sourceBranch}</span> isn't
-            changed, so the same conflict can come back if it merges anywhere else.
+            {t.conflicts.page.banner(
+              <span className="font-mono font-medium">{pullRequest.targetBranch}</span>,
+              <span className="font-mono">{pullRequest.sourceBranch}</span>,
+            )}
           </span>
         </p>
         {!progress.done && fillable > 0 && (
@@ -246,21 +228,20 @@ export function ConflictsView({
               data-testid="fill-safe-all"
             >
               <SparkIcon className="size-3.5" />
-              {filling ? 'Filling…' : 'Fill safe choices in all files'}
+              {filling ? t.conflicts.fill.filling : t.conflicts.fill.all}
             </button>
             <span className="text-xs text-muted" data-testid="fill-safe-all-result" role="status">
-              {fillResult ??
-                'Pre-fills only blocks one rule can decide. You review each file before saving.'}
+              {fillText(t, fillResult)}
             </span>
           </div>
         )}
-        {notice !== null && (
+        {staleBranch !== null && (
           <p
             role="status"
             className="rounded-[10px] border border-border bg-raised px-3 py-2 text-[13px] text-fg"
             data-testid="conflicts-notice"
           >
-            {notice}
+            {t.conflicts.page.stale(staleBranch)}
           </p>
         )}
         {progress.done ? (
@@ -289,7 +270,7 @@ export function ConflictsView({
   return (
     <AppFrame
       sidebar={sidebar}
-      sidebarLabel="Conflicts"
+      sidebarLabel={t.conflicts.page.sidebar}
       sidebarWidth={280}
       topBar={
         <PullRequestTopBar
@@ -305,7 +286,11 @@ export function ConflictsView({
     >
       <div className="azd-scrollbar min-h-0 flex-1 overflow-y-auto">{body}</div>
       <p aria-live="polite" className="sr-only" data-testid="conflicts-announcer">
-        {announcement}
+        {filesLeft === null
+          ? ''
+          : filesLeft === 0
+            ? t.conflicts.page.announceDone
+            : t.conflicts.page.announceLeft(filesLeft)}
       </p>
       <ShortcutHelp
         open={helpOpen}
@@ -315,6 +300,13 @@ export function ConflictsView({
       {save.dialog}
     </AppFrame>
   )
+}
+
+function fillText(t: Messages, result: FillAllResult | 'failed' | null): string {
+  if (result === null) return t.conflicts.fill.hint
+  if (result === 'failed') return t.conflicts.fill.failed
+  if (result.filled === 0) return t.conflicts.fill.nothing
+  return t.conflicts.fill.filled(result.filled, result.files, result.left)
 }
 
 function nextOpen(
@@ -340,6 +332,7 @@ function ConflictList({
   names: BranchNames
   onSelect(conflict: Conflict): void
 }) {
+  const t = useT()
   const groups = (['open', 'resolved', 'elsewhere'] as const)
     .map((group) => ({ group, items: conflicts.filter((conflict) => groupOf(conflict) === group) }))
     .filter((entry) => entry.items.length > 0)
@@ -348,11 +341,11 @@ function ConflictList({
       {groups.map(({ group, items }) => (
         <section
           key={group}
-          aria-label={GROUP_TITLES[group]}
+          aria-label={t.conflicts.groups[group]}
           data-testid={`conflict-group-${group}`}
         >
           <h2 className="flex items-center justify-between px-4 pt-2.5 pb-1 text-xs text-muted">
-            {GROUP_TITLES[group]}
+            {t.conflicts.groups[group]}
             <span className="tabular-nums">{items.length}</span>
           </h2>
           <ul>
@@ -379,7 +372,7 @@ function ConflictList({
                       </span>
                       <span className="line-clamp-2 text-xs text-muted">
                         {group === 'resolved'
-                          ? resolvedLine(conflict)
+                          ? resolvedLine(t, conflict)
                           : conflictTypeText(conflict, names)}
                       </span>
                     </span>
@@ -394,23 +387,25 @@ function ConflictList({
   )
 }
 
-function resolvedLine(conflict: Conflict): string {
+function resolvedLine(t: Messages, conflict: Conflict): string {
   const who = conflict.resolvedBy?.displayName
   const when = ago(conflict.resolvedDate)
-  return ['Resolved', who === undefined ? null : `by ${who}`, when.length > 0 ? when : null]
+  const words = t.conflicts.resolution
+  return [words.resolved, who === undefined ? null : words.by(who), when.length > 0 ? when : null]
     .filter((part) => part !== null)
     .join(' · ')
 }
 
 function StateGlyph({ group }: { group: Group }) {
+  const label = useT().conflicts.groups[group]
   if (group === 'resolved') {
     return (
       <span
         className="mt-0.5 grid size-3.5 place-items-center rounded-full bg-added"
-        title="Resolved"
+        title={label}
       >
         <CheckIcon className="size-2.5 text-[var(--azd-canvas)]" />
-        <span className="sr-only">Resolved: </span>
+        <span className="sr-only">{label}: </span>
       </span>
     )
   }
@@ -418,21 +413,22 @@ function StateGlyph({ group }: { group: Group }) {
     return (
       <span
         className="mt-0.5 size-3.5 rounded-full border-[1.5px] border-dashed border-muted"
-        title="Resolve in Azure DevOps"
+        title={label}
       >
-        <span className="sr-only">Resolve in Azure DevOps: </span>
+        <span className="sr-only">{label}: </span>
       </span>
     )
   }
   return (
-    <span className="mt-0.5 size-3.5 rounded-full border-[1.5px] border-warning" title="To resolve">
-      <span className="sr-only">To resolve: </span>
+    <span className="mt-0.5 size-3.5 rounded-full border-[1.5px] border-warning" title={label}>
+      <span className="sr-only">{label}: </span>
     </span>
   )
 }
 
 /** "1 / 5 resolved" with a ring, in the top bar. */
 function ResolvedRing({ resolved, total }: { resolved: number; total: number }) {
+  const t = useT()
   const radius = 6
   const circumference = 2 * Math.PI * radius
   const fraction = total === 0 ? 0 : resolved / total
@@ -441,7 +437,7 @@ function ResolvedRing({ resolved, total }: { resolved: number; total: number }) 
     <span
       className="ml-1 flex h-8 shrink-0 items-center gap-2 rounded-[7px] px-2 text-[13px] text-muted"
       data-testid="resolved-count"
-      title={`${resolved} of ${total} conflicted files resolved`}
+      title={t.conflicts.page.resolvedTitle(resolved, total)}
     >
       <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4 -rotate-90">
         <circle
@@ -469,16 +465,17 @@ function ResolvedRing({ resolved, total }: { resolved: number; total: number }) 
       </svg>
       <span className="tabular-nums">
         <span className="font-medium text-fg">{resolved}</span> / {total}
-        <span className="ml-1">resolved</span>
+        <span className="ml-1">{t.conflicts.page.resolvedCount}</span>
       </span>
     </span>
   )
 }
 
 function ListSkeleton() {
+  const t = useT()
   return (
     <div className="mx-auto w-full max-w-[1100px] space-y-3 px-5 pt-4" aria-busy="true">
-      <span className="sr-only">Loading the conflicts</span>
+      <span className="sr-only">{t.conflicts.page.loading}</span>
       <div className="azd-pulse h-11 rounded-[10px] bg-raised" />
       <div className="azd-pulse h-64 rounded-[10px] bg-raised" />
     </div>
@@ -498,6 +495,8 @@ function FinishCard({
   names: BranchNames
 }) {
   const { location, shortForm } = usePullRequestPage()
+  const t = useT()
+  const words = t.conflicts.finish
   const queryClient = useQueryClient()
   const merge = useMerge()
   const started = useRef(Date.now())
@@ -546,21 +545,13 @@ function FinishCard({
         />
       )}
       <h2 id="azd-finish-title" className="text-[16px] font-semibold text-fg-strong">
-        {total === 1 ? 'The conflict is resolved' : `All ${total} conflicts resolved`}
+        {total === 1 ? words.one : words.all(total)}
       </h2>
       <p role="status" className="text-[13px] text-muted">
-        {state === 'ready' && (
-          <>
-            Azure DevOps merged again with your resolutions. No conflicts with{' '}
-            <span className="font-mono">{names.target}</span>.
-          </>
-        )}
-        {state === 'waiting' && 'Azure DevOps is merging again with your resolutions…'}
-        {state === 'timed-out' &&
-          'Azure DevOps has not finished merging again after two minutes. Check again in a moment.'}
-        {state === 'failed' &&
-          (pullRequest.mergeFailureMessage ??
-            'Azure DevOps could not merge with these resolutions.')}
+        {state === 'ready' && words.ready(<span className="font-mono">{names.target}</span>)}
+        {state === 'waiting' && words.waiting}
+        {state === 'timed-out' && words.timedOut}
+        {state === 'failed' && (pullRequest.mergeFailureMessage ?? words.failed)}
       </p>
       <div className="flex flex-wrap items-center gap-2 pt-1">
         {state === 'ready' && merge?.actions?.primary === 'complete' && (
@@ -571,7 +562,7 @@ function FinishCard({
             className={PRIMARY_BUTTON}
             data-testid="finish-complete"
           >
-            Complete
+            {words.complete}
           </button>
         )}
         {state === 'ready' && merge?.actions?.primary === 'set-auto-complete' && (
@@ -580,7 +571,7 @@ function FinishCard({
             onClick={(event) => merge.run('set-auto-complete', event.currentTarget)}
             className={PRIMARY_BUTTON}
           >
-            Set auto-complete
+            {words.autoComplete}
           </button>
         )}
         {(state === 'timed-out' || state === 'failed') && (
@@ -596,7 +587,7 @@ function FinishCard({
             }}
             className={SECONDARY_BUTTON}
           >
-            Check again
+            {t.conflicts.page.checkAgain}
           </button>
         )}
         <PullRequestLink
@@ -605,12 +596,12 @@ function FinishCard({
           page={{ tab: 'overview' }}
           className={SECONDARY_BUTTON}
         >
-          Back to the Overview
+          {words.overview}
         </PullRequestLink>
       </div>
       {state === 'ready' && (
         <p className="text-xs text-muted">
-          Merge commit or squash only: rebase can't keep conflict resolutions.
+          {words.mergeTypes}
         </p>
       )}
     </section>
@@ -627,9 +618,13 @@ function useSave(
   const queryClient = useQueryClient()
   const { location } = usePullRequestPage()
   const user = useCurrentUser(scope.organization)
+  const t = useT()
   const lock = useRef(false)
   const [busy, setBusy] = useState(false)
-  const [problem, setProblem] = useState<{ conflictId: number; text: string } | null>(null)
+  /** The last refusal; its words are read while rendering (they follow the language). */
+  const [problem, setProblem] = useState<{ conflictId: number; text: () => string } | null>(
+    null,
+  )
   const [confirm, setConfirm] = useState<{
     conflict: Conflict
     resolution: ConflictResolution
@@ -656,9 +651,7 @@ function useSave(
       repository: pullRequest.repository.name,
       method: credentialMethod(scope.organization),
     })
-    return described.kind === 'sign-in'
-      ? 'Azure DevOps did not accept the sign-in. Reload to sign in again; your choices are kept.'
-      : described.message
+    return described.kind === 'sign-in' ? messages().conflicts.save.signIn : described.message
   }
 
   const run = async (
@@ -725,14 +718,15 @@ function useSave(
       case 'gone':
         setProblem({
           conflictId: conflict.conflictId,
-          text: 'Azure DevOps no longer lists this conflict. The list was reloaded.',
+          text: () => messages().conflicts.save.gone,
         })
         void queryClient.invalidateQueries({ queryKey: conflictKeys.all(scope) })
         return
       case 'failed':
         setProblem({
           conflictId: conflict.conflictId,
-          text: failureText(outcome, { method: credentialMethod(scope.organization), describe }),
+          text: () =>
+            failureText(outcome, { method: credentialMethod(scope.organization), describe }),
         })
         if (outcome.sent) void queryClient.invalidateQueries({ queryKey: conflictKeys.all(scope) })
         return
@@ -745,17 +739,19 @@ function useSave(
       <Modal titleId={titleId} busy={busy} onClose={() => setConfirm(null)} testId="replace-dialog">
         <div className="space-y-3">
           <h2 id={titleId} className="text-[16px] font-semibold text-fg-strong">
-            Replace {confirm.by}'s resolution?
+            {t.conflicts.save.replaceTitle(confirm.by)}
           </h2>
           <p className="text-[13px] text-muted">
-            {confirm.by} resolved {fileName(confirm.conflict.path).name}
-            {confirm.date === null ? '' : ` ${ago(confirm.date)}`} while you were working on it.
-            Yours replaces theirs in the merge into{' '}
-            <span className="font-mono">{names.target}</span>.
+            {t.conflicts.save.replaceBody(
+              confirm.by,
+              fileName(confirm.conflict.path).name,
+              confirm.date === null ? null : ago(confirm.date),
+              <span className="font-mono">{names.target}</span>,
+            )}
           </p>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setConfirm(null)} className={SECONDARY_BUTTON}>
-              Keep theirs
+              {t.conflicts.save.keepTheirs}
             </button>
             <button
               type="button"
@@ -767,7 +763,7 @@ function useSave(
               className={PRIMARY_BUTTON}
               data-testid="replace-confirm"
             >
-              Replace with mine
+              {t.conflicts.save.replace}
             </button>
           </div>
         </div>
@@ -779,7 +775,7 @@ function useSave(
     dialog,
     control: (conflict: Conflict): SaveControl => ({
       busy,
-      problem: problem?.conflictId === conflict.conflictId ? problem.text : null,
+      problem: problem?.conflictId === conflict.conflictId ? problem.text() : null,
       run: (resolution) => void run(conflict, resolution, false),
     }),
   }

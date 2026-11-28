@@ -18,6 +18,7 @@ import {
   type SummaryErrorKind,
   type SummaryTarget,
 } from './api.ts'
+import { useLocale } from '../../i18n/index.ts'
 import { collectPatch } from './collect.ts'
 
 export const summaryKeys = {
@@ -33,6 +34,7 @@ export const summaryKeys = {
       target.pullRequest.pullRequestId,
       target.iterationId,
       target.sourceCommit,
+      target.language,
     ] as const,
 }
 
@@ -102,6 +104,7 @@ export function useSummary({
   const tool = tools.find((candidate) => candidate.id === chosen) ?? (tools[0] as AiTool)
   const [run, setRun] = useState<RunState>({ kind: 'idle' })
   const controller = useRef<AbortController | null>(null)
+  const language = useLocale()
 
   const target = useMemo<SummaryTarget>(
     () => ({
@@ -114,8 +117,9 @@ export function useSummary({
       },
       iterationId: latest.id,
       sourceCommit: latest.sourceCommit,
+      language,
     }),
-    [tool.id, scope.organization, pullRequest, latest.id, latest.sourceCommit],
+    [tool.id, scope.organization, pullRequest, latest.id, latest.sourceCommit, language],
   )
 
   // A summary made earlier during this server's lifetime shows at once, without a run.

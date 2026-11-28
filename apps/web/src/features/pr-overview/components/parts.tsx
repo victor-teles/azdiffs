@@ -2,6 +2,7 @@
 // error with Try again, and the state icons (always next to a word, never alone).
 import type { ReactNode } from 'react'
 import { SMALL_BUTTON } from '../../../components/ui/controls.tsx'
+import { messages, useT } from '../../../i18n/index.ts'
 import { isSessionError } from '../../session/session-error.ts'
 
 /** One block of the side rail (Reviewers, Checks, Merge, Work items, Labels). */
@@ -49,10 +50,11 @@ export function LoadingLines({ label, lines = 3 }: { label: string; lines?: numb
 }
 
 export function readErrorText(error: unknown): string {
-  if (isSessionError(error)) return 'Not signed in to Azure DevOps.'
+  const words = messages().overview.parts
+  if (isSessionError(error)) return words.notSignedIn
   return error instanceof Error && error.message.length > 0
     ? error.message
-    : 'Azure DevOps returned an unexpected response.'
+    : words.unexpectedResponse
 }
 
 /** A request of one section failed: what happened and Try again, without blanking the page. */
@@ -65,6 +67,7 @@ export function SectionError({
   error: unknown
   onRetry(): void
 }) {
+  const t = useT()
   return (
     <div role="alert" className="space-y-1.5 text-[13px]">
       <p className="text-fg">
@@ -73,7 +76,7 @@ export function SectionError({
       </p>
       <p className="break-words text-xs text-muted">{readErrorText(error)}</p>
       <button type="button" onClick={onRetry} className={SMALL_BUTTON}>
-        Try again
+        {t.overview.parts.tryAgain}
       </button>
     </div>
   )

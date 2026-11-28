@@ -18,16 +18,26 @@ import {
   MoreIcon,
 } from '../../../components/ui/icons.tsx'
 import { MenuButton, type MenuEntry } from '../../../components/ui/menu.tsx'
+import { messages, useT } from '../../../i18n/index.ts'
 import type { ChangeKind } from '../change-set.ts'
 import type { FileSummary } from '../use-diff-items.ts'
 
 export const FILE_HEADER_HEIGHT = 44
 
+/** The change in words, looked up when read (in the page's language). */
 export const CHANGE_LABELS: Readonly<Record<ChangeKind, string>> = {
-  added: 'Added',
-  modified: 'Modified',
-  deleted: 'Deleted',
-  renamed: 'Renamed',
+  get added() {
+    return messages().files.change.added
+  },
+  get modified() {
+    return messages().files.change.modified
+  },
+  get deleted() {
+    return messages().files.change.deleted
+  },
+  get renamed() {
+    return messages().files.change.renamed
+  },
 }
 
 const CHANGE_TONE: Readonly<Record<ChangeKind, string>> = {
@@ -39,16 +49,17 @@ const CHANGE_TONE: Readonly<Record<ChangeKind, string>> = {
 
 /** The change as an icon, named for assistive technology and on hover (never color alone). */
 export function ChangeMarker({ change, path }: { change: ChangeKind; path?: string }) {
+  const label = useT().files.change[change]
   return (
     <span
-      title={CHANGE_LABELS[change]}
+      title={label}
       data-testid="change-marker"
       data-change={change}
       data-path={path}
       className={`inline-flex shrink-0 ${CHANGE_TONE[change]}`}
     >
       <ChangeGlyph change={change} />
-      <span className="sr-only">{CHANGE_LABELS[change]}</span>
+      <span className="sr-only">{label}</span>
     </span>
   )
 }
@@ -87,6 +98,8 @@ export function FileCardHeader({
   webUrl,
   conflict,
 }: FileCardHeaderProps) {
+  const t = useT()
+  const words = t.files.header
   const { file } = summary
   const { name, directory } = splitPath(file.path)
   const [copied, setCopied] = useState(false)
@@ -104,15 +117,15 @@ export function FileCardHeader({
       ? []
       : [
           {
-            label: 'Comment on file',
+            label: words.commentOnFile,
             icon: <CommentPlusIcon className="size-3.5" />,
             onSelect: onCommentOnFile,
             testId: 'comment-on-file',
           },
         ]),
-    { label: 'Copy path', icon: <CopyIcon className="size-3.5" />, onSelect: copyPath },
+    { label: words.copyPath, icon: <CopyIcon className="size-3.5" />, onSelect: copyPath },
     {
-      label: 'Open file in Azure DevOps',
+      label: words.openInAzureDevOps,
       icon: <ExternalIcon className="size-3.5" />,
       onSelect: () => window.open(webUrl, '_blank', 'noopener,noreferrer'),
     },
@@ -129,8 +142,8 @@ export function FileCardHeader({
         type="button"
         onClick={onToggleCollapsed}
         aria-expanded={!collapsed}
-        aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${file.path}`}
-        title={collapsed ? 'Expand (x)' : 'Collapse (x)'}
+        aria-label={collapsed ? words.expand(file.path) : words.collapse(file.path)}
+        title={collapsed ? words.expandTitle : words.collapseTitle}
         className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg"
       >
         {collapsed ? (
@@ -149,15 +162,15 @@ export function FileCardHeader({
         )}
         {file.change === 'renamed' && file.originalPath !== undefined && (
           <span className="min-w-0 shrink truncate text-xs text-muted">
-            from <span className="font-mono">{file.originalPath}</span>
+            {words.renamedFrom(<span className="font-mono">{file.originalPath}</span>)}
           </span>
         )}
       </span>
       <button
         type="button"
         onClick={copyPath}
-        aria-label={`Copy path ${file.path}`}
-        title="Copy path"
+        aria-label={words.copyPathOf(file.path)}
+        title={words.copyPath}
         className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg"
       >
         {copied ? (
@@ -169,18 +182,18 @@ export function FileCardHeader({
       {conflict}
       {generated && (
         <span className="shrink-0 rounded-md px-1.5 text-xs leading-5 text-muted shadow-[0_0_0_1px_var(--azd-border)]">
-          Generated file
+          {words.generated}
         </span>
       )}
       <span className="ml-auto flex shrink-0 items-center gap-3 pl-2">
         {summary.threadCount > 0 && (
           <span
-            title={`${summary.threadCount} comment ${summary.threadCount === 1 ? 'thread' : 'threads'}`}
+            title={words.threads(summary.threadCount)}
             className="flex items-center gap-1 text-xs tabular-nums text-muted"
           >
             <CommentIcon className="size-3.5" />
             {summary.threadCount}
-            <span className="sr-only"> comment threads</span>
+            <span className="sr-only">{words.threadsSr(summary.threadCount)}</span>
           </span>
         )}
         {stats !== null && <LineCounts additions={stats.additions} deletions={stats.deletions} />}
@@ -194,23 +207,23 @@ export function FileCardHeader({
                 type="checkbox"
                 checked={viewed === true}
                 onChange={(event) => onViewedChange(event.currentTarget.checked)}
-                aria-label={`Viewed ${file.path}`}
+                aria-label={words.viewedOf(file.path)}
                 className="size-3.5"
               />
-              <span aria-hidden="true">Viewed</span>
+              <span aria-hidden="true">{words.viewed}</span>
             </label>
           </>
         )}
         <MenuButton
-          label={`File actions for ${file.path}`}
+          label={words.fileActions(file.path)}
           entries={menu}
           trigger={(props) => (
             <button
               type="button"
               {...props}
               ref={props.ref}
-              aria-label={`More actions for ${file.path}`}
-              title="More actions"
+              aria-label={words.moreActions(file.path)}
+              title={words.moreActionsTitle}
               className="inline-flex size-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg aria-expanded:bg-hover aria-expanded:text-fg"
               data-testid="file-menu-button"
             >

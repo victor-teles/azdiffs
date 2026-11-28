@@ -1,5 +1,6 @@
-import { describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, test } from 'bun:test'
 import { AzureDevOpsError, type CommentThread, type PullRequest } from '@azdiffs/azure-devops'
+import { setLocale } from '../../i18n/locale.ts'
 import { SessionError } from '../session/session-error.ts'
 import { describeAnchor, newThreadKey, parseNewThreadKey } from './anchors.ts'
 import { createDraftStore, draftStorageKey } from './drafts.ts'
@@ -16,9 +17,11 @@ import {
   replaceThread,
 } from './thread-cache.ts'
 import { voteOption, withVote } from './votes.ts'
-import { describeWriteError, PAT_WRITE_HINT } from './write-errors.ts'
+import { describeWriteError } from './write-errors.ts'
 
 // Hand-written fixtures only: no real organization, person, or code.
+
+afterEach(() => setLocale('en'))
 
 function memoryStorage() {
   const map = new Map<string, string>()
@@ -98,8 +101,24 @@ describe('composer anchors', () => {
     const file = { kind: 'file' as const, path: 'src/a.ts' }
     expect(parseNewThreadKey(newThreadKey(file, 2), 0)).toEqual(file)
     expect(parseNewThreadKey('reply|4', 0)).toBeNull()
-    expect(describeAnchor(line)).toBe('lines 3–5 (old version)')
-    expect(describeAnchor({ ...line, side: 'additions', startLine: 5 })).toBe('line 5')
+    expect(describeAnchor(line)).toBe('Comment on lines 3–5 (old version)')
+    expect(describeAnchor({ ...line, side: 'additions', startLine: 5 })).toBe('Comment on line 5')
+    expect(describeAnchor(file)).toBe('Comment on this file')
+  })
+
+  test('the composer names its anchor in the page language', () => {
+    setLocale('pt-BR')
+    const line = {
+      kind: 'line' as const,
+      path: 'a.ts',
+      side: 'deletions' as const,
+      startLine: 3,
+      endLine: 5,
+    }
+    expect(describeAnchor(line)).toBe('Comentar nas linhas 3–5 (versão antiga)')
+    expect(describeAnchor({ ...line, side: 'additions', startLine: 5 })).toBe('Comentar na linha 5')
+    setLocale('es')
+    expect(describeAnchor({ kind: 'file', path: 'a.ts' })).toBe('Comentar en este archivo')
   })
 })
 
@@ -157,7 +176,7 @@ describe('write errors', () => {
     })
     expect(describeWriteError(forbidden, { ...context, method: 'pat' })).toEqual({
       kind: 'message',
-      message: `Your account does not have permission to do this in payments-api. ${PAT_WRITE_HINT}`,
+      message: `Your account does not have permission to do this in payments-api. Your token may be missing Code: Read & write.`,
     })
   })
 

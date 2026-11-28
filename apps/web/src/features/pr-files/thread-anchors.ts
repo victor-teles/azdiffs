@@ -9,6 +9,7 @@ import {
   type ThreadFileContext,
   type ThreadStatus,
 } from '@azdiffs/azure-devops'
+import { messages } from '../../i18n/index.ts'
 import { type ChangedFile, toDisplayPath, toRepositoryPath } from './change-set.ts'
 
 /** The diff engine's sides: additions = the new version (right), deletions = the old one (left). */
@@ -83,14 +84,29 @@ export function compareThreads(a: CommentThread, b: CommentThread): number {
   return threadTime(a) - threadTime(b) || a.id - b.id
 }
 
+/** A thread's status in words, looked up when read (in the page's language). */
 export const THREAD_STATUS_LABELS: Readonly<Record<ThreadStatus, string>> = {
-  active: 'Active',
-  pending: 'Pending',
-  fixed: 'Resolved',
-  wontFix: "Won't fix",
-  closed: 'Closed',
-  byDesign: 'By design',
-  unknown: 'Unknown',
+  get active() {
+    return messages().files.threadStatus.active
+  },
+  get pending() {
+    return messages().files.threadStatus.pending
+  },
+  get fixed() {
+    return messages().files.threadStatus.fixed
+  },
+  get wontFix() {
+    return messages().files.threadStatus.wontFix
+  },
+  get closed() {
+    return messages().files.threadStatus.closed
+  },
+  get byDesign() {
+    return messages().files.threadStatus.byDesign
+  },
+  get unknown() {
+    return messages().files.threadStatus.unknown
+  },
 }
 
 /** A selection in the diff engine's terms (its `SelectedLineRange`). */

@@ -16,6 +16,7 @@ import {
 import { GHOST_BUTTON, SMALL_BUTTON } from '../../../components/ui/controls.tsx'
 import { ChevronDownIcon, PencilIcon, SparkIcon } from '../../../components/ui/icons.tsx'
 import { MenuButton } from '../../../components/ui/menu.tsx'
+import { messages, useT } from '../../../i18n/index.ts'
 import { isTypingTarget, useShortcuts } from '../../pr-files/keyboard.ts'
 import { type TextFile, writeTextFile } from '../../pr-review/suggestions.ts'
 import {
@@ -62,12 +63,8 @@ export function textSides(
   if (conflict.baseBlob !== null && base === undefined) return 'loading'
   for (const blob of [base, source, target]) {
     if (blob === undefined || blob.kind === 'text') continue
-    return {
-      reason:
-        blob.kind === 'too-large'
-          ? 'This file is larger than 8 MB, so it can only be taken whole.'
-          : 'This file is not UTF-8 text, so it can only be taken whole.',
-    }
+    const words = messages().conflicts.file
+    return { reason: blob.kind === 'too-large' ? words.tooLarge : words.notText }
   }
   if (source.kind !== 'text' || target.kind !== 'text') return 'loading'
   return {
@@ -92,6 +89,8 @@ export function ContentConflictEditor({
   save: SaveControl
   footer: FooterProps
 }) {
+  const t = useT()
+  const words = t.conflicts.content
   const regions = useMemo<Region[]>(
     () => splitFile(sides.base?.lines ?? null, sides.source.lines, sides.target.lines),
     [sides],
@@ -196,9 +195,9 @@ export function ContentConflictEditor({
   }
 
   const blockedReason = !complete
-    ? `${remaining} ${remaining === 1 ? 'conflict' : 'conflicts'} left`
+    ? words.left(remaining)
     : markerLine !== null
-      ? `Line ${markerLine} is a conflict marker`
+      ? words.marker(markerLine)
       : null
 
   useShortcuts(
@@ -258,12 +257,12 @@ export function ContentConflictEditor({
 
   const wholeFileMenu = (
     <MenuButton
-      label="Take whole file"
+      label={words.wholeFile}
       entries={[
-        { kind: 'heading', label: 'Drops the other side’s changes to this file' },
+        { kind: 'heading', label: words.wholeFileHeading },
         ...(['source', 'target'] as const).map((side) => ({
           kind: 'radio' as const,
-          label: `Use ${names.short[side]}'s file`,
+          label: t.conflicts.file.useFile(names.short[side]),
           checked: choices.wholeFile === side,
           onSelect: () => dispatch({ type: 'whole-file', side }),
           testId: `whole-file-${side}`,
@@ -271,7 +270,7 @@ export function ContentConflictEditor({
       ]}
       trigger={(props) => (
         <button type="button" {...props} ref={props.ref} className={GHOST_BUTTON}>
-          Take whole file
+          {words.wholeFile}
           <ChevronDownIcon className="size-3.5" />
         </button>
       )}
@@ -279,9 +278,7 @@ export function ContentConflictEditor({
   )
 
   const progress =
-    conflicts.length === 0
-      ? 'Merges cleanly'
-      : `${conflicts.length} ${conflicts.length === 1 ? 'conflict' : 'conflicts'} · ${decidedCount} decided`
+    conflicts.length === 0 ? words.clean : words.progress(conflicts.length, decidedCount)
 
   return (
     <FileCard
@@ -295,11 +292,11 @@ export function ContentConflictEditor({
               type="button"
               onClick={fill}
               className={GHOST_BUTTON}
-              title="Pre-fill the blocks one rule can decide; review them, then Mark resolved"
+              title={t.conflicts.fill.oneTitle}
               data-testid="fill-safe"
             >
               <SparkIcon className="size-3.5" />
-              Fill safe choices ({fills.length})
+              {t.conflicts.fill.one(fills.length)}
             </button>
           )}
           {wholeFileMenu}
@@ -310,7 +307,7 @@ export function ContentConflictEditor({
             disabled={fileEditing}
           >
             <PencilIcon className="size-3.5" />
-            Edit file
+            {words.editFile}
           </button>
           <button
             type="button"
@@ -318,9 +315,9 @@ export function ContentConflictEditor({
             onClick={() => setReviewing(!reviewing)}
             className={`${GHOST_BUTTON} aria-pressed:text-fg`}
             disabled={!complete || markerLine !== null}
-            title={complete ? undefined : 'Decide every conflict first'}
+            title={complete ? undefined : words.decideFirst}
           >
-            Review what {names.short.target} gets
+            {words.review(names.short.target)}
           </button>
         </>
       }
@@ -332,9 +329,7 @@ export function ContentConflictEditor({
     >
       {restored !== null && restored.dropped > 0 && (
         <p className="border-b border-border px-3.5 py-2 text-xs text-muted" role="status">
-          {restored.dropped} earlier{' '}
-          {restored.dropped === 1 ? 'choice no longer fits' : 'choices no longer fit'} after new
-          commits and {restored.dropped === 1 ? 'was' : 'were'} set aside.
+          {words.setAside(restored.dropped)}
         </p>
       )}
       {reviewing && complete && markerLine === null ? (
@@ -494,23 +489,21 @@ function CleanRegionView({
   region: Extract<Region, { kind: 'clean' }>
   names: BranchNames
 }) {
+  const words = useT().conflicts.content
   const [open, setOpen] = useState(false)
   if (region.origin === 'source' || region.origin === 'target') {
     const side = region.origin
     const first = region.baseLine
-    const label =
-      region.lines.length <= 1
-        ? `Line ${first}`
-        : `Lines ${first}–${first + region.lines.length - 1}`
+    const count = region.lines.length
     return (
       <div className="border-b border-border" data-testid="clean-change">
         <p className="flex flex-wrap items-center gap-x-2 px-3.5 pt-1.5 pb-1 text-xs text-muted">
           <span className="text-added" aria-hidden="true">
             ✓
           </span>
-          {region.lines.length === 0
-            ? `${label} removed cleanly by ${names.short[side]}`
-            : `${label} merged cleanly from ${names.short[side]}`}
+          {count === 0
+            ? words.removedCleanly(first, count, names.short[side])
+            : words.mergedCleanly(first, count, names.short[side])}
         </p>
         <div className="bg-code pb-0.5">
           {region.lines.map((text, index) => (
@@ -550,8 +543,8 @@ function CleanRegionView({
       className="flex w-full items-center gap-2 border-b border-border bg-canvas px-3.5 py-1.5 text-left text-xs text-muted hover:text-fg"
     >
       <span aria-hidden="true">⋯</span>
-      {lines.length} {region.origin === 'both' ? 'identical' : 'unchanged'} lines
-      <span className="sr-only">, show them</span>
+      {region.origin === 'both' ? words.identical(lines.length) : words.unchanged(lines.length)}
+      <span className="sr-only">{words.showThem}</span>
     </button>
   )
 }
@@ -565,18 +558,16 @@ function WholeFileNote({
   names: BranchNames
   onUndo(): void
 }) {
+  const words = useT().conflicts.content
   const other: Side = side === 'source' ? 'target' : 'source'
   return (
     <div className="space-y-2 px-3.5 py-3 text-[13px]" data-testid="whole-file-note">
       <p className="text-fg">
-        Using <span className="font-mono">{names[side]}</span>'s whole file.
+        {words.usingWhole(<span className="font-mono">{names[side]}</span>)}
       </p>
-      <p className="text-muted">
-        This drops {names.short[other]}'s changes to this file, including the ones that merged
-        cleanly.
-      </p>
+      <p className="text-muted">{words.dropsOther(names.short[other])}</p>
       <button type="button" onClick={onUndo} className={SMALL_BUTTON}>
-        Choose per conflict instead
+        {words.perConflict}
       </button>
     </div>
   )
@@ -591,14 +582,16 @@ function FileEditor({
   onSave(lines: string[]): void
   onCancel(): void
 }) {
+  const words = useT().conflicts.content
   const [text, setText] = useState(() => initial.join('\n'))
-  const [problem, setProblem] = useState<string | null>(null)
+  /** The line of the first conflict marker left in the text. */
+  const [problem, setProblem] = useState<number | null>(null)
   const id = useId()
   const save = () => {
     const lines = text.length === 0 ? [] : text.replace(/\r\n/g, '\n').split('\n')
     const marker = firstMarkerLine(lines)
     if (marker !== null) {
-      setProblem(`Line ${marker} is a conflict marker. Remove the markers to keep the edit.`)
+      setProblem(marker)
       return
     }
     onSave(lines)
@@ -606,8 +599,7 @@ function FileEditor({
   return (
     <div className="space-y-2 p-3.5">
       <label htmlFor={id} className="block text-xs text-muted">
-        The whole merged file. Undecided conflicts show Git markers (
-        <span className="font-mono">{'<<<<<<<'}</span>); remove them before saving.
+        {words.editorLabel(<span className="font-mono">{'<<<<<<<'}</span>)}
       </label>
       <textarea
         id={id}
@@ -634,18 +626,18 @@ function FileEditor({
       />
       {problem !== null && (
         <p role="alert" className="text-xs text-danger">
-          {problem}
+          {words.editorMarker(problem)}
         </p>
       )}
       <div className="flex items-center justify-end gap-2">
         <span className="mr-auto text-xs text-muted">
-          <Kbd>⌘↵</Kbd> keep · <Kbd>esc</Kbd> cancel
+          {words.editorKeys(<Kbd>⌘↵</Kbd>, <Kbd>esc</Kbd>)}
         </span>
         <button type="button" onClick={onCancel} className={GHOST_BUTTON}>
-          Cancel
+          {words.cancel}
         </button>
         <button type="button" onClick={save} className={SMALL_BUTTON}>
-          Keep this file
+          {words.keepThisFile}
         </button>
       </div>
     </div>
@@ -665,19 +657,20 @@ function EditedFile({
   onEdit(): void
   onDiscard(): void
 }) {
+  const words = useT().conflicts.content
   return (
     <div data-testid="edited-file">
       <div className="flex flex-wrap items-center gap-2 px-3.5 py-2 text-xs text-muted">
         <PencilIcon className="size-3.5" />
-        Edited by hand
+        {words.editedByHand}
         {markerLine !== null && (
-          <span className="text-danger">· line {markerLine} is a conflict marker</span>
+          <span className="text-danger">{words.editedMarker(markerLine)}</span>
         )}
         <button type="button" onClick={onEdit} className={`${GHOST_BUTTON} ml-auto`}>
-          Edit
+          {words.edit}
         </button>
         <button type="button" onClick={onDiscard} className={GHOST_BUTTON}>
-          Discard edit
+          {words.discardEdit}
         </button>
       </div>
       <ResultRows
@@ -699,6 +692,7 @@ function ReviewDiff({
   result: readonly string[]
   names: BranchNames
 }) {
+  const words = useT().conflicts.content
   const rows: { kind: 'same' | 'removed' | 'added'; text: string }[] = []
   for (const change of diffArrays(target as string[], result as string[])) {
     const kind = change.added ? 'added' : change.removed ? 'removed' : 'same'
@@ -708,12 +702,10 @@ function ReviewDiff({
   return (
     <div data-testid="review-diff">
       <p className="px-3.5 py-2 text-xs text-muted">
-        Changes to <span className="font-mono">{names.target}</span>'s version of this file.
+        {words.reviewIntro(<span className="font-mono">{names.target}</span>)}
       </p>
       {!changed ? (
-        <p className="px-3.5 pb-3 text-[13px] text-fg">
-          The file stays as it is in {names.short.target}.
-        </p>
+        <p className="px-3.5 pb-3 text-[13px] text-fg">{words.unchangedFile(names.short.target)}</p>
       ) : (
         <div className="bg-code py-0.5">
           {rows.map((row, index) => (
@@ -739,7 +731,11 @@ function ReviewDiff({
                 >
                   {row.kind === 'added' ? '+' : row.kind === 'removed' ? '−' : ''}
                   <span className="sr-only">
-                    {row.kind === 'added' ? 'Added: ' : row.kind === 'removed' ? 'Removed: ' : ''}
+                    {row.kind === 'added'
+                      ? words.added
+                      : row.kind === 'removed'
+                        ? words.removed
+                        : ''}
                   </span>
                 </span>
               }

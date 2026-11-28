@@ -3,6 +3,7 @@
 import { getBlobBytes, getItemBytesAtCommit, isAzureDevOpsError } from '@azdiffs/azure-devops'
 import { type QueryClient, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { messages } from '../../i18n/index.ts'
 import { clientFor } from '../../lib/azure-devops.ts'
 import { isSessionError } from '../session/session-error.ts'
 import { type ChangedFile, type ChangeSet, toRepositoryPath } from './change-set.ts'
@@ -29,8 +30,7 @@ export type Source =
 export function oldSource(file: ChangedFile, baseCommit: string | null): Source | null {
   if (file.change === 'added') return null
   if (file.originalObjectId !== undefined) return { kind: 'blob', objectId: file.originalObjectId }
-  if (baseCommit === null)
-    return { kind: 'missing', reason: 'Azure DevOps reported no base commit' }
+  if (baseCommit === null) return { kind: 'missing', reason: messages().files.errors.noBaseCommit }
   return {
     kind: 'item',
     path: toRepositoryPath(file.originalPath ?? file.path),
@@ -41,7 +41,7 @@ export function oldSource(file: ChangedFile, baseCommit: string | null): Source 
 export function newSource(file: ChangedFile): Source | null {
   if (file.change === 'deleted') return null
   if (file.objectId !== undefined) return { kind: 'blob', objectId: file.objectId }
-  return { kind: 'missing', reason: 'Azure DevOps reported no version of this file' }
+  return { kind: 'missing', reason: messages().files.errors.noVersion }
 }
 
 /** The version key: what the content cache (`filesKeys.content`) is keyed by. */
@@ -175,7 +175,8 @@ export function useFileContents(
           if (isSessionError(error) || isAzureDevOpsError(error, 'unauthorized')) {
             setSessionError((previous: unknown) => previous ?? error)
           }
-          const message = error instanceof Error ? error.message : 'Could not load this file'
+          const message =
+            error instanceof Error ? error.message : messages().files.errors.loadFailed
           for (const { path, side } of waiting()) setSide(path, side, { state: 'error', message })
         } finally {
           signal.removeEventListener('abort', onAbort)

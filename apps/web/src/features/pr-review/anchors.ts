@@ -1,4 +1,5 @@
 // What a new-thread composer is attached to, and the stable keys that name its draft.
+import { messages } from '../../i18n/index.ts'
 import type { DiffSide } from '../pr-files/thread-anchors.ts'
 
 export type ComposerAnchor =
@@ -44,12 +45,9 @@ export const editKey = (threadId: number, commentId: number): string =>
 /** Errors of status changes and deletes on a thread. */
 export const threadKey = (threadId: number): string => `thread|${threadId}`
 
-/** "line 30", "lines 30–32", with "(old version)" for the left side. */
+/** The new-thread composer's name: "Comment on line 30", "Comment on lines 30–32 (old version)". */
 export function describeAnchor(anchor: ComposerAnchor): string {
-  if (anchor.kind === 'file') return 'this file'
-  const lines =
-    anchor.startLine === anchor.endLine
-      ? `line ${anchor.endLine}`
-      : `lines ${anchor.startLine}–${anchor.endLine}`
-  return anchor.side === 'deletions' ? `${lines} (old version)` : lines
+  const words = messages().review.newThread
+  if (anchor.kind === 'file') return words.commentOnFile
+  return words.commentOnLines(anchor.startLine, anchor.endLine, anchor.side === 'deletions')
 }

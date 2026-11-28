@@ -5,9 +5,11 @@ import { useMemo, useRef, useState } from 'react'
 import type { CodeBlockInfo } from '../../../components/markdown.tsx'
 import { SMALL_BUTTON } from '../../../components/ui/controls.tsx'
 import { ExternalIcon } from '../../../components/ui/icons.tsx'
+import { useT } from '../../../i18n/index.ts'
 import { anchorThread, isResolved } from '../../pr-files/thread-anchors.ts'
 import { SessionProblem } from '../../session/sign-in-state.tsx'
 import {
+  blockedText,
   type SuggestionEnvironment,
   useApplyState,
   useSuggestions,
@@ -16,11 +18,6 @@ import { extractSuggestions, suggestionCommitMessage, suggestionLines } from '..
 import { isTemporary } from '../thread-cache.ts'
 import { ApplySuggestionDialog } from './apply-suggestion-dialog.tsx'
 import { SuggestedChange } from './suggested-change.tsx'
-
-/** "Line 30" or "Lines 30–32". */
-export function linesLabel(startLine: number, endLine: number): string {
-  return startLine === endLine ? `Line ${endLine}` : `Lines ${startLine}–${endLine}`
-}
 
 export function CommentSuggestion({
   thread,
@@ -31,6 +28,7 @@ export function CommentSuggestion({
   comment: ThreadComment
   block: CodeBlockInfo
 }) {
+  const t = useT()
   const environment = useSuggestions()
   const blocks = useMemo(() => extractSuggestions(comment.content), [comment.content])
   const suggestion = blocks[block.index]?.lines ?? suggestionLines(block.text)
@@ -40,7 +38,8 @@ export function CommentSuggestion({
     environment === null || right === null
       ? null
       : environment.newSideLines(right.path, right.startLineNumber, right.lineNumber)
-  const where = right === null ? null : linesLabel(right.startLineNumber, right.lineNumber)
+  const where =
+    right === null ? null : t.review.suggestion.lines(right.startLineNumber, right.lineNumber)
   const showApply =
     environment?.viewerIsAuthor === true &&
     right !== null &&
@@ -87,6 +86,7 @@ function ApplyControls({
   original: readonly string[] | null
   suggestion: readonly string[]
 }) {
+  const words = useT().review.suggestion
   const key = `${thread.id}:${comment.id}`
   const state = useApplyState(environment, key)
   const [open, setOpen] = useState(false)
@@ -95,15 +95,17 @@ function ApplyControls({
   if (state?.phase === 'done') {
     return (
       <p className="text-xs text-fg" role="status" data-testid="suggestion-applied">
-        Suggestion committed to <span className="font-mono">{environment.branch}</span>{' '}
-        <a
-          href={state.url}
-          target="_blank"
-          rel="noreferrer noopener"
-          className="font-mono text-accent underline-offset-2 hover:underline"
-        >
-          {state.commitId.slice(0, 8)}
-        </a>
+        {words.committed(
+          <span className="font-mono">{environment.branch}</span>,
+          <a
+            href={state.url}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="font-mono text-accent underline-offset-2 hover:underline"
+          >
+            {state.commitId.slice(0, 8)}
+          </a>,
+        )}
       </p>
     )
   }
@@ -111,14 +113,14 @@ function ApplyControls({
   if (blockCount > 1) {
     return (
       <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
-        This comment has {blockCount} suggestions; azdiffs applies one at a time.
+        {words.manyBlocks(blockCount)}
         <a
           href={environment.pullRequestUrl}
           target="_blank"
           rel="noreferrer noopener"
           className="inline-flex items-center gap-1 font-medium text-accent underline-offset-2 hover:underline"
         >
-          Apply in Azure DevOps
+          {words.applyInAzure}
           <ExternalIcon className="size-3" />
         </a>
       </p>
@@ -126,13 +128,16 @@ function ApplyControls({
   }
 
   const reason =
-    environment.blocked ??
-    (original === null ? 'The lines this suggestion replaces are not loaded here.' : null)
+    environment.blocked !== null
+      ? blockedText(environment.blocked)
+      : original === null
+        ? words.notLoaded
+        : null
   if (reason !== null || original === null) {
     return (
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
         <button type="button" className={SMALL_BUTTON} disabled>
-          Apply suggestion
+          {words.apply}
         </button>
         <span data-testid="apply-blocked">{reason}</span>
       </div>
@@ -145,17 +150,19 @@ function ApplyControls({
     environment.clear(key)
     requestAnimationFrame(() => opener.current?.focus())
   }
+  const explained =
+    state?.phase === 'error' ? environment.explain(state.problem, state.pushed) : null
   const problem =
-    state?.phase !== 'error' ? null : state.signIn !== null ? (
+    explained === null ? null : explained.signIn !== null ? (
       <SessionProblem
         variant="inline"
-        error={state.signIn}
+        error={explained.signIn}
         organization={environment.organization}
         onRetry={() => environment.clear(key)}
       />
     ) : (
       <p role="alert" className="text-[13px] text-danger" data-testid="apply-problem">
-        {state.message}
+        {explained.message}
       </p>
     )
   return (
@@ -167,12 +174,12 @@ function ApplyControls({
         onClick={() => setOpen(true)}
         data-testid="apply-suggestion"
       >
-        Apply suggestion
+        {words.apply}
       </button>
       {open && (
         <ApplySuggestionDialog
           path={path}
-          where={linesLabel(startLine, endLine)}
+          where={words.lines(startLine, endLine)}
           branch={environment.branch}
           defaultMessage={suggestionCommitMessage({
             reviewer: comment.author.displayName,

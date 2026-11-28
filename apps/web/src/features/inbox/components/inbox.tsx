@@ -8,6 +8,7 @@ import { type ReactNode, useId, useMemo, useState } from 'react'
 import { SidebarLayout } from '../../../app/shell.tsx'
 import { Segmented } from '../../../components/ui/controls.tsx'
 import { DraftPullRequestIcon, PullRequestIcon, SearchIcon } from '../../../components/ui/icons.tsx'
+import { useT } from '../../../i18n/index.ts'
 import { absoluteTime, shortRelativeTime } from '../../../lib/relative-time.ts'
 import { LoadingLines, SectionError } from '../../pr-overview/components/parts.tsx'
 import { useCurrentUser } from '../../session/queries.ts'
@@ -42,16 +43,6 @@ export interface CurrentPullRequest {
 // Remembered while the page lives: moving between pull requests keeps the list.
 let rememberedTab: InboxTab = 'to-review'
 
-const TAB_CHOICES = [
-  { value: 'created', label: 'Created', testId: 'inbox-tab-created' },
-  { value: 'to-review', label: 'To review', testId: 'inbox-tab-to-review' },
-] as const
-
-const EMPTY: Readonly<Record<InboxTab, string>> = {
-  'to-review': 'Nothing waiting for your review.',
-  created: 'You have no open pull requests.',
-}
-
 /** The sidebar with the inbox of these organizations. */
 export function InboxSidebar({
   organizations,
@@ -66,6 +57,7 @@ export function InboxSidebar({
   /** The page itself explains a sign-in problem: the sidebar only notes it. */
   quietProblems?: boolean
 }) {
+  const t = useT()
   return (
     <SidebarLayout>
       {organizations.length > 0 ? (
@@ -77,7 +69,7 @@ export function InboxSidebar({
         />
       ) : (
         <p className="px-4 py-2 text-[13px] leading-relaxed text-muted">
-          Pull requests appear here when azdiffs is opened from your terminal.
+          {t.inbox.noOrganizations}
         </p>
       )}
     </SidebarLayout>
@@ -95,6 +87,7 @@ function Inbox({
   current: CurrentPullRequest | null
   quietProblems: boolean
 }) {
+  const t = useT()
   const [query, setQuery] = useState('')
   const [tab, setTabState] = useState<InboxTab>(rememberedTab)
   const setTab = (next: InboxTab) => {
@@ -103,11 +96,15 @@ function Inbox({
   }
   const searchId = useId()
   return (
-    <section aria-label="Inbox" className="flex min-h-0 flex-1 flex-col" data-testid="inbox">
+    <section
+      aria-label={t.inbox.label}
+      className="flex min-h-0 flex-1 flex-col"
+      data-testid="inbox"
+    >
       <div className="shrink-0 space-y-2 px-3 pb-2">
         <div className="relative">
           <label htmlFor={searchId} className="sr-only">
-            Search pull requests
+            {t.inbox.search}
           </label>
           <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted" />
           <input
@@ -115,17 +112,20 @@ function Inbox({
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search pull requests"
+            placeholder={t.inbox.search}
             autoComplete="off"
             spellCheck={false}
             className="h-8 w-full rounded-[7px] border border-border bg-surface pr-2 pl-8 text-[13px] text-fg placeholder:text-muted hover:border-border-strong focus:border-[var(--azd-focus)] focus:outline-none"
           />
         </div>
         <Segmented<InboxTab>
-          label="Pull requests"
+          label={t.inbox.tabsLabel}
           value={tab}
           onChange={setTab}
-          choices={TAB_CHOICES}
+          choices={[
+            { value: 'created', label: t.inbox.tabs.created, testId: 'inbox-tab-created' },
+            { value: 'to-review', label: t.inbox.tabs.toReview, testId: 'inbox-tab-to-review' },
+          ]}
           size="lg"
           stretch={true}
         />
@@ -162,6 +162,7 @@ function OrganizationInbox({
   current: CurrentPullRequest | null
   quietProblems: boolean
 }) {
+  const t = useT()
   const [project, setProject] = useState<string | null>(organization.project)
   const user = useCurrentUser(organization.name)
   const userId = user.data?.id
@@ -223,7 +224,7 @@ function OrganizationInbox({
         {organization.project !== null ? (
           <>
             <label htmlFor={projectId} className="sr-only">
-              Project in {organization.name}
+              {t.inbox.projectIn(organization.name)}
             </label>
             <select
               id={projectId}
@@ -234,24 +235,22 @@ function OrganizationInbox({
               className="ml-auto h-6 max-w-[9rem] min-w-0 truncate rounded-md border border-transparent bg-transparent px-1 text-xs text-muted hover:border-border hover:text-fg focus:border-[var(--azd-focus)] focus:outline-none"
             >
               <option value={organization.project}>{organization.project}</option>
-              <option value="">All projects</option>
+              <option value="">{t.inbox.allProjects}</option>
             </select>
           </>
         ) : null}
       </header>
       {(capped || failed.size > 0) && (
         <p className="px-2 pb-1 text-xs text-muted">
-          {capped && <span data-testid="inbox-capped">Showing the first 25 projects</span>}
+          {capped && <span data-testid="inbox-capped">{t.inbox.capped}</span>}
           {capped && failed.size > 0 && ' · '}
           {failed.size > 0 && (
-            <span title={[...failed].join(', ')}>
-              {failed.size} project{failed.size === 1 ? '' : 's'} could not be read
-            </span>
+            <span title={[...failed].join(', ')}>{t.inbox.failedProjects(failed.size)}</span>
           )}
         </p>
       )}
       {user.isError && quietProblems ? (
-        <p className="px-2 py-1 text-[13px] text-muted">Not signed in to {organization.name}.</p>
+        <p className="px-2 py-1 text-[13px] text-muted">{t.inbox.notSignedIn(organization.name)}</p>
       ) : user.isError ? (
         <div className="px-2 py-1">
           <SessionProblem
@@ -266,7 +265,13 @@ function OrganizationInbox({
           <ListBody
             state={list}
             kind={tab}
-            empty={query.trim().length > 0 ? 'No pull requests match the filter.' : EMPTY[tab]}
+            empty={
+              query.trim().length > 0
+                ? t.inbox.empty.filtered
+                : tab === 'to-review'
+                  ? t.inbox.empty.toReview
+                  : t.inbox.empty.created
+            }
             current={current}
           />
         </div>
@@ -297,10 +302,11 @@ function ListBody({
   empty: string
   current: CurrentPullRequest | null
 }) {
+  const t = useT()
   if (state.query.data === undefined && (state.pendingUser || state.query.isPending)) {
     return (
       <div className="px-2 py-2">
-        <LoadingLines label="Loading pull requests" lines={3} />
+        <LoadingLines label={t.inbox.loading} lines={3} />
       </div>
     )
   }
@@ -317,7 +323,7 @@ function ListBody({
           />
         ) : (
           <SectionError
-            what="Pull requests could not be loaded."
+            what={t.inbox.loadFailed}
             error={error}
             onRetry={() => void state.query.refetch()}
           />
@@ -369,6 +375,7 @@ export function PullRequestStateIcon({
 }
 
 function InboxRowItem({ row, kind, current }: { row: InboxRow; kind: InboxTab; current: boolean }) {
+  const t = useT()
   const pr = row.pullRequest
   const badges = rowBadges(row)
   return (
@@ -380,7 +387,7 @@ function InboxRowItem({ row, kind, current }: { row: InboxRow; kind: InboxTab; c
       >
         <span className="mt-0.5">
           <PullRequestStateIcon pullRequest={pr} className="size-[15px]" />
-          <span className="sr-only">{pr.isDraft ? 'Draft' : 'Active'}</span>
+          <span className="sr-only">{pr.isDraft ? t.inbox.state.draft : t.inbox.state.active}</span>
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-baseline gap-2">

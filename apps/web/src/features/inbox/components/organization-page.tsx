@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { AppFrame } from '../../../app/shell.tsx'
+import { useT } from '../../../i18n/index.ts'
 import { CenteredEmptyState, HomeTopBar, PasteUrlForm } from '../../home/home-page.tsx'
 import { savedSettingsQuery } from '../queries.ts'
 import { findSavedOrganization } from '../saved-settings.ts'
@@ -8,12 +9,13 @@ import { InboxSidebar } from './inbox.tsx'
 
 /** `/{org}`: one organization's inbox. A saved organization starts on its default project. */
 export function OrganizationPage({ organization }: { organization: string }) {
+  const t = useT()
   const saved = useQuery(savedSettingsQuery())
   if (saved.isPending) return null
   const entry = findSavedOrganization(saved.data, organization)
   return (
     <AppFrame
-      sidebarLabel="Inbox"
+      sidebarLabel={t.inbox.label}
       sidebar={
         <InboxSidebar
           organizations={[{ name: entry?.name ?? organization, project: entry?.project ?? null }]}
@@ -24,10 +26,10 @@ export function OrganizationPage({ organization }: { organization: string }) {
     >
       <CenteredEmptyState
         title={organization}
-        text="Select a pull request from the sidebar, or paste a link."
+        text={t.inbox.organizationPage.text}
         aside={
           <Link to="/" className="block text-xs text-muted hover:text-fg hover:underline">
-            All organizations
+            {t.inbox.organizationPage.allOrganizations}
           </Link>
         }
       >

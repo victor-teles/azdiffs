@@ -1,6 +1,7 @@
 // The confirmation before a suggestion is committed: what changes where, the commit
 // message, and whether the thread is resolved. One submit per confirmation.
 import { type FormEvent, type ReactNode, useId, useState } from 'react'
+import { useT } from '../../../i18n/index.ts'
 import { Modal, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../pr-merge/components/modal.tsx'
 
 export function ApplySuggestionDialog({
@@ -26,6 +27,7 @@ export function ApplySuggestionDialog({
   onConfirm(choices: { message: string; resolve: boolean }): void
   onClose(): void
 }) {
+  const words = useT().review.applyDialog
   const titleId = useId()
   const messageId = useId()
   const [message, setMessage] = useState(defaultMessage)
@@ -43,21 +45,19 @@ export function ApplySuggestionDialog({
       <form onSubmit={submit} className="space-y-4">
         <div>
           <h2 id={titleId} className="text-[16px] font-semibold text-fg-strong">
-            Commit suggestion
+            {words.title}
           </h2>
-          <p className="mt-1 text-[13px] text-muted">
-            One commit on the source branch replaces the lines with the suggestion.
-          </p>
+          <p className="mt-1 text-[13px] text-muted">{words.intro}</p>
         </div>
 
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-[8px] bg-raised px-3 py-2 text-[13px]">
-          <dt className="text-muted">File</dt>
+          <dt className="text-muted">{words.file}</dt>
           <dd className="truncate font-mono text-xs leading-5 text-fg" title={path}>
             {path}
           </dd>
-          <dt className="text-muted">Lines</dt>
+          <dt className="text-muted">{words.lines}</dt>
           <dd className="tabular-nums text-fg">{where}</dd>
-          <dt className="text-muted">Branch</dt>
+          <dt className="text-muted">{words.branch}</dt>
           <dd className="truncate font-mono text-xs leading-5 text-fg" title={branch}>
             {branch}
           </dd>
@@ -65,7 +65,7 @@ export function ApplySuggestionDialog({
 
         <div className="space-y-1">
           <label htmlFor={messageId} className="block text-xs font-medium text-muted">
-            Commit message
+            {words.message}
           </label>
           <textarea
             id={messageId}
@@ -86,7 +86,7 @@ export function ApplySuggestionDialog({
               onChange={(event) => setResolve(event.target.checked)}
               className="mt-0.5 accent-[var(--azd-accent)]"
             />
-            Resolve thread
+            {words.resolveThread}
           </label>
         )}
 
@@ -94,7 +94,7 @@ export function ApplySuggestionDialog({
 
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} disabled={busy} className={SECONDARY_BUTTON}>
-            Cancel
+            {words.cancel}
           </button>
           <button
             type="submit"
@@ -102,7 +102,7 @@ export function ApplySuggestionDialog({
             className={PRIMARY_BUTTON}
             data-testid="apply-suggestion-confirm"
           >
-            {busy ? 'Committing…' : 'Commit suggestion'}
+            {busy ? words.committing : words.confirm}
           </button>
         </div>
       </form>

@@ -1,6 +1,7 @@
 // The composer of a new thread, rendered in the diff as an annotation under its line (or
 // above the file for a file comment).
 
+import { useT } from '../../../i18n/index.ts'
 import type { ComposerEntry } from '../anchors.ts'
 import { describeAnchor } from '../anchors.ts'
 import { useReview } from '../review-controller.tsx'
@@ -30,10 +31,10 @@ function NewThreadComposerBody({
   review: NonNullable<ReturnType<typeof useReview>>
   returnFocus: (() => void) | undefined
 }) {
+  const t = useT()
   const busy = useReviewUi(review.store, (state) => state.busy.has(entry.key))
   const error = useReviewUi(review.store, (state) => state.errors.get(entry.key))
   const focus = useReviewUi(review.store, (state) => state.focus === entry.key)
-  const where = describeAnchor(entry.anchor)
   const suggestions = useSuggestions()
   const { anchor } = entry
   // Suggestions replace right-side lines only (as in Azure DevOps).
@@ -46,8 +47,8 @@ function NewThreadComposerBody({
       <Composer
         drafts={review.drafts}
         draftKey={entry.key}
-        label={`Comment on ${where}`}
-        submitLabel="Comment"
+        label={describeAnchor(entry.anchor)}
+        submitLabel={t.review.newThread.submit}
         busy={busy}
         autoFocus={focus}
         onFocused={() => review.store.update(() => ({ focus: null }))}

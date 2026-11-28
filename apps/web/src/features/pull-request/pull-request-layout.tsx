@@ -15,6 +15,7 @@ import { AppFrame, BreadcrumbSeparator, Breadcrumbs, PageMessage } from '../../a
 import { ExternalLink } from '../../components/external-link.tsx'
 import { IconLink } from '../../components/ui/controls.tsx'
 import { ExternalIcon } from '../../components/ui/icons.tsx'
+import { messages, useT } from '../../i18n/index.ts'
 import { DiffsWorkerPool } from '../../lib/diffs/worker-pool.tsx'
 import { InboxSidebar } from '../inbox/components/inbox.tsx'
 import { QuickSwitcherButton } from '../inbox/components/quick-switcher.tsx'
@@ -71,9 +72,10 @@ export function PullRequestLayout({
 
 /** A frame for the states before the pull request is on screen (loading, problems). */
 function GateFrame({ location, children }: { location: PullRequestLocation; children: ReactNode }) {
+  const t = useT()
   return (
     <AppFrame
-      sidebarLabel="Inbox"
+      sidebarLabel={t.inbox.label}
       sidebar={<PullRequestInboxSidebar location={location} quietProblems={true} />}
       topBar={
         <>
@@ -161,6 +163,7 @@ function PullRequestLoader({
   shortForm: boolean
   children: ReactNode
 }) {
+  const t = useT()
   const query = usePullRequest(location)
   if (query.isPending) {
     return (
@@ -174,14 +177,16 @@ function PullRequestLoader({
     if (isAzureDevOpsError(query.error, 'not-found')) {
       return (
         <GateFrame location={location}>
-          <PageMessage title="Pull request not found">
+          <PageMessage title={t.pullRequest.notFound.title}>
             <p>
-              {location.organization} / {location.project} has no pull request !
-              {location.pullRequestId}, or this account cannot see it. Azure DevOps does not say
-              which.
+              {t.pullRequest.notFound.text(
+                location.organization,
+                location.project,
+                location.pullRequestId,
+              )}
             </p>
             <ExternalLink href={stayInAzureDevOps(pullRequestWebUrl(location))}>
-              Open in Azure DevOps
+              {t.pullRequest.openInAzureDevOps}
             </ExternalLink>
           </PageMessage>
         </GateFrame>
@@ -287,6 +292,7 @@ export function PullRequestTopBar({
   /** False on the Conflicts page, where the merge control would only point to itself. */
   merge?: boolean
 }) {
+  const t = useT()
   const { location, shortForm, pullRequest } = usePullRequestPage()
   return (
     <>
@@ -331,7 +337,7 @@ export function PullRequestTopBar({
         <QuickSwitcherButton />
         <IconLink
           href={stayInAzureDevOps(pullRequestWebUrl(location))}
-          label="Open in Azure DevOps"
+          label={t.pullRequest.openInAzureDevOps}
           framed={true}
         >
           <ExternalIcon />
@@ -346,11 +352,13 @@ export function PullRequestTopBar({
 }
 
 function PullRequestStatusIcon({ pullRequest }: { pullRequest: PullRequest }) {
+  const t = useT()
   const status = statusOf(pullRequest)
+  const label = t.pullRequest.status[status]
   return (
-    <span title={STATUS_LABELS[status]} className={STATUS_TONE[status]}>
+    <span title={label} className={STATUS_TONE[status]}>
       <StatusGlyph status={status} />
-      <span className="sr-only">{STATUS_LABELS[status]}</span>
+      <span className="sr-only">{label}</span>
     </span>
   )
 }
@@ -364,11 +372,28 @@ export function statusOf(pullRequest: PullRequest): PullRequestState {
   return 'active'
 }
 
+/** The state's word in the page's language (read while rendering, from a component calling `useT`). */
+export function statusLabel(state: PullRequestState): string {
+  return messages().pullRequest.status[state]
+}
+
+/**
+ * The state's word in the page's language, looked up when read. Prefer `statusLabel` or
+ * `t.pullRequest.status`; kept for existing callers.
+ */
 export const STATUS_LABELS: Readonly<Record<PullRequestState, string>> = {
-  active: 'Active',
-  draft: 'Draft',
-  completed: 'Completed',
-  abandoned: 'Abandoned',
+  get active() {
+    return statusLabel('active')
+  },
+  get draft() {
+    return statusLabel('draft')
+  },
+  get completed() {
+    return statusLabel('completed')
+  },
+  get abandoned() {
+    return statusLabel('abandoned')
+  },
 }
 
 export const STATUS_TONE: Readonly<Record<PullRequestState, string>> = {

@@ -1,56 +1,59 @@
 // The words of the Summary card that depend on data: the provider note, the coverage
-// line and the error lines (pure).
+// line and the error lines (pure, in the page's language).
+import { messages } from '../../i18n/index.ts'
 import type { AiTool, Summary, SummaryErrorKind } from './api.ts'
 
 /** `Sends this pull request's changes to Anthropic (Claude Code)` */
 export function providerNote(tool: AiTool): string {
-  return `Sends this pull request's changes to ${tool.provider} (${tool.name})`
+  return messages().summary.providerNote(tool.provider, tool.name)
 }
 
 /** `Covers 80 of 120 files (12 generated, 3 binary, 25 over the size limit)`, or null when nothing was left out. */
 export function coverageText(coverage: Summary['coverage']): string | null {
   if (coverage.included >= coverage.total) return null
+  const words = messages().summary.coverage
   const { generated, binary, unavailable } = coverage.skipped
   const oversized = coverage.skipped['too-large'] + coverage.skipped['over-budget']
   const reasons = [
-    [generated, 'generated'],
-    [binary, 'binary'],
-    [oversized, 'over the size limit'],
-    [unavailable, 'could not be loaded'],
+    [generated, words.generated],
+    [binary, words.binary],
+    [oversized, words.oversized],
+    [unavailable, words.unavailable],
   ] as const
   const detail = reasons
     .filter(([count]) => count > 0)
-    .map(([count, word]) => `${count} ${word}`)
+    .map(([count, word]) => word(count))
     .join(', ')
-  const files = coverage.total === 1 ? 'file' : 'files'
-  return `Covers ${coverage.included} of ${coverage.total} ${files}${detail.length > 0 ? ` (${detail})` : ''}`
+  return words.covers(coverage.included, coverage.total, detail)
 }
 
 /** One line saying what went wrong and what to do. */
 export function errorText(kind: SummaryErrorKind, tool: AiTool): string {
+  const errors = messages().summary.errors
   switch (kind) {
     case 'tool-missing':
-      return `${tool.name} was not found. Install it, then try again.`
+      return errors.toolMissing(tool.name)
     case 'not-signed-in':
-      return `${tool.name} is not signed in. Run ${tool.id} once in a terminal to sign in.`
+      return errors.notSignedIn(tool.name, tool.id)
     case 'timeout':
-      return `${tool.name} took longer than 3 minutes and was stopped.`
+      return errors.timeout(tool.name)
     case 'too-large':
-      return 'These changes are too large to summarize.'
+      return errors.tooLarge
     case 'busy':
-      return 'Another summary is running. Try again when it is done.'
+      return errors.busy
     case 'failed':
-      return `${tool.name} could not summarize these changes.`
+      return errors.failed(tool.name)
     case 'nothing-to-summarize':
-      return 'Nothing to summarize: every changed file was left out or could not be loaded.'
+      return errors.nothingToSummarize
     case 'server':
-      return 'azdiffs did not answer. Check that it is still running in your terminal.'
+      return errors.server
   }
 }
 
 /** `34s`, `2m 05s` */
 export function elapsedText(milliseconds: number): string {
+  const elapsed = messages().summary.elapsed
   const seconds = Math.max(0, Math.floor(milliseconds / 1000))
-  if (seconds < 60) return `${seconds}s`
-  return `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, '0')}s`
+  if (seconds < 60) return elapsed.seconds(seconds)
+  return elapsed.minutes(Math.floor(seconds / 60), String(seconds % 60).padStart(2, '0'))
 }

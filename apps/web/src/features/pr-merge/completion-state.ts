@@ -1,5 +1,6 @@
 // What a pull request read while completing says about the completion (pure).
 import type { MergeStatus, PullRequest } from '@azdiffs/azure-devops'
+import { messages } from '../../i18n/index.ts'
 
 /** How often to re-read the pull request while it completes, and for how long at most. */
 export const COMPLETION_POLL_MS = 2_000
@@ -10,19 +11,23 @@ export type CompletionOutcome =
   | { kind: 'failed'; reason: string }
   | { kind: 'pending' }
 
-const FAILURE_TEXT: Partial<Readonly<Record<MergeStatus, string>>> = {
-  conflicts: 'The merge has conflicts with the target branch.',
-  failure: 'Azure DevOps could not merge the pull request.',
-  rejectedByPolicy: 'A branch policy rejected the merge.',
+type FailureKey = keyof ReturnType<typeof messages>['merge']['failures']
+
+const FAILURE_KEYS: Partial<Readonly<Record<MergeStatus, FailureKey>>> = {
+  conflicts: 'conflicts',
+  failure: 'failure',
+  rejectedByPolicy: 'rejectedByPolicy',
 }
 
 export function completionOutcome(pullRequest: PullRequest): CompletionOutcome {
   if (pullRequest.status === 'completed') return { kind: 'merged' }
+  const failures = messages().merge.failures
   if (pullRequest.status === 'abandoned') {
-    return { kind: 'failed', reason: 'The pull request was abandoned.' }
+    return { kind: 'failed', reason: failures.abandoned }
   }
-  const text = FAILURE_TEXT[pullRequest.mergeStatus]
-  if (text !== undefined) {
+  const key = FAILURE_KEYS[pullRequest.mergeStatus]
+  if (key !== undefined) {
+    const text = failures[key]
     return {
       kind: 'failed',
       reason:
@@ -35,7 +40,9 @@ export function completionOutcome(pullRequest: PullRequest): CompletionOutcome {
 }
 
 /** The message after Azure DevOps refused a completion because the source branch moved. */
-export const STALE_COMMIT_MESSAGE = 'New changes were pushed. Review them, then complete.'
+export function staleCommitMessage(): string {
+  return messages().merge.staleCommit
+}
 
 /** The commit id as the dialog shows it. */
 export function shortCommit(commitId: string): string {

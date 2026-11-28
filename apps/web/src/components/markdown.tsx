@@ -6,6 +6,7 @@
 import { memo, type ReactNode, useMemo } from 'react'
 import ReactMarkdown, { type Components, defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { useT } from '../i18n/index.ts'
 
 interface MarkdownNode {
   type: string
@@ -103,6 +104,27 @@ function textOf(node: HastNode): string {
   return (node.children ?? []).map(textOf).join('')
 }
 
+/** An image as a link to it, named by its alt text. */
+function MarkdownImage({ src, alt }: { src: unknown; alt: string | undefined }) {
+  const t = useT()
+  const label =
+    alt !== undefined && alt.length > 0
+      ? t.common.markdown.namedImage(alt)
+      : t.common.markdown.image
+  return typeof src === 'string' && src.length > 0 ? (
+    <a
+      href={src}
+      target="_blank"
+      rel="noreferrer noopener"
+      className="text-accent underline-offset-2 hover:underline"
+    >
+      {label}
+    </a>
+  ) : (
+    <span>{label}</span>
+  )
+}
+
 function PreBlock({ children }: { children?: ReactNode }) {
   return (
     <pre className="my-1.5 overflow-x-auto rounded border border-border bg-raised p-2 font-mono text-xs">
@@ -127,21 +149,7 @@ const COMPONENTS: Components = {
     ),
   // Images on Azure DevOps need an authenticated request (and the page's policy allows
   // no remote images), so every image is shown as a link to it.
-  img: ({ src, alt }) => {
-    const label = alt !== undefined && alt.length > 0 ? `Image: ${alt}` : 'Image'
-    return typeof src === 'string' && src.length > 0 ? (
-      <a
-        href={src}
-        target="_blank"
-        rel="noreferrer noopener"
-        className="text-accent underline-offset-2 hover:underline"
-      >
-        {label}
-      </a>
-    ) : (
-      <span>{label}</span>
-    )
-  },
+  img: ({ src, alt }) => <MarkdownImage src={src} alt={alt} />,
   pre: ({ children }) => <PreBlock>{children}</PreBlock>,
   code: ({ children, className }) => (
     <code

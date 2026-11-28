@@ -1,0 +1,150 @@
+# Reviewing pull requests
+
+What azdiffs does in the browser: the inbox, comments and suggestions, completing a pull
+request, resolving conflicts, and the AI summary.
+
+A pull request opens on its **Overview** (description, discussion, reviewers, checks,
+merge state, work items). The **Files** tab has the diff, comments and votes. The
+**Commits** tab has each commit's own read-only diff. The **Conflicts** tab is shown
+while the pull request conflicts with its target. `g o`, `g f`, `g c` and `g x` switch
+tabs.
+
+## The browser inbox
+
+`npx azdiffs --web`, and the "Open azdiffs in the browser" entry of the terminal picker,
+open the home page. For every saved organization it shows two tabs with counts:
+
+- **To review**: active pull requests where you are a reviewer and not the author, in the
+  same order as the terminal picker (the same code builds both).
+- **Created by me**: your active pull requests, newest first, with the reviewers' votes.
+
+Each row shows the title, `repository !id`, the author (To review) or the vote summary
+(Created by me), the age, and badges for draft, conflicts and your own vote; it opens the
+pull request's Overview. One filter box matches title, repository or id (`!1234`). An
+organization with a saved default project starts on that project and offers "All
+projects". Lists refresh when the window regains focus and every 2 minutes. When the
+organization-wide list is refused, the first 25 projects by name are searched, four at a
+time per list, and the inbox says "Showing the first 25 projects". `/{org}` shows one
+organization (also for organizations that are not saved; they use the Azure CLI).
+
+**Quick switcher** (`Cmd+K` on macOS, `Ctrl+K` elsewhere, or "Go to pull request" in the
+header): type a title or an id to find a pull request from the inbox, or paste an Azure
+DevOps pull request URL to open it. Up/Down move, Enter opens, Esc closes.
+
+The page reads the saved organizations through `POST /api/settings` on the loopback
+server: read-only, guarded by exactly the same checks as `POST /api/token`
+([how the local token endpoint is protected](sign-in-and-security.md#how-the-local-token-endpoint-is-protected)), and it
+answers organization names, default projects and sign-in methods only, never a
+credential. Without the launch key the home page is the paste box alone.
+
+## Writing comments and suggestions
+
+Every comment box (new thread, reply, edit, pull request comment) has a toolbar in its Write
+tab. While typing, `Cmd` on macOS (`Ctrl` elsewhere) plus: `B` bold, `I` italic, `Shift+X`
+strikethrough, `E` inline code, `K` link (inside a comment box it never opens the quick
+switcher), `Shift+8` bulleted list, `Shift+7` numbered list, `Shift+.` quote, `G` suggest
+change. A helper wraps the selection (again to remove it) or every selected line; pasting a
+URL over selected text makes a link; Enter continues a list and Enter on an empty item ends
+it. Undo and redo work as for typing. `Cmd/Ctrl+Enter` sends and Esc cancels.
+
+**Suggestions** use Azure DevOps' own format, so they show and apply the same way in the
+Azure DevOps web UI:
+
+````
+```suggestion
+the new text of the commented line(s)
+```
+````
+
+"Suggest change" (on a new thread or a reply anchored to lines of the new version; never the
+old side, a whole file or the pull request itself) inserts that block with the lines' current
+text, indentation included, ready to edit. An empty block deletes the lines. A suggestion
+shows as a "Suggested change" box: the lines it replaces (−) and the suggestion (+), with Copy.
+
+**Applying** is for the pull request's author, on an active pull request, in the Files view
+showing all changes at the latest update, for a comment with exactly one suggestion (several
+link to Azure DevOps instead). "Apply suggestion" asks for a commit message (default
+`Apply suggestion from <reviewer>` and `Pull request #<id>, thread <id>`) and whether to
+resolve the thread. azdiffs then reads the source branch's head; if it is not the commit on
+screen it stops ("New commits were pushed to <branch>. Refresh to see them, then apply.").
+It reads the file at that head; if the commented lines changed it stops. Otherwise it writes
+one commit to the source branch (Pushes - Create, the whole file base64-encoded, keeping its
+UTF-8 BOM, line endings and final line break; other encodings are refused), guarded by the
+head it read, so a push that raced it is refused by Azure DevOps. Each confirmation sends at
+most one push, never retried, and nothing is shown as committed before Azure DevOps answers.
+Then the thread is resolved (if chosen) and the pull request refreshes; the commit is linked.
+A PAT needs **Code: Read & write**.
+
+## Completing a pull request
+
+The **Merge** section of the Overview offers what the pull request's state allows:
+
+| State                                              | Primary action                          | Also offered               |
+| -------------------------------------------------- | --------------------------------------- | -------------------------- |
+| No conflicts, no required check failing or running | **Complete**                            | Set auto-complete, Abandon |
+| A required check failing, running or waiting       | **Set auto-complete**                   | Abandon                    |
+| Conflicts                                          | **Resolve conflicts** (opens the tab)   | Abandon                    |
+| Auto-complete already set (says by whom)           | **Cancel auto-complete**                | Abandon                    |
+| Draft                                              | none: publish it in Azure DevOps first  | Abandon                    |
+| Abandoned                                          | **Reactivate**                          |                            |
+| Completed                                          | none                                    |                            |
+
+Complete and Set auto-complete open a dialog: the merge type (only the types the target
+branch's "Require a merge strategy" policy allows; all four when there is no such policy),
+"Delete {source branch} after merging" (off by default, remembered per repository),
+"Complete linked work items after merging" (only when work items are linked), and the
+commit message (`Merged PR {id}: {title}`, for merge and squash). Completing is sent once
+per confirmation and carries the source commit the dialog showed: if someone pushed since,
+Azure DevOps refuses it and azdiffs says "New changes were pushed. Review them, then
+complete." After the request is accepted the section shows "Completing…" and re-reads the
+pull request every 2 seconds for up to 2 minutes, until it says "Merged into {target}" or
+gives the reason it failed. Abandon asks for confirmation; Reactivate does not. azdiffs
+never offers to bypass branch policies, and Azure DevOps decides who may do what: a
+refusal is shown as "Your account does not have permission to do this in {repository}."
+
+## Resolving conflicts
+
+When the pull request conflicts with its target, the **Conflicts** tab (`g x`, or **Resolve
+conflicts** in the Merge section) lists the conflicted files: *To resolve*, *Resolved*, and
+*Resolve in Azure DevOps* (renames and file/folder conflicts, which azdiffs leaves to Azure
+DevOps). A banner says where the work goes: resolutions are saved on the pull request and
+used when Azure DevOps merges it into the target, so the source branch is never changed. This
+is how a shared deployment branch (`dev`) can take a feature without the feature taking `dev`.
+
+- **Both branches changed a file**: each conflicting block shows the two branches side by
+  side, with what each one changed highlighted word by word (`o` adds the common original).
+  Choose **Combine changes** (offered first when the branches changed different lines),
+  **Use {branch}**, or **Use both**, tick single lines on either side, or **Edit result**.
+  A live **Result** pane shows what the target gets, each line marked with its branch.
+  `n`/`p` move between blocks, `1`/`2`/`3`/`c` decide, `⌘Z` undoes, `j`/`k` change file.
+  **Take whole file** uses one branch's file as it is (dropping the other branch's changes
+  to it), and **Edit file** edits the whole merged file.
+- **Fill safe choices** (on a file, or *in all files*) pre-decides only the blocks one rule
+  settles: edits on different lines are combined, a block where one branch only changed
+  whitespace takes the other branch, and the same change with different whitespace keeps the
+  target's. Filled blocks stay open and marked "Auto-filled" with the reason; one undo
+  reverts them, and nothing is saved until Mark resolved. A line both branches changed
+  differently is always left to you.
+- **Deleted on one side, changed on the other**: two choices, *Keep the file* or *Delete
+  the file*, each saying what the target ends up with.
+- Files that are not UTF-8 text or are larger than 8 MB: take one branch's file whole.
+
+Choices are kept in the browser until **Mark resolved** (`⌘↵`) saves them, one request per
+file, never retried. Before saving, azdiffs reads the pull request again: if new commits were
+pushed it saves nothing and recalculates the conflicts (choices come back where the
+conflicting lines are unchanged), and replacing a resolution someone else saved in the
+meantime asks first. After the last file, azdiffs waits for Azure DevOps to merge again and
+then offers **Complete**; with saved resolutions the completion dialog offers merge and
+squash only, since rebase cannot keep them.
+
+## AI summary
+
+When Claude Code (`claude`) is installed and signed in, a pull request's Overview shows
+a Summary card: what the pull request does and what deserves a closer look (possible
+bugs, security, performance). Nothing runs until you click **Summarize changes**, and
+the card says who receives the code (Anthropic for Claude Code). azdiffs sends the
+latest update's diff (generated and binary files, very large files and anything past
+300 KB are left out) to the local server, which runs the tool with no tools of its own
+(no commands, files, web or MCP servers), the prompt on stdin, in an empty temporary
+folder. Summaries are kept until azdiffs stops. Codex and GitHub Copilot CLI are not
+offered yet: their command-line flags cannot yet guarantee a run without tools.

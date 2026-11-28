@@ -21,24 +21,33 @@ import {
   useRef,
   useSyncExternalStore,
 } from 'react'
+import { messages } from '../../i18n/index.ts'
 import { clientFor } from '../../lib/azure-devops.ts'
 import { type FilesScope, filesKeys } from '../pr-files/queries.ts'
 import type { DiffSide } from '../pr-files/thread-anchors.ts'
 import { pullRequestKeys } from '../pull-request/queries.ts'
 import { isSessionError } from '../session/session-error.ts'
-import {
-  type ApplyProblem,
-  LINES_CHANGED_MESSAGE,
-  runApplySuggestion,
-  staleMessage,
-} from './apply-suggestion.ts'
+import { type ApplyProblem, runApplySuggestion } from './apply-suggestion.ts'
 import type { ReviewController } from './review-controller.tsx'
 
 export type ApplyState =
   | { phase: 'busy' }
   | { phase: 'done'; commitId: string; url: string }
-  /** `signIn`: the error to show as the sign-in state instead of a message. */
-  | { phase: 'error'; message: string; signIn: unknown | null }
+  /** Worded while rendering, through `SuggestionEnvironment.explain`. */
+  | { phase: 'error'; problem: ApplyProblem; pushed: boolean }
+
+/** Why the author cannot apply a suggestion now (worded while rendering). */
+export type BlockedReason =
+  | { kind: 'inactive'; status: string }
+  | { kind: 'loading' }
+  | { kind: 'newer' }
+  | { kind: 'since' }
+
+/** A failed apply in words; `signIn`: the error to show as the sign-in state instead. */
+export interface ApplyProblemText {
+  message: string
+  signIn: unknown | null
+}
 
 export interface ApplyRequest {
   /** One per comment: `${threadId}:${commentId}`. */
@@ -59,8 +68,8 @@ export interface SuggestionEnvironment {
   newSideLines(path: string, startLine: number, endLine: number): string[] | null
   /** The signed-in user created the pull request (only they apply suggestions). */
   viewerIsAuthor: boolean
-  /** Why the author cannot apply now (shown as text); null when they can. */
-  blocked: string | null
+  /** Why the author cannot apply now; null when they can. */
+  blocked: BlockedReason | null
   organization: string
   pullRequestId: number
   /** The source branch, without `refs/heads/`. */
@@ -68,6 +77,8 @@ export interface SuggestionEnvironment {
   /** The pull request in Azure DevOps (for comments azdiffs cannot apply). */
   pullRequestUrl: string
   state(key: string): ApplyState | undefined
+  /** A failed apply in the page's language (call it while rendering). */
+  explain(problem: ApplyProblem, pushed: boolean): ApplyProblemText
   subscribe(listener: () => void): () => void
   /** Runs the apply flow once; a second call for a key in flight is ignored. */
   apply(request: ApplyRequest): void
@@ -127,20 +138,35 @@ export interface SuggestionEnvironmentInput {
 
 const sameId = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
 
-export const NEWER_CHANGES_MESSAGE = 'Newer changes were pushed — refresh to apply.'
+/** What decides whether applying is blocked, as plain values (stable between renders). */
+interface BlockFacts {
+  status: string
+  head: string | null
+  mergeSource: string | null
+  since: number | null
+}
 
-function blockedReason(input: SuggestionEnvironmentInput): string | null {
-  const { pullRequest, latest, since } = input
-  if (pullRequest.status !== 'active') return `This pull request is ${pullRequest.status}.`
-  if (latest === null || latest.sourceCommit === null) return 'Loading the latest changes…'
-  if (
-    pullRequest.lastMergeSourceCommit !== null &&
-    !sameId(pullRequest.lastMergeSourceCommit, latest.sourceCommit)
-  ) {
-    return NEWER_CHANGES_MESSAGE
+function blockFacts(input: SuggestionEnvironmentInput): BlockFacts {
+  return {
+    status: input.pullRequest.status,
+    head: input.latest?.sourceCommit ?? null,
+    mergeSource: input.pullRequest.lastMergeSourceCommit,
+    since: input.since,
   }
-  if (since !== null) return 'Show all changes (not "since update") to apply suggestions.'
+}
+
+function blockedReason({ status, head, mergeSource, since }: BlockFacts): BlockedReason | null {
+  if (status !== 'active') return { kind: 'inactive', status }
+  if (head === null) return { kind: 'loading' }
+  if (mergeSource !== null && !sameId(mergeSource, head)) return { kind: 'newer' }
+  if (since !== null) return { kind: 'since' }
   return null
+}
+
+/** The blocked reason in the page's language (call it while rendering). */
+export function blockedText(reason: BlockedReason): string {
+  const words = messages().review.blocked
+  return reason.kind === 'inactive' ? words.inactive(reason.status) : words[reason.kind]
 }
 
 export function useSuggestionEnvironment(input: SuggestionEnvironmentInput): SuggestionEnvironment {
@@ -169,45 +195,36 @@ export function useSuggestionEnvironment(input: SuggestionEnvironmentInput): Sug
   const { pullRequest, review, scope, location } = input
   const me = review.me
   const viewerIsAuthor = me !== null && sameId(me.id, pullRequest.author.id)
-  const blocked = blockedReason(input)
+  const facts = blockFacts(input)
+  const { status, mergeSource, since } = facts
+  const latestHead = facts.head
+  const blocked = useMemo(
+    () => blockedReason({ status, head: latestHead, mergeSource, since }),
+    [status, latestHead, mergeSource, since],
+  )
 
   return useMemo<SuggestionEnvironment>(() => {
-    const describeProblem = (problem: ApplyProblem, pushed: boolean): ApplyState => {
+    const explain = (problem: ApplyProblem, pushed: boolean): ApplyProblemText => {
       const branch = pullRequest.sourceBranch
+      const words = messages().review.suggestion
+      const text = (message: string): ApplyProblemText => ({ message, signIn: null })
       switch (problem.kind) {
         case 'stale':
-          return { phase: 'error', message: staleMessage(branch), signIn: null }
+          return text(words.stale(branch))
         case 'branch-gone':
-          return {
-            phase: 'error',
-            message: `The source branch ${branch} no longer exists.`,
-            signIn: null,
-          }
+          return text(words.branchGone(branch))
         case 'lines-changed':
-          return { phase: 'error', message: LINES_CHANGED_MESSAGE, signIn: null }
+          return text(words.linesChanged)
         case 'not-text':
-          return {
-            phase: 'error',
-            message:
-              'Only UTF-8 text files can be changed from azdiffs. Apply this suggestion in Azure DevOps.',
-            signIn: null,
-          }
+          return text(words.notText)
         case 'failed': {
           const { error } = problem
           if (isSessionError(error) || isAzureDevOpsError(error, 'unauthorized')) {
-            return { phase: 'error', message: '', signIn: error }
+            return { message: '', signIn: error }
           }
-          if (pushed && isAzureDevOpsError(error, 'network')) {
-            return {
-              phase: 'error',
-              message:
-                'The connection failed after the commit was sent, so it may have landed. Refresh to check before applying again.',
-              signIn: null,
-            }
-          }
+          if (pushed && isAzureDevOpsError(error, 'network')) return text(words.mayHaveLanded)
           const described = review.describe(error)
           return {
-            phase: 'error',
             message: described.kind === 'message' ? described.message : '',
             signIn: described.kind === 'sign-in' ? error : null,
           }
@@ -242,6 +259,7 @@ export function useSuggestionEnvironment(input: SuggestionEnvironmentInput): Sug
       branch: pullRequest.sourceBranch,
       pullRequestUrl: pullRequestWebUrl(location),
       state: store.get,
+      explain,
       subscribe: store.subscribe,
       clear: (key) => {
         if (!inFlight.current.has(key)) store.set(key, null)
@@ -249,7 +267,11 @@ export function useSuggestionEnvironment(input: SuggestionEnvironmentInput): Sug
       apply(request) {
         const current = latestInput.current
         const head = current.latest?.sourceCommit ?? null
-        if (inFlight.current.has(request.key) || blockedReason(current) !== null || head === null)
+        if (
+          inFlight.current.has(request.key) ||
+          blockedReason(blockFacts(current)) !== null ||
+          head === null
+        )
           return
         if (store.get(request.key)?.phase === 'done') return
         inFlight.current.add(request.key)
@@ -302,7 +324,11 @@ export function useSuggestionEnvironment(input: SuggestionEnvironmentInput): Sug
               refresh(!resolving)
               return
             }
-            store.set(request.key, describeProblem(outcome.problem, outcome.pushed))
+            store.set(request.key, {
+              phase: 'error',
+              problem: outcome.problem,
+              pushed: outcome.pushed,
+            })
             if (outcome.pushed || outcome.problem.kind === 'stale') refresh(true)
           })
           .finally(() => {

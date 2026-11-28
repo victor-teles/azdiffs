@@ -14,6 +14,7 @@ import {
   useState,
 } from 'react'
 import { type CodeBlockInfo, Markdown } from '../../../components/markdown.tsx'
+import { useT } from '../../../i18n/index.ts'
 import type { DraftStore } from '../drafts.ts'
 import {
   applyMarkdownAction,
@@ -107,7 +108,7 @@ export function Composer({
   drafts,
   draftKey,
   label,
-  placeholder = 'Leave a comment (Markdown)',
+  placeholder,
   initialText = '',
   submitLabel,
   secondary,
@@ -121,6 +122,8 @@ export function Composer({
   testId = 'composer',
   suggestion,
 }: ComposerProps) {
+  const t = useT()
+  const words = t.review.composer
   const [text, setText] = useState(() => {
     const draft = drafts.read(draftKey)
     return draft.length > 0 ? draft : initialText
@@ -256,7 +259,7 @@ export function Composer({
             requestAnimationFrame(() => textarea.current?.focus())
           }}
         >
-          Write
+          {words.write}
         </button>
         <button
           type="button"
@@ -267,7 +270,7 @@ export function Composer({
           className={TAB}
           onClick={() => setMode('preview')}
         >
-          Preview
+          {words.preview}
         </button>
         <span className="ml-auto truncate pl-2 text-xs text-muted">{label}</span>
       </div>
@@ -280,7 +283,7 @@ export function Composer({
         {mode === 'write' && (
           <div className="@container pb-1.5">
             <MarkdownToolbar
-              label={`Formatting for ${label.charAt(0).toLowerCase()}${label.slice(1)}`}
+              label={words.formattingFor(label)}
               suggestion={suggestion !== undefined}
               disabled={busy}
               onAction={runAction}
@@ -292,7 +295,7 @@ export function Composer({
             ref={textarea}
             data-markdown-editor=""
             aria-label={label}
-            placeholder={placeholder}
+            placeholder={placeholder ?? words.placeholder}
             value={text}
             disabled={busy}
             onChange={(event) => change(event.currentTarget.value)}
@@ -304,7 +307,7 @@ export function Composer({
         ) : (
           <div className="min-h-[4.5rem] rounded-[7px] border border-border bg-canvas px-2.5 py-2 text-[13px]">
             {empty ? (
-              <p className="text-xs text-muted">Nothing to preview.</p>
+              <p className="text-xs text-muted">{words.nothingToPreview}</p>
             ) : (
               <Markdown source={text} codeBlock={codeBlock} />
             )}
@@ -316,10 +319,10 @@ export function Composer({
         {confirming ? (
           <>
             <span className="text-xs text-fg" role="alert">
-              Discard this comment?
+              {words.discardQuestion}
             </span>
             <button type="button" className={BUTTON} onClick={discard}>
-              Discard
+              {words.discard}
             </button>
             <button
               ref={keepEditing}
@@ -330,17 +333,17 @@ export function Composer({
                 textarea.current?.focus()
               }}
             >
-              Keep editing
+              {words.keepEditing}
             </button>
           </>
         ) : (
           <>
             <span className="text-xs text-muted">
-              {busy ? 'Sending…' : `${shortcut} to send · Esc to cancel`}
+              {busy ? words.sending : words.hint(shortcut)}
             </span>
             <span className="ml-auto flex items-center gap-2">
               <button type="button" className={BUTTON} onClick={cancel} disabled={busy}>
-                Cancel
+                {words.cancel}
               </button>
               {secondary !== undefined && (
                 <button

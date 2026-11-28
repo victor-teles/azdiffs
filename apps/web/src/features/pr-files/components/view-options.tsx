@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { IconButton, Segmented } from '../../../components/ui/controls.tsx'
 import { KeyboardIcon, SlidersIcon } from '../../../components/ui/icons.tsx'
 import { Popover } from '../../../components/ui/menu.tsx'
+import { type Messages, useT } from '../../../i18n/index.ts'
 import { absoluteTime } from '../../../lib/relative-time.ts'
 import type { CommentFilter } from '../diff-items.ts'
 import type { DiffStyle, Overflow } from '../view-state.ts'
@@ -25,19 +26,21 @@ export interface ViewOptionsProps {
 }
 
 export function ViewOptions(props: ViewOptionsProps) {
+  const t = useT()
+  const words = t.files.viewOptions
   const latest = props.iterations.at(-1)
   const earlier = props.iterations.filter(
     (iteration) => latest !== undefined && iteration.id < latest.id,
   )
   return (
     <Popover
-      label="View options"
+      label={words.label}
       testId="view-options"
       trigger={(trigger) => (
         <IconButton
           {...trigger}
           ref={trigger.ref}
-          label="View options"
+          label={words.label}
           framed={true}
           data-testid="view-options-button"
         >
@@ -47,9 +50,9 @@ export function ViewOptions(props: ViewOptionsProps) {
     >
       <div className="space-y-3.5">
         {!props.readOnly && (
-          <Row label="Changes">
+          <Row label={words.changes}>
             <select
-              aria-label="Changes"
+              aria-label={words.changes}
               value={props.since ?? ''}
               onChange={(event) => {
                 const value = event.currentTarget.value
@@ -58,50 +61,50 @@ export function ViewOptions(props: ViewOptionsProps) {
               className="h-7 w-full min-w-0 rounded-md border border-border bg-raised px-1.5 text-xs text-fg hover:border-border-strong focus:border-[var(--azd-focus)] focus:outline-none"
               data-testid="since-select"
             >
-              <option value="">All changes</option>
+              <option value="">{words.allChanges}</option>
               {[...earlier].reverse().map((iteration) => (
                 <option key={iteration.id} value={iteration.id}>
-                  {sinceLabel(iteration)}
+                  {sinceLabel(iteration, t)}
                 </option>
               ))}
             </select>
           </Row>
         )}
-        <Row label="Layout">
+        <Row label={words.layout}>
           <Segmented<DiffStyle>
-            label="Layout"
+            label={words.layout}
             value={props.diffStyle}
             onChange={props.onDiffStyleChange}
             stretch={true}
             choices={[
-              { value: 'split', label: 'Split' },
-              { value: 'unified', label: 'Unified' },
+              { value: 'split', label: words.split },
+              { value: 'unified', label: words.unified },
             ]}
           />
         </Row>
-        <Row label="Long lines">
+        <Row label={words.longLines}>
           <Segmented<Overflow>
-            label="Long lines"
+            label={words.longLines}
             value={props.overflow}
             onChange={props.onOverflowChange}
             stretch={true}
             choices={[
-              { value: 'scroll', label: 'Scroll' },
-              { value: 'wrap', label: 'Wrap' },
+              { value: 'scroll', label: words.scroll },
+              { value: 'wrap', label: words.wrap },
             ]}
           />
         </Row>
         {!props.readOnly && (
-          <Row label="Comments">
+          <Row label={words.comments}>
             <Segmented<CommentFilter>
-              label="Comments"
+              label={words.comments}
               value={props.commentFilter}
               onChange={props.onCommentFilterChange}
               stretch={true}
               choices={[
-                { value: 'all', label: 'All' },
-                { value: 'active', label: 'Active' },
-                { value: 'hidden', label: 'Hidden' },
+                { value: 'all', label: words.all },
+                { value: 'active', label: words.active },
+                { value: 'hidden', label: words.hidden },
               ]}
             />
           </Row>
@@ -113,7 +116,7 @@ export function ViewOptions(props: ViewOptionsProps) {
             className="flex h-7 w-full items-center gap-2 rounded-md px-1.5 text-xs text-muted hover:bg-hover hover:text-fg"
           >
             <KeyboardIcon className="size-3.5" />
-            Keyboard shortcuts
+            {words.shortcuts}
             <kbd className="ml-auto rounded border border-border px-1 font-mono text-[11px]">?</kbd>
           </button>
         </div>
@@ -133,10 +136,10 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function sinceLabel(iteration: Iteration): string {
+function sinceLabel(iteration: Iteration, t: Messages): string {
   const date = absoluteTime(iteration.createdDate)
   const who = iteration.author?.displayName
-  return [`Since update ${iteration.id}`, date, who]
+  return [t.files.viewOptions.since(iteration.id), date, who]
     .filter((part) => part !== undefined && part.length > 0)
     .join(' · ')
 }

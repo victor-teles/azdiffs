@@ -3,6 +3,7 @@
 // the anchored lines it shows the suggested text only.
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { CheckIcon, CopyIcon } from '../../../components/ui/icons.tsx'
+import { useT } from '../../../i18n/index.ts'
 import { suggestionRows } from '../suggestions.ts'
 
 export function SuggestedChange({
@@ -19,6 +20,7 @@ export function SuggestedChange({
   /** Apply controls and notes, under the rows. */
   children?: ReactNode
 }) {
+  const words = useT().review.suggestion
   const rows =
     original === null
       ? suggestion.map((text) => ({ kind: 'added' as const, text }))
@@ -31,17 +33,17 @@ export function SuggestedChange({
       data-diff={original === null ? 'false' : 'true'}
     >
       <figcaption className="flex min-w-0 items-center gap-2 border-b border-border bg-header px-2.5 py-1 text-xs">
-        <span className="font-medium text-fg">Suggested change</span>
+        <span className="font-medium text-fg">{words.title}</span>
         {where !== null && where !== undefined && original !== null && (
           <span className="truncate text-muted tabular-nums">{where}</span>
         )}
-        {deletesOnly && <span className="text-muted">deletes these lines</span>}
+        {deletesOnly && <span className="text-muted">{words.deletesLines}</span>}
         <span className="ml-auto">
           <CopyButton text={suggestion.join('\n')} />
         </span>
       </figcaption>
       {rows.length === 0 ? (
-        <p className="px-2.5 py-1.5 text-xs text-muted">Empty suggestion.</p>
+        <p className="px-2.5 py-1.5 text-xs text-muted">{words.empty}</p>
       ) : (
         <div className="overflow-x-auto py-1 font-mono text-xs leading-5 [tab-size:4]">
           {rows.map((row, index) => (
@@ -63,7 +65,9 @@ export function SuggestedChange({
                 </span>
               )}
               {original !== null && (
-                <span className="sr-only">{row.kind === 'removed' ? 'Removed: ' : 'Added: '}</span>
+                <span className="sr-only">
+                  {row.kind === 'removed' ? words.removed : words.added}
+                </span>
               )}
               <span className={`whitespace-pre pr-3 text-fg ${original === null ? 'pl-2.5' : ''}`}>
                 {row.text.length === 0 ? ' ' : row.text}
@@ -80,6 +84,7 @@ export function SuggestedChange({
 }
 
 function CopyButton({ text }: { text: string }) {
+  const words = useT().review.suggestion
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const timer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(timer.current), [])
@@ -98,11 +103,11 @@ function CopyButton({ text }: { text: string }) {
       type="button"
       onClick={() => void copy()}
       className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-muted hover:bg-hover hover:text-fg"
-      title="Copy the suggested text"
+      title={words.copyTitle}
     >
       {state === 'copied' ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
       <span aria-live="polite">
-        {state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : 'Copy'}
+        {state === 'copied' ? words.copied : state === 'failed' ? words.copyFailed : words.copy}
       </span>
     </button>
   )

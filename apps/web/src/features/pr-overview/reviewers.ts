@@ -9,15 +9,6 @@ export type ReviewerState =
   | 'no-response'
   | 'declined'
 
-export const REVIEWER_STATE_LABELS: Readonly<Record<ReviewerState, string>> = {
-  approved: 'Approved',
-  'approved-with-suggestions': 'Approved with suggestions',
-  'waiting-for-author': 'Waiting for author',
-  rejected: 'Rejected',
-  'no-response': 'No response',
-  declined: 'Declined',
-}
-
 export function reviewerState(reviewer: Reviewer): ReviewerState {
   if (reviewer.vote >= 10) return 'approved'
   if (reviewer.vote > 0) return 'approved-with-suggestions'

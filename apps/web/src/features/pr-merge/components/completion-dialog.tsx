@@ -8,12 +8,9 @@ import {
   strategyTakesCommitMessage,
 } from '@azdiffs/azure-devops'
 import { type FormEvent, useId, useState } from 'react'
-import { STALE_COMMIT_MESSAGE, shortCommit } from '../completion-state.ts'
-import {
-  initialMergeStrategy,
-  MERGE_STRATEGY_LABELS,
-  MERGE_STRATEGY_PHRASES,
-} from '../strategies.ts'
+import { useT } from '../../../i18n/index.ts'
+import { shortCommit } from '../completion-state.ts'
+import { initialMergeStrategy } from '../strategies.ts'
 import { Modal, PRIMARY_BUTTON, SECONDARY_BUTTON } from './modal.tsx'
 
 export type CompletionMode = 'complete' | 'auto-complete'
@@ -64,6 +61,8 @@ export function CompletionDialog({
   onConfirm(choices: CompletionChoices): void
   onClose(): void
 }) {
+  const t = useT()
+  const words = t.merge.dialog
   const titleId = useId()
   const messageId = useId()
   const [strategy, setStrategy] = useState<MergeStrategy>(() =>
@@ -96,7 +95,7 @@ export function CompletionDialog({
     })
   }
 
-  const summary = `Merge ${source} into ${target} with ${MERGE_STRATEGY_PHRASES[strategy]}.`
+  const summary = words.summary(source, target, t.merge.strategyPhrases[strategy])
   return (
     <Modal
       titleId={titleId}
@@ -107,17 +106,15 @@ export function CompletionDialog({
       <form onSubmit={submit} className="space-y-4">
         <div>
           <h2 id={titleId} className="text-[16px] font-semibold text-fg-strong">
-            {complete ? 'Complete pull request' : 'Set auto-complete'}
+            {complete ? words.completeTitle : words.autoCompleteTitle}
           </h2>
           <p className="mt-1 text-[13px] text-muted">
-            {complete
-              ? 'Merging cannot be undone.'
-              : 'Azure DevOps completes the pull request once every required check passes.'}
+            {complete ? words.completeNote : words.autoCompleteNote}
           </p>
         </div>
 
         <fieldset className="space-y-1.5">
-          <legend className="mb-1.5 text-xs font-medium text-muted">Merge type</legend>
+          <legend className="mb-1.5 text-xs font-medium text-muted">{words.mergeType}</legend>
           {allowed.map((option) => (
             <label
               key={option}
@@ -131,25 +128,22 @@ export function CompletionDialog({
                 onChange={() => setStrategy(option)}
                 className="accent-[var(--azd-accent)]"
               />
-              {MERGE_STRATEGY_LABELS[option]}
+              {t.merge.strategies[option]}
             </label>
           ))}
           {resolutionsRestrict && !noStrategy && (
             <p className="pt-0.5 text-xs text-muted" data-testid="strategy-resolutions-note">
-              Rebase can't keep conflict resolutions, so it isn't offered.
+              {words.resolutionsNote}
             </p>
           )}
           {noStrategy && (
             <p role="alert" className="text-[13px] text-danger" data-testid="strategy-none">
-              The branch policy for {target} allows only rebase, which can't keep conflict
-              resolutions. Complete this pull request in Azure DevOps or resolve the conflicts in a
-              branch instead.
+              {words.noStrategy(target)}
             </p>
           )}
           {policyRestricts && !noStrategy && (
             <p className="pt-0.5 text-xs text-muted" data-testid="strategy-policy-note">
-              The branch policy for {target} allows{' '}
-              {allowed.length === 1 ? 'only this merge type' : 'only these merge types'}.
+              {words.policyNote(target, allowed.length)}
             </p>
           )}
         </fieldset>
@@ -162,9 +156,7 @@ export function CompletionDialog({
               onChange={(event) => setDeleteBranch(event.target.checked)}
               className="mt-0.5 accent-[var(--azd-accent)]"
             />
-            <span>
-              Delete <span className="font-mono">{source}</span> after merging
-            </span>
+            <span>{words.deleteBranch(<span className="font-mono">{source}</span>)}</span>
           </label>
           {hasWorkItems && (
             <label className="flex items-start gap-2.5 text-[13px] text-fg">
@@ -174,7 +166,7 @@ export function CompletionDialog({
                 onChange={(event) => setTransition(event.target.checked)}
                 className="mt-0.5 accent-[var(--azd-accent)]"
               />
-              Complete linked work items after merging
+              {words.completeWorkItems}
             </label>
           )}
         </div>
@@ -182,7 +174,7 @@ export function CompletionDialog({
         {strategyTakesCommitMessage(strategy) && (
           <div className="space-y-1">
             <label htmlFor={messageId} className="block text-xs font-medium text-muted">
-              Commit message
+              {words.commitMessage}
             </label>
             <textarea
               id={messageId}
@@ -202,27 +194,27 @@ export function CompletionDialog({
         </p>
         {complete && commitId !== null && (
           <p className="text-xs text-muted">
-            Source commit{' '}
-            <span className="font-mono text-fg" data-testid="completion-commit">
-              {shortCommit(commitId)}
-            </span>
+            {words.sourceCommit(
+              <span className="font-mono text-fg" data-testid="completion-commit">
+                {shortCommit(commitId)}
+              </span>,
+            )}
           </p>
         )}
         {missingCommit && (
           <p role="alert" className="text-[13px] text-danger">
-            Azure DevOps has not reported the source commit yet. Close this, wait a moment, and try
-            again.
+            {words.missingCommit}
           </p>
         )}
         {stale && (
           <p role="alert" className="text-[13px] text-danger" data-testid="completion-stale">
-            {STALE_COMMIT_MESSAGE}
+            {t.merge.staleCommit}
           </p>
         )}
 
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} disabled={busy} className={SECONDARY_BUTTON}>
-            Cancel
+            {words.cancel}
           </button>
           <button
             type="submit"
@@ -232,11 +224,11 @@ export function CompletionDialog({
           >
             {busy
               ? complete
-                ? 'Completing…'
-                : 'Setting…'
+                ? words.completing
+                : words.setting
               : complete
-                ? 'Complete merge'
-                : 'Set auto-complete'}
+                ? words.completeMerge
+                : words.setAutoComplete}
           </button>
         </div>
       </form>

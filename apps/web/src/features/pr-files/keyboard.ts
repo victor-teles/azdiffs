@@ -1,45 +1,44 @@
 // Single-key shortcuts for the Files view. `@tanstack/react-hotkeys` was 0.x when this
 // was written, so this is one small keydown module instead.
 import { useEffect, useRef } from 'react'
+import type { Messages } from '../../i18n/index.ts'
 
 export interface Shortcut {
   keys: string
-  description: string
+  /** Read while rendering, in the page's language. */
+  description(t: Messages): string
 }
 
 /** Shown by `?`; keep in step with the handlers in files-view.tsx. */
 export const SHORTCUTS: readonly Shortcut[] = [
-  { keys: 'j / k', description: 'Next / previous file' },
-  { keys: 'n / p', description: 'Next / previous comment thread' },
-  {
-    keys: 'c',
-    description: 'Comment on the selected lines (or the first change of the current file)',
-  },
-  { keys: 'v', description: 'Mark the current file viewed (collapses it), or not' },
-  { keys: 'x', description: 'Collapse / expand the current file' },
-  { keys: 's', description: 'Split / unified layout' },
-  { keys: 'w', description: 'Wrap / scroll long lines' },
-  { keys: 't', description: 'Filter files' },
-  { keys: '⌘F / Ctrl+F', description: 'Search in the diff' },
-  { keys: '⌘K / Ctrl+K', description: 'Go to another pull request' },
-  { keys: 'g o / g f / g c', description: 'Overview / review changes / commits' },
-  { keys: 'g x', description: 'Conflicts (when the pull request has any)' },
-  { keys: '?', description: 'Show these shortcuts' },
+  { keys: 'j / k', description: (t) => t.files.shortcuts.nextFile },
+  { keys: 'n / p', description: (t) => t.files.shortcuts.nextThread },
+  { keys: 'c', description: (t) => t.files.shortcuts.comment },
+  { keys: 'v', description: (t) => t.files.shortcuts.viewed },
+  { keys: 'x', description: (t) => t.files.shortcuts.collapse },
+  { keys: 's', description: (t) => t.files.shortcuts.layout },
+  { keys: 'w', description: (t) => t.files.shortcuts.wrap },
+  { keys: 't', description: (t) => t.files.shortcuts.filter },
+  { keys: '⌘F / Ctrl+F', description: (t) => t.files.shortcuts.search },
+  { keys: '⌘K / Ctrl+K', description: (t) => t.files.shortcuts.goToPullRequest },
+  { keys: 'g o / g f / g c', description: (t) => t.files.shortcuts.goToTabs },
+  { keys: 'g x', description: (t) => t.files.shortcuts.goToConflicts },
+  { keys: '?', description: (t) => t.files.shortcuts.help },
 ]
 
 /** Shown by `?` in the Conflicts tab; keep in step with conflicts-view.tsx. */
 export const CONFLICT_SHORTCUTS: readonly Shortcut[] = [
-  { keys: 'j / k', description: 'Next / previous file' },
-  { keys: 'n / p', description: 'Next / previous conflict' },
-  { keys: 'c', description: 'Combine both changes (when they touch different lines)' },
-  { keys: '1 / 2 / 3', description: 'Use this pull request / the target / both' },
-  { keys: 'space', description: 'Pick the focused line' },
-  { keys: 'e', description: 'Edit the result of the conflict' },
-  { keys: 'o', description: 'Show / hide the original lines' },
-  { keys: '⌘↵ / Ctrl+↵', description: 'Mark the file resolved' },
-  { keys: '⌘Z / Ctrl+Z', description: 'Undo the last choice' },
-  { keys: 'g o / g f / g x', description: 'Overview / review changes / conflicts' },
-  { keys: '?', description: 'Show these shortcuts' },
+  { keys: 'j / k', description: (t) => t.files.shortcuts.nextFile },
+  { keys: 'n / p', description: (t) => t.files.shortcuts.conflicts.nextConflict },
+  { keys: 'c', description: (t) => t.files.shortcuts.conflicts.combine },
+  { keys: '1 / 2 / 3', description: (t) => t.files.shortcuts.conflicts.pick },
+  { keys: 'space', description: (t) => t.files.shortcuts.conflicts.pickLine },
+  { keys: 'e', description: (t) => t.files.shortcuts.conflicts.edit },
+  { keys: 'o', description: (t) => t.files.shortcuts.conflicts.original },
+  { keys: '⌘↵ / Ctrl+↵', description: (t) => t.files.shortcuts.conflicts.resolve },
+  { keys: '⌘Z / Ctrl+Z', description: (t) => t.files.shortcuts.conflicts.undo },
+  { keys: 'g o / g f / g x', description: (t) => t.files.shortcuts.conflicts.goToTabs },
+  { keys: '?', description: (t) => t.files.shortcuts.help },
 ]
 
 /** Whether a key event comes from somewhere the user types (inputs, editors, shadow DOM inputs). */

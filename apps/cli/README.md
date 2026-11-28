@@ -1,6 +1,12 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/victor-teles/azdiffs/main/.github/assets/banner.png" alt="azdiffs: fast pull request review for Azure DevOps. Run npx azdiffs." width="100%">
+</p>
+
 # azdiffs
 
 Fast pull request review for Azure DevOps (Azure Repos Git), served from your terminal.
+Screenshots and the full documentation are on
+[GitHub](https://github.com/victor-teles/azdiffs#readme).
 
 ```sh
 npx azdiffs setup     # once: organization, default project, sign-in method

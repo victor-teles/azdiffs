@@ -9,6 +9,7 @@ import { Markdown } from '../../components/markdown.tsx'
 import { GHOST_BUTTON, SECONDARY_BUTTON, SMALL_BUTTON } from '../../components/ui/controls.tsx'
 import { ChevronDownIcon, ChevronRightIcon } from '../../components/ui/icons.tsx'
 import { MenuButton } from '../../components/ui/menu.tsx'
+import { useLocale, useT } from '../../i18n/index.ts'
 import { absoluteTime, relativeTime } from '../../lib/relative-time.ts'
 import { useChangeSet, useIterations } from '../pr-files/queries.ts'
 import { WarningIcon } from '../pr-overview/components/parts.tsx'
@@ -24,11 +25,13 @@ export function SummaryCard() {
   const tools = useAiTools()
   const iterations = useIterations(pullRequest.supportsIterations ? scope : null)
   const latest = iterations.data?.at(-1)
+  // A new language is another summary: start over (an unfinished run is cancelled).
+  const locale = useLocale()
   if (tools.data === undefined || tools.data.length === 0) return null
   if (latest === undefined || latest.sourceCommit === null) return null
   return (
     <SummaryPanel
-      key={latest.id}
+      key={`${latest.id}:${locale}`}
       tools={tools.data}
       pullRequest={pullRequest}
       latest={{ ...latest, sourceCommit: latest.sourceCommit }}
@@ -50,6 +53,7 @@ function SummaryPanel({
   const comparison = useMemo(() => ({ iteration: latest, since: null }), [latest])
   const changeSet = useChangeSet(scope, comparison)
   const summary = useSummary({ tools, pullRequest, scope, latest, changeSet: changeSet.data })
+  const t = useT()
   const headingId = useId()
   const section = useRef<HTMLElement>(null)
   const wasRunning = useRef(false)
@@ -78,7 +82,7 @@ function SummaryPanel({
       }
     >
       <h2 id={headingId} className="sr-only">
-        Summary
+        {t.summary.heading}
       </h2>
       <SummaryBody summary={summary} tools={tools} />
     </section>
@@ -86,6 +90,7 @@ function SummaryPanel({
 }
 
 function SummaryBody({ summary, tools }: { summary: SummaryController; tools: readonly AiTool[] }) {
+  const t = useT()
   const { run, tool } = summary
   if (run.kind === 'running') return <Running summary={summary} startedAt={run.startedAt} />
   if (run.kind === 'error') {
@@ -100,7 +105,7 @@ function SummaryBody({ summary, tools }: { summary: SummaryController; tools: re
           className={SMALL_BUTTON}
           onClick={() => summary.start({ regenerate: summary.summary !== null })}
         >
-          Try again
+          {t.summary.tryAgain}
         </button>
       </div>
     )
@@ -110,6 +115,7 @@ function SummaryBody({ summary, tools }: { summary: SummaryController; tools: re
 }
 
 function Idle({ summary, tools }: { summary: SummaryController; tools: readonly AiTool[] }) {
+  const words = useT().summary
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <div className="flex items-center gap-1">
@@ -121,11 +127,11 @@ function Idle({ summary, tools }: { summary: SummaryController; tools: readonly 
           data-testid="summarize"
         >
           <span aria-hidden="true">✦</span>
-          Summarize changes
+          {words.summarize}
         </button>
         {tools.length > 1 && (
           <MenuButton
-            label="Summarize with"
+            label={words.summarizeWith}
             align="start"
             entries={tools.map((candidate) => ({
               kind: 'radio' as const,
@@ -138,7 +144,7 @@ function Idle({ summary, tools }: { summary: SummaryController; tools: readonly 
                 type="button"
                 {...props}
                 className={GHOST_BUTTON}
-                aria-label={`Summarize with ${summary.tool.name}: choose the tool`}
+                aria-label={words.chooseTool(summary.tool.name)}
               >
                 {summary.tool.name}
                 <ChevronDownIcon className="size-3.5" />
@@ -155,6 +161,7 @@ function Idle({ summary, tools }: { summary: SummaryController; tools: readonly 
 }
 
 function Running({ summary, startedAt }: { summary: SummaryController; startedAt: number }) {
+  const words = useT().summary
   const [now, setNow] = useState(() => Date.now())
   const cancel = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -167,7 +174,7 @@ function Running({ summary, startedAt }: { summary: SummaryController; startedAt
     <div className="flex items-center gap-3 text-[13px]">
       <Spinner />
       <p className="min-w-0 flex-1 text-fg">
-        <span role="status">Summarizing with {summary.tool.name}…</span>{' '}
+        <span role="status">{words.running(summary.tool.name)}</span>{' '}
         <span aria-hidden="true" className="text-muted tabular-nums">
           {elapsedText(now - startedAt)}
         </span>
@@ -179,13 +186,14 @@ function Running({ summary, startedAt }: { summary: SummaryController; startedAt
         onClick={summary.cancel}
         data-testid="summary-cancel"
       >
-        Cancel
+        {words.cancel}
       </button>
     </div>
   )
 }
 
 function Done({ summary }: { summary: SummaryController }) {
+  const words = useT().summary
   const [expanded, setExpanded] = useState(true)
   const bodyId = useId()
   const result = summary.summary
@@ -197,20 +205,21 @@ function Done({ summary }: { summary: SummaryController }) {
       className="font-medium text-fg hover:underline"
       onClick={() => summary.start({ regenerate: true })}
     >
-      Regenerate
+      {words.regenerate}
     </button>
   )
   return (
     <div>
       <div className="flex items-center gap-2">
         <p aria-hidden="true" className="text-[13px] font-medium text-muted">
-          <span className="mr-1.5">✦</span>Summary
+          <span className="mr-1.5">✦</span>
+          {words.heading}
         </p>
         <button
           type="button"
           aria-expanded={expanded}
           aria-controls={bodyId}
-          aria-label={expanded ? 'Hide summary' : 'Show summary'}
+          aria-label={expanded ? words.hideSummary : words.showSummary}
           onClick={() => setExpanded((value) => !value)}
           className={`${GHOST_BUTTON} ml-auto`}
         >
@@ -219,7 +228,7 @@ function Done({ summary }: { summary: SummaryController }) {
           ) : (
             <ChevronRightIcon className="size-3.5" />
           )}
-          {expanded ? 'Hide' : 'Show'}
+          {expanded ? words.hide : words.show}
         </button>
       </div>
       {expanded && (
@@ -230,12 +239,12 @@ function Done({ summary }: { summary: SummaryController }) {
       {summary.stale && (
         <p className="mt-3 text-xs text-fg" data-testid="summary-stale">
           <WarningIcon className="mr-1 inline size-3.5 align-[-2px] text-modified" />
-          Newer changes since this summary · {regenerate}
+          {words.stale(regenerate)}
         </p>
       )}
       <div className="mt-3 space-y-0.5 border-t border-border pt-2.5 text-xs text-muted">
         <p data-testid="summary-footer">
-          {summary.tool.name} · for update {result.iterationId} ·{' '}
+          {summary.tool.name} · {words.forUpdate(result.iterationId)} ·{' '}
           <time dateTime={result.generatedAt} title={absoluteTime(result.generatedAt)}>
             {relativeTime(result.generatedAt)}
           </time>{' '}

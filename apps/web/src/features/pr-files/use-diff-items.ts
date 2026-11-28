@@ -4,6 +4,7 @@
 import type { CommentThread } from '@azdiffs/azure-devops'
 import type { FileDiffMetadata } from '@pierre/diffs'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { messages } from '../../i18n/index.ts'
 import type { ComposerEntry } from '../pr-review/anchors.ts'
 import type { ChangedFile, ChangeSet } from './change-set.ts'
 import {
@@ -115,7 +116,7 @@ export function useDiffItems({
           try {
             fileDiff = buildFileDiff(file, state.old, state.new, baseCommit)
           } catch (cause) {
-            error = cause instanceof Error ? cause.message : 'Could not compute the diff'
+            error = cause instanceof Error ? cause.message : messages().files.errors.diffFailed
           }
         }
         parsed.current.set(file.path, {

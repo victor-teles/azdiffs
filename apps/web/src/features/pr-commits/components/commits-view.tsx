@@ -4,6 +4,7 @@
 import type { CommitRef } from '@azdiffs/azure-devops'
 import { type ReactNode, useMemo, useState } from 'react'
 import { SECONDARY_BUTTON } from '../../../components/ui/controls.tsx'
+import { useT } from '../../../i18n/index.ts'
 import { absoluteTime, relativeTime, shortRelativeTime } from '../../../lib/relative-time.ts'
 import type { FilesScope } from '../../pr-files/queries.ts'
 import { LoadingLines, SectionError } from '../../pr-overview/components/parts.tsx'
@@ -25,6 +26,7 @@ export function CommitList({
   variant?: 'page' | 'sidebar'
   currentCommit?: string | null
 }) {
+  const words = useT().commits.list
   const commits = useCommits(scope)
   const list = useMemo(
     () => commits.data?.pages.flatMap((page) => page.commits) ?? [],
@@ -34,22 +36,22 @@ export function CommitList({
 
   let body: ReactNode
   if (commits.isPending) {
-    body = <LoadingLines label="Loading commits" lines={4} />
+    body = <LoadingLines label={words.loading} lines={4} />
   } else if (commits.data === undefined) {
     body = (
       <SectionError
-        what="The commits could not be loaded."
+        what={words.loadError}
         error={commits.error}
         onRetry={() => void commits.refetch()}
       />
     )
   } else if (list.length === 0) {
-    body = <p className="text-[13px] text-muted">This pull request has no commits.</p>
+    body = <p className="text-[13px] text-muted">{words.empty}</p>
   } else {
     body = (
       <>
         <ol
-          aria-label="Commits"
+          aria-label={words.label}
           className={
             sidebar
               ? 'space-y-px'
@@ -78,7 +80,7 @@ export function CommitList({
         </ol>
         {commits.isFetchNextPageError && (
           <p role="alert" className="mt-2 text-xs text-danger">
-            The next commits could not be loaded. {commits.error?.message}
+            {words.nextPageError(commits.error?.message ?? '')}
           </p>
         )}
         {commits.hasNextPage && (
@@ -89,7 +91,7 @@ export function CommitList({
             className={`${SECONDARY_BUTTON} mt-3 ${sidebar ? 'mx-2 h-7 text-xs' : ''}`}
             data-testid="load-more-commits"
           >
-            {commits.isFetchingNextPage ? 'Loading…' : 'Load more commits'}
+            {commits.isFetchingNextPage ? words.loadingMore : words.loadMore}
           </button>
         )}
       </>
@@ -97,7 +99,7 @@ export function CommitList({
   }
 
   return (
-    <section aria-label="Commits" data-testid="commits" className={sidebar ? 'px-2' : ''}>
+    <section aria-label={words.label} data-testid="commits" className={sidebar ? 'px-2' : ''}>
       {body}
     </section>
   )
@@ -112,6 +114,7 @@ function CommitRow({
   location: PullRequestLocation
   shortForm: boolean
 }) {
+  const words = useT().commits.list
   const subject = commitSubject(commit.comment)
   const who = commit.author ?? commit.committer
   const when = who?.date ?? null
@@ -127,10 +130,10 @@ function CommitRow({
           page={{ tab: 'commit', commitId: commit.commitId }}
           className="block truncate text-[14px] font-medium text-fg hover:underline"
         >
-          {subject.length > 0 ? subject : '(no message)'}
+          {subject.length > 0 ? subject : words.noMessage}
         </PullRequestLink>
         <p className="mt-0.5 truncate text-xs text-muted">
-          {who?.name ?? 'Unknown author'}
+          {who?.name ?? words.unknownAuthor}
           {when !== null && (
             <>
               {' · '}
@@ -157,6 +160,7 @@ function SidebarCommitRow({
   shortForm: boolean
   current: boolean
 }) {
+  const words = useT().commits.list
   const subject = commitSubject(commit.comment)
   const who = commit.author ?? commit.committer
   const when = who?.date ?? null
@@ -171,11 +175,11 @@ function SidebarCommitRow({
         className="block rounded-[7px] px-2 py-1.5 hover:bg-hover aria-[current=page]:bg-[var(--azd-selected)]"
       >
         <span className="block truncate text-[13px] text-fg">
-          {subject.length > 0 ? subject : '(no message)'}
+          {subject.length > 0 ? subject : words.noMessage}
         </span>
         <span className="flex items-center gap-1.5 text-xs text-muted">
           <span className="font-mono">{shortHash(commit.commitId)}</span>
-          <span className="min-w-0 truncate">· {who?.name ?? 'Unknown author'}</span>
+          <span className="min-w-0 truncate">· {who?.name ?? words.unknownAuthor}</span>
           {when !== null && (
             <time className="ml-auto shrink-0" dateTime={when} title={absoluteTime(when)}>
               {shortRelativeTime(when)}
@@ -188,12 +192,13 @@ function SidebarCommitRow({
 }
 
 export function CopyHash({ commitId }: { commitId: string }) {
+  const words = useT().commits.copyHash
   const [copied, setCopied] = useState(false)
   return (
     <button
       type="button"
-      title="Copy the full commit id"
-      aria-label={`Copy commit id ${shortHash(commitId)}`}
+      title={words.title}
+      aria-label={words.label(shortHash(commitId))}
       onClick={() => {
         void navigator.clipboard.writeText(commitId).then(
           () => {
@@ -206,7 +211,7 @@ export function CopyHash({ commitId }: { commitId: string }) {
       className="inline-flex h-6 shrink-0 items-center rounded-md border border-border bg-raised px-1.5 font-mono text-xs text-fg hover:border-border-strong"
       data-testid="commit-hash"
     >
-      {copied ? 'Copied' : shortHash(commitId)}
+      {copied ? words.copied : shortHash(commitId)}
     </button>
   )
 }

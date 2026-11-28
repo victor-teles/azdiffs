@@ -2,6 +2,7 @@
 // switcher's results. The lists themselves come from the package: `toReviewQueue` (the
 // same queue as the terminal picker) and `toCreatedByMe`.
 import { type PullRequest, type ReviewQueueEntry, toAppPath } from '@azdiffs/azure-devops'
+import { messages } from '../../i18n/index.ts'
 
 export type InboxTab = 'to-review' | 'created'
 
@@ -65,17 +66,18 @@ export function filterRows(rows: readonly InboxRow[], query: string): InboxRow[]
 
 /** Created by me: "2 approved · 1 waiting · 1 rejected", "No votes yet" or "No reviewers". */
 export function voteSummary(pullRequest: PullRequest): string {
+  const words = messages().inbox.votes
   const reviewers = pullRequest.reviewers.filter((reviewer) => !reviewer.hasDeclined)
-  if (reviewers.length === 0) return 'No reviewers'
+  if (reviewers.length === 0) return words.noReviewers
   const approved = reviewers.filter((reviewer) => reviewer.vote > 0).length
   const waiting = reviewers.filter((reviewer) => reviewer.vote === -5).length
   const rejected = reviewers.filter((reviewer) => reviewer.vote <= -10).length
   const parts = [
-    approved > 0 ? `${approved} approved` : null,
-    waiting > 0 ? `${waiting} waiting` : null,
-    rejected > 0 ? `${rejected} rejected` : null,
+    approved > 0 ? words.approved(approved) : null,
+    waiting > 0 ? words.waiting(waiting) : null,
+    rejected > 0 ? words.rejected(rejected) : null,
   ].filter((part) => part !== null)
-  return parts.length === 0 ? 'No votes yet' : parts.join(' · ')
+  return parts.length === 0 ? words.noVotes : parts.join(' · ')
 }
 
 export type BadgeTone = 'muted' | 'bad' | 'good' | 'warn'
@@ -85,19 +87,25 @@ export interface Badge {
   tone: BadgeTone
 }
 
-const OWN_VOTE: Readonly<Record<number, Badge>> = {
-  10: { label: 'You approved', tone: 'good' },
-  5: { label: 'You approved with suggestions', tone: 'good' },
-  [-5]: { label: 'You are waiting for the author', tone: 'warn' },
-  [-10]: { label: 'You rejected', tone: 'bad' },
+/** The badge for the user's own vote, in the page's language (none for no vote). */
+function ownVoteBadge(vote: number): Badge | undefined {
+  const words = messages().inbox.badges
+  if (vote === 10) return { label: words.approved, tone: 'good' }
+  if (vote === 5) return { label: words.approvedWithSuggestions, tone: 'good' }
+  if (vote === -5) return { label: words.waiting, tone: 'warn' }
+  if (vote === -10) return { label: words.rejected, tone: 'bad' }
+  return undefined
 }
 
 /** Draft, conflicts, and (To review) the user's own vote when they voted. */
 export function rowBadges(row: InboxRow): Badge[] {
+  const words = messages().inbox.badges
   const badges: Badge[] = []
-  if (row.pullRequest.isDraft) badges.push({ label: 'Draft', tone: 'muted' })
-  if (row.pullRequest.mergeStatus === 'conflicts') badges.push({ label: 'Conflicts', tone: 'bad' })
-  const own = row.vote === null ? undefined : OWN_VOTE[row.vote]
+  if (row.pullRequest.isDraft) badges.push({ label: words.draft, tone: 'muted' })
+  if (row.pullRequest.mergeStatus === 'conflicts') {
+    badges.push({ label: words.conflicts, tone: 'bad' })
+  }
+  const own = row.vote === null ? undefined : ownVoteBadge(row.vote)
   if (own !== undefined) badges.push(own)
   return badges
 }

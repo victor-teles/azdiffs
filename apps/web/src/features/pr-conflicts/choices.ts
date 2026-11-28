@@ -1,6 +1,7 @@
 // The decisions for one conflicted file (pure): a choice per conflict region, or a whole-file
 // choice, or a hand-edited file, with an undo stack. The page renders this state and sends
 // keys to `reduce`; `fileResult` turns it into the merged file.
+import { messages } from '../../i18n/index.ts'
 import {
   type ConflictRegion,
   combine,
@@ -245,20 +246,19 @@ export function isComplete(regions: readonly ConflictRegion[], choices: FileChoi
 
 /** How a decision reads in a collapsed region header. */
 export function describeDecision(decision: Decision, labels: Record<Side, string>): string {
+  const words = messages().conflicts.decision
   switch (decision.kind) {
     case 'combine':
-      return 'Combined both changes'
+      return words.combine
     case 'source':
-      return `Used ${labels.source}`
+      return words.used(labels.source)
     case 'target':
-      return `Used ${labels.target}`
+      return words.used(labels.target)
     case 'both':
-      return `Used both, ${labels[decision.first]} first`
-    case 'lines': {
-      const count = decision.source.length + decision.target.length
-      return `Picked ${count} ${count === 1 ? 'line' : 'lines'}`
-    }
+      return words.both(labels[decision.first])
+    case 'lines':
+      return words.lines(decision.source.length + decision.target.length)
     case 'edited':
-      return 'Edited by hand'
+      return words.edited
   }
 }

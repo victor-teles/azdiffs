@@ -2,6 +2,8 @@
 // thread's composer, and the file-level note (loading, binary, large, failed) with any
 // threads that have no rendered line.
 import { SMALL_BUTTON } from '../../../components/ui/controls.tsx'
+import { formatNumber } from '../../../i18n/format.ts'
+import { type Locale, useLocale, useT } from '../../../i18n/index.ts'
 import { NewThreadComposer } from '../../pr-review/components/new-thread-composer.tsx'
 import { ThreadCard } from '../../pr-review/components/thread-card.tsx'
 import type { DiffAnnotation, FileNotice, OffDiffThreads } from '../diff-items.ts'
@@ -22,6 +24,7 @@ export function AnnotationView({
   /** Where focus goes when a composer is cancelled. */
   returnFocus?: () => void
 }) {
+  const t = useT()
   switch (annotation.kind) {
     case 'composer':
       return (
@@ -45,9 +48,13 @@ export function AnnotationView({
         <div className="azd-annotation space-y-2 px-3 py-2" data-testid="file-annotation">
           {annotation.notice !== null && <Notice notice={annotation.notice} actions={actions} />}
           {annotation.threads.length > 0 && (
-            <section aria-label="Comments on this file" className="space-y-2">
+            <section aria-label={t.files.annotations.commentsOnFile} className="space-y-2">
               {annotation.threads.map((thread) => (
-                <ThreadCard key={thread.id} thread={thread} label="Comment on this file" />
+                <ThreadCard
+                  key={thread.id}
+                  thread={thread}
+                  label={t.files.annotations.commentOnFile}
+                />
               ))}
             </section>
           )}
@@ -61,50 +68,58 @@ export function AnnotationView({
   }
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+function formatBytes(bytes: number, locale: Locale): string {
+  if (bytes >= 1024 * 1024) {
+    const megabytes = (bytes / (1024 * 1024)).toLocaleString(locale, {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    })
+    return `${megabytes} MB`
+  }
   return `${Math.max(1, Math.round(bytes / 1024))} KB`
 }
 
 const BUTTON = SMALL_BUTTON
 
 function Notice({ notice, actions }: { notice: FileNotice; actions: FileActions }) {
+  const words = useT().files.annotations
+  const locale = useLocale()
   switch (notice.kind) {
     case 'loading':
       return (
         <p className="flex items-center gap-2 text-xs text-muted" data-testid="file-loading">
           <span aria-hidden="true" className="azd-pulse h-2 w-24 rounded-full bg-raised" />
-          Loading file…
+          {words.loading}
         </p>
       )
     case 'not-loaded':
       return (
         <p className="flex items-center gap-3 text-xs text-muted">
-          Not loaded yet: this pull request is large, so files load as you reach them.
+          {words.notLoaded}
           <button type="button" className={BUTTON} onClick={actions.load}>
-            Load file
+            {words.loadFile}
           </button>
         </p>
       )
     case 'binary':
-      return <p className="text-xs text-muted">Binary file: no diff to show.</p>
+      return <p className="text-xs text-muted">{words.binary}</p>
     case 'too-large':
       return (
         <p className="flex items-center gap-3 text-xs text-muted">
           {notice.reason === 'size'
-            ? `Large file (${formatBytes(notice.bytes)}): the diff is not shown by default.`
-            : 'Large file: a line longer than 20,000 characters; the diff is not shown by default.'}
+            ? words.tooLargeSize(formatBytes(notice.bytes, locale))
+            : words.tooLargeLine(formatNumber(20_000, locale))}
           <button type="button" className={BUTTON} onClick={actions.loadLarge}>
-            Load diff
+            {words.loadDiff}
           </button>
         </p>
       )
     case 'error':
       return (
         <p role="alert" className="flex items-center gap-3 text-xs text-danger">
-          <span>Could not load this file: {notice.message}</span>
+          <span>{words.loadError(notice.message)}</span>
           <button type="button" className={BUTTON} onClick={actions.retry}>
-            Retry
+            {words.retry}
           </button>
         </p>
       )
@@ -112,10 +127,11 @@ function Notice({ notice, actions }: { notice: FileNotice; actions: FileActions 
 }
 
 function OffDiffGroup({ group }: { group: OffDiffThreads }) {
-  const where = `Comment on line ${group.lineNumber}${group.side === 'deletions' ? ' (old version)' : ''}`
+  const words = useT().files.annotations
+  const old = group.side === 'deletions'
   return (
-    <section aria-label={where} className="space-y-1">
-      <p className="text-xs text-muted">{where}, outside the lines shown</p>
+    <section aria-label={words.offDiff(group.lineNumber, old)} className="space-y-1">
+      <p className="text-xs text-muted">{words.offDiffNote(group.lineNumber, old)}</p>
       {group.threads.map((thread) => (
         <ThreadCard key={thread.id} thread={thread} />
       ))}

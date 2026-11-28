@@ -32,6 +32,7 @@ import {
 } from '../../../components/ui/controls.tsx'
 import { ChevronDownIcon, ConflictIcon, MergedIcon } from '../../../components/ui/icons.tsx'
 import { MenuButton, type MenuEntry } from '../../../components/ui/menu.tsx'
+import { messages, useLocale, useT } from '../../../i18n/index.ts'
 import { clientFor } from '../../../lib/azure-devops.ts'
 import type { Check } from '../../pr-overview/checks.ts'
 import type { OverviewScope } from '../../pr-overview/queries.ts'
@@ -44,12 +45,12 @@ import {
   COMPLETION_POLL_LIMIT_MS,
   COMPLETION_POLL_MS,
   completionOutcome,
-  STALE_COMMIT_MESSAGE,
+  staleCommitMessage,
 } from '../completion-state.ts'
 import {
-  MERGE_ACTION_LABELS,
   type MergeAction,
   type MergeActions,
+  mergeActionLabel,
   mergeActions,
 } from '../merge-actions.ts'
 import { allowedMergeStrategies, strategiesWithResolutions } from '../strategies.ts'
@@ -67,7 +68,8 @@ type Phase =
   | { kind: 'merged' }
   | { kind: 'timed-out' }
 
-type Notice = { tone: 'error' | 'info'; text: string } | null
+/** `text` is worded when shown, so it follows the page's language. */
+type Notice = { tone: 'error' | 'info'; text: () => string } | null
 
 type Dialog = { kind: CompletionMode; commitId: string | null } | { kind: 'abandon' } | null
 
@@ -119,6 +121,8 @@ export function MergeProvider({
   children: ReactNode
 }) {
   const queryClient = useQueryClient()
+  // The explanation of the actions is worded here: a new language words it again.
+  useLocale()
   const user = useCurrentUser(location.organization)
   const key = pullRequestKeys.detail(location)
   const [dialog, setDialog] = useState<Dialog>(null)
@@ -185,9 +189,7 @@ export function MergeProvider({
       repository: pullRequest.repository.name,
       method: credentialMethod(location.organization),
     })
-    return problem.kind === 'sign-in'
-      ? 'Azure DevOps did not accept the sign-in; nothing was changed. Reload to sign in again.'
-      : problem.message
+    return problem.kind === 'sign-in' ? messages().merge.status.signInRejected : problem.message
   }
 
   const send = (
@@ -236,7 +238,7 @@ export function MergeProvider({
         },
         onError: (error) => {
           closeDialog()
-          setNotice({ tone: 'error', text: explain(error) })
+          setNotice({ tone: 'error', text: () => explain(error) })
         },
       },
     )
@@ -255,9 +257,9 @@ export function MergeProvider({
       // Keep the page as it is; the API message below still explains.
     }
     if (latest !== null && latest.lastMergeSourceCommit !== sentCommit) {
-      setNotice({ tone: 'error', text: STALE_COMMIT_MESSAGE })
+      setNotice({ tone: 'error', text: staleCommitMessage })
     } else {
-      setNotice({ tone: 'error', text: explain(error) })
+      setNotice({ tone: 'error', text: () => explain(error) })
     }
   }
 
@@ -272,7 +274,7 @@ export function MergeProvider({
         },
         onError: (error) => {
           if (action === 'abandon') closeDialog()
-          setNotice({ tone: 'error', text: explain(error) })
+          setNotice({ tone: 'error', text: () => explain(error) })
         },
       },
     )
@@ -359,6 +361,7 @@ export function MergeProvider({
 
 /** The merge section's text: why actions are limited, progress, and refusals. */
 export function MergeStatus() {
+  const words = useT().merge.status
   const merge = useMerge()
   if (merge === null || merge.actions === null) return null
   const { actions, phase, notice } = merge
@@ -374,7 +377,7 @@ export function MergeStatus() {
           data-testid="merge-progress"
         >
           <span aria-hidden="true" className="azd-pulse size-2 rounded-full bg-accent" />
-          Completing…
+          {words.completing}
         </p>
       )}
       {phase.kind === 'merged' && (
@@ -383,12 +386,12 @@ export function MergeStatus() {
           className="text-[13px] font-medium text-added"
           data-testid="merge-progress"
         >
-          Merged into {merge.targetBranch}
+          {words.mergedInto(merge.targetBranch)}
         </p>
       )}
       {phase.kind === 'timed-out' && (
         <p role="status" className="text-[13px] text-muted" data-testid="merge-progress">
-          Still completing — refresh to check.
+          {words.stillCompleting}
         </p>
       )}
       {showActions && actions.explanation !== undefined && (
@@ -402,7 +405,7 @@ export function MergeStatus() {
           className={`text-[13px] leading-snug ${notice.tone === 'error' ? 'text-danger' : 'text-muted'}`}
           data-testid="merge-notice"
         >
-          {notice.text}
+          {notice.text()}
         </p>
       )}
     </div>
@@ -414,6 +417,7 @@ export function MergeStatus() {
  * or "Merge ▾" when only secondary actions remain. Hidden when nothing can be done.
  */
 export function MergeButton({ showNotice = false }: { showNotice?: boolean }) {
+  const t = useT()
   const merge = useMerge()
   if (merge === null || merge.actions === null) return null
   const { actions, busy, phase, notice, run } = merge
@@ -424,7 +428,7 @@ export function MergeButton({ showNotice = false }: { showNotice?: boolean }) {
         data-testid="merge-button-progress"
       >
         <span aria-hidden="true" className="azd-pulse size-2 rounded-full bg-accent" />
-        Completing…
+        {t.merge.status.completing}
       </span>
     )
   }
@@ -432,7 +436,7 @@ export function MergeButton({ showNotice = false }: { showNotice?: boolean }) {
   const { primary, secondary } = actions
   if (primary === null && secondary.length === 0) return null
   const menu: MenuEntry[] = secondary.map((action) => ({
-    label: MERGE_ACTION_LABELS[action],
+    label: mergeActionLabel(action),
     onSelect: () => {
       const button = document.querySelector<HTMLElement>('[data-testid="merge-menu-button"]')
       if (button !== null) run(action, button)
@@ -447,10 +451,10 @@ export function MergeButton({ showNotice = false }: { showNotice?: boolean }) {
         <p
           role="alert"
           className="max-w-xs truncate text-xs text-danger"
-          title={notice.text}
+          title={notice.text()}
           data-testid="merge-notice"
         >
-          {notice.text}
+          {notice.text()}
         </p>
       )}
       <div className="flex items-center" data-testid="merge-button">
@@ -468,20 +472,20 @@ export function MergeButton({ showNotice = false }: { showNotice?: boolean }) {
             ) : (
               <MergedIcon className="size-3.5" />
             )}
-            {MERGE_ACTION_LABELS[primary]}
+            {mergeActionLabel(primary)}
           </button>
         )}
         {secondary.length > 0 && (
           <MenuButton
-            label="Merge actions"
+            label={t.merge.button.menu}
             entries={menu}
             trigger={(props) => (
               <button
                 type="button"
                 {...props}
                 ref={props.ref}
-                aria-label={primary === null ? undefined : 'More merge actions'}
-                title={primary === null ? actions.explanation : 'More merge actions'}
+                aria-label={primary === null ? undefined : t.merge.button.more}
+                title={primary === null ? actions.explanation : t.merge.button.more}
                 className={
                   primary === null
                     ? `${SECONDARY_BUTTON} gap-1.5`
@@ -492,7 +496,7 @@ export function MergeButton({ showNotice = false }: { showNotice?: boolean }) {
                 {primary === null && (
                   <>
                     <MergedIcon className="size-3.5" />
-                    Merge
+                    {t.merge.button.merge}
                   </>
                 )}
                 <ChevronDownIcon className="size-3.5" />
@@ -516,6 +520,7 @@ function AbandonDialog({
   onConfirm(): void
   onClose(): void
 }) {
+  const words = useT().merge.abandon
   const titleId = useId()
   return (
     <Modal titleId={titleId} busy={busy} onClose={onClose} testId="abandon-dialog">
@@ -527,14 +532,14 @@ function AbandonDialog({
         className="space-y-3"
       >
         <h2 id={titleId} className="text-[16px] font-semibold text-fg-strong">
-          Abandon pull request #{pullRequestId}?
+          {words.title(pullRequestId)}
         </h2>
         <p className="text-[13px] text-muted">
-          It closes without merging. You can reactivate it later.
+          {words.note}
         </p>
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} disabled={busy} className={SECONDARY_BUTTON}>
-            Cancel
+            {words.cancel}
           </button>
           <button
             type="submit"
@@ -542,7 +547,7 @@ function AbandonDialog({
             className={DANGER_BUTTON}
             data-testid="abandon-confirm"
           >
-            {busy ? 'Abandoning…' : 'Abandon'}
+            {busy ? words.abandoning : words.confirm}
           </button>
         </div>
       </form>
@@ -589,7 +594,11 @@ function useCompletionPolling(
         }
         if (outcome.kind === 'failed') {
           setPhase({ kind: 'idle' })
-          setNotice({ tone: 'error', text: outcome.reason })
+          const reason = () => {
+            const again = completionOutcome(latest)
+            return again.kind === 'failed' ? again.reason : outcome.reason
+          }
+          setNotice({ tone: 'error', text: reason })
           return
         }
       } catch {

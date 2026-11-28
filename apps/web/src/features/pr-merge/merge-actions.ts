@@ -2,6 +2,7 @@
 // table in Plan 008 is its specification; merge.test.ts has one case per row. Azure DevOps
 // decides permissions: actions are offered to anyone and refusals are reported.
 import type { PullRequest } from '@azdiffs/azure-devops'
+import { messages } from '../../i18n/index.ts'
 import type { Check } from '../pr-overview/checks.ts'
 
 export type MergeAction =
@@ -18,13 +19,9 @@ export interface MergeActions {
   explanation?: string
 }
 
-export const MERGE_ACTION_LABELS: Readonly<Record<MergeAction, string>> = {
-  'resolve-conflicts': 'Resolve conflicts',
-  complete: 'Complete',
-  'set-auto-complete': 'Set auto-complete',
-  'cancel-auto-complete': 'Cancel auto-complete',
-  abandon: 'Abandon',
-  reactivate: 'Reactivate',
+/** The button or menu label of an action, in the page's language. */
+export function mergeActionLabel(action: MergeAction): string {
+  return messages().merge.actions[action]
 }
 
 export interface MergeActionsInput {
@@ -49,6 +46,7 @@ export function mergeActions({
   currentUserId,
   conflictCount = null,
 }: MergeActionsInput): MergeActions {
+  const words = messages().merge.explanations
   if (pullRequest.status === 'completed') return { primary: null, secondary: [] }
   if (pullRequest.status === 'abandoned') return { primary: 'reactivate', secondary: [] }
 
@@ -56,21 +54,21 @@ export function mergeActions({
     return {
       primary: null,
       secondary: ['abandon'],
-      explanation: 'This is a draft. Publish it in Azure DevOps before completing it.',
+      explanation: words.draft,
     }
   }
 
   const setBy = pullRequest.autoCompleteSetBy
   if (setBy !== null) {
     const who = same(setBy.id, currentUserId)
-      ? 'you'
+      ? words.you
       : setBy.displayName.length > 0
         ? setBy.displayName
-        : 'someone else'
+        : words.someoneElse
     return {
       primary: 'cancel-auto-complete',
       secondary: ['abandon'],
-      explanation: `Auto-complete set by ${who}. It completes once every required check passes.`,
+      explanation: words.autoCompleteSetBy(who),
     }
   }
 
@@ -81,8 +79,8 @@ export function mergeActions({
       secondary: ['abandon'],
       explanation:
         conflictCount === null || conflictCount === 0
-          ? `This pull request conflicts with ${target}.`
-          : `${conflictCount} ${conflictCount === 1 ? 'file conflicts' : 'files conflict'} with ${target}.`,
+          ? words.conflicts(target)
+          : words.filesConflict(conflictCount, target),
     }
   }
 
@@ -90,14 +88,10 @@ export function mergeActions({
   if (blocking.length > 0) {
     const failing = blocking.filter((check) => check.state === 'failed').length
     const waiting = blocking.length - failing
-    const parts = [
-      failing > 0 ? `${failing} failing` : null,
-      waiting > 0 ? `${waiting} not finished` : null,
-    ].filter((part) => part !== null)
     return {
       primary: 'set-auto-complete',
       secondary: ['abandon'],
-      explanation: `Required checks: ${parts.join(', ')}. Auto-complete merges once they pass.`,
+      explanation: words.requiredChecks(failing, waiting),
     }
   }
 

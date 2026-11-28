@@ -4,6 +4,7 @@ import type { Conflict, ConflictResolution } from '@azdiffs/azure-devops'
 import type { ReactNode, RefObject } from 'react'
 import { GHOST_BUTTON, PRIMARY_BUTTON } from '../../../components/ui/controls.tsx'
 import { ChevronRightIcon } from '../../../components/ui/icons.tsx'
+import { useT } from '../../../i18n/index.ts'
 import { type BranchNames, conflictTypeText } from '../wording.ts'
 import { Kbd } from './parts.tsx'
 
@@ -47,6 +48,7 @@ export function FileCard({
   footer: FooterProps
   children: ReactNode
 }) {
+  const t = useT()
   const { name, folder } = fileName(conflict.path)
   return (
     <article
@@ -85,7 +87,7 @@ export function FileCard({
               className={`${PRIMARY_BUTTON} h-7 px-2.5`}
               data-testid="mark-resolved"
             >
-              {save.busy ? 'Saving…' : 'Mark resolved'}
+              {save.busy ? t.conflicts.file.saving : t.conflicts.file.mark}
               {!save.busy && (
                 <span
                   aria-hidden="true"
@@ -125,27 +127,29 @@ export interface FooterProps {
 }
 
 export function FileFooter({ next, regionKeys }: FooterProps) {
+  const t = useT()
+  const keys = t.conflicts.file.keys
   return (
     <footer className="flex flex-wrap items-center gap-x-3.5 gap-y-1 bg-header px-3.5 py-2 text-xs text-muted">
       <span className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
         {regionKeys && (
           <>
             <span>
-              <Kbd>n</Kbd> <Kbd>p</Kbd> next / previous conflict
+              <Kbd>n</Kbd> <Kbd>p</Kbd> {keys.regions}
             </span>
             <span>
-              <Kbd>1</Kbd> <Kbd>2</Kbd> <Kbd>3</Kbd> use one side / both
+              <Kbd>1</Kbd> <Kbd>2</Kbd> <Kbd>3</Kbd> {keys.sides}
             </span>
             <span>
-              <Kbd>space</Kbd> pick line
+              <Kbd>space</Kbd> {keys.line}
             </span>
           </>
         )}
         <span>
-          <Kbd>j</Kbd> <Kbd>k</Kbd> files
+          <Kbd>j</Kbd> <Kbd>k</Kbd> {keys.files}
         </span>
         <span>
-          <Kbd>?</Kbd> all keys
+          <Kbd>?</Kbd> {keys.all}
         </span>
       </span>
       {next !== null && (
@@ -155,7 +159,7 @@ export function FileFooter({ next, regionKeys }: FooterProps) {
           className={`${GHOST_BUTTON} ml-auto h-6`}
           data-testid="next-file"
         >
-          Next: {fileName(next.path).name}
+          {t.conflicts.file.next(fileName(next.path).name)}
           <ChevronRightIcon className="size-3.5" />
         </button>
       )}

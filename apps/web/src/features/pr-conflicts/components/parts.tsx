@@ -1,6 +1,7 @@
 // Small pieces of the Conflicts tab: branch chips, origin tags, key hints, code rows.
 import type { ReactNode } from 'react'
 import { PencilIcon } from '../../../components/ui/icons.tsx'
+import { useT } from '../../../i18n/index.ts'
 import type { ResultLine, Side, WordSegment } from '../merge3.ts'
 import type { BranchNames } from '../wording.ts'
 
@@ -60,22 +61,23 @@ export function Letter({ side, names }: { side: Side; names: BranchNames }) {
  * color (spoken as "from {branch}"), a pencil when edited by hand, nothing for the original.
  */
 export function OriginTag({ origin, names }: { origin: ResultLine['origin']; names: BranchNames }) {
+  const words = useT().conflicts.origin
   if (origin === 'source' || origin === 'target') {
     return (
       <span
         className={`inline-flex w-4 justify-center font-sans text-[11px] font-semibold ${origin === 'source' ? 'text-side-source' : 'text-side-target'}`}
-        title={`From ${names[origin]}`}
+        title={words.from(names[origin])}
       >
         <span aria-hidden="true">{names.letters[origin]}</span>
-        <span className="sr-only">from {names[origin]}: </span>
+        <span className="sr-only">{words.fromSpoken(names[origin])}</span>
       </span>
     )
   }
   if (origin === 'edited') {
     return (
-      <span className="inline-flex text-muted" title="Edited by hand">
+      <span className="inline-flex text-muted" title={words.edited}>
         <PencilIcon className="size-3.5" />
-        <span className="sr-only">edited: </span>
+        <span className="sr-only">{words.editedSpoken}</span>
       </span>
     )
   }
@@ -131,13 +133,14 @@ export function CodeRow({
 
 /** A changed line with what this branch changed marked. */
 export function Words({ segments, side }: { segments: WordSegment[]; side: Side }) {
+  const changed = useT().conflicts.origin.changedSpoken
   return (
     <>
       {segments.map((segment, index) =>
         segment.changed && segment.text.trim().length > 0 ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: segments of one immutable line.
           <mark key={index} className={`text-inherit ${MARK[side]}`}>
-            <span className="sr-only">changed: </span>
+            <span className="sr-only">{changed}</span>
             {segment.text}
           </mark>
         ) : (

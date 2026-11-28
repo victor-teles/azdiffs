@@ -34,9 +34,11 @@ export default defineConfig({
   reporter: 'list',
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
+    // The page follows the browser's language; the specs read English unless they set one.
+    locale: 'en-US',
     trace: 'retain-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], locale: 'en-US' } }],
   webServer: {
     command: `node ../cli/dist-e2e/cli.js --web --no-open --port ${PORT}`,
     url: `http://127.0.0.1:${PORT}/api/health`,

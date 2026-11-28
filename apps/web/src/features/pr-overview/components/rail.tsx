@@ -2,15 +2,10 @@
 import type { PullRequest, Reviewer } from '@azdiffs/azure-devops'
 import type { ReactNode } from 'react'
 import { ExternalLink } from '../../../components/external-link.tsx'
-import { CHECK_STATE_LABELS, type Check, type CheckState, summarizeChecks } from '../checks.ts'
+import { useT } from '../../../i18n/index.ts'
+import { type Check, type CheckState, summarizeChecks } from '../checks.ts'
 import type { ChecksResult, LinkedWorkItems } from '../queries.ts'
-import {
-  groupReviewers,
-  REVIEWER_STATE_LABELS,
-  type ReviewerState,
-  reviewerName,
-  reviewerState,
-} from '../reviewers.ts'
+import { groupReviewers, type ReviewerState, reviewerName, reviewerState } from '../reviewers.ts'
 import {
   CheckIcon,
   CircleIcon,
@@ -56,6 +51,7 @@ function ReviewerIcon({ state }: { state: ReviewerState }) {
 }
 
 function ReviewerRow({ reviewer }: { reviewer: Reviewer }) {
+  const t = useT()
   const state = reviewerState(reviewer)
   const group = reviewer.isContainer === true
   return (
@@ -75,12 +71,12 @@ function ReviewerRow({ reviewer }: { reviewer: Reviewer }) {
           {group && (
             <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-border px-1 text-[11px] leading-4 text-muted">
               <GroupIcon className="size-3" />
-              Group
+              {t.overview.reviewers.group}
             </span>
           )}
         </span>
         <span className={`block text-xs ${REVIEWER_TONE[state]}`} data-testid="reviewer-vote">
-          {REVIEWER_STATE_LABELS[state]}
+          {t.overview.reviewers.states[state]}
         </span>
       </span>
     </li>
@@ -88,26 +84,28 @@ function ReviewerRow({ reviewer }: { reviewer: Reviewer }) {
 }
 
 export function ReviewersSection({ pullRequest }: { pullRequest: PullRequest }) {
+  const t = useT()
+  const words = t.overview.reviewers
   const { required, optional } = groupReviewers(pullRequest.reviewers)
   const approved = pullRequest.reviewers.filter((reviewer) => reviewer.vote > 0).length
   return (
     <RailSection
-      title="Reviewers"
+      title={words.title}
       testId="reviewers"
       aside={
         pullRequest.reviewers.length > 0
-          ? `${approved} of ${pullRequest.reviewers.length} approved`
+          ? words.approvedOf(approved, pullRequest.reviewers.length)
           : undefined
       }
     >
       {pullRequest.reviewers.length === 0 ? (
-        <EmptyNote>No reviewers.</EmptyNote>
+        <EmptyNote>{words.none}</EmptyNote>
       ) : (
         <div className="space-y-2">
           {required.length > 0 && (
             <div>
-              <h3 className="mb-0.5 text-xs text-muted">Required</h3>
-              <ul aria-label="Required reviewers">
+              <h3 className="mb-0.5 text-xs text-muted">{words.required}</h3>
+              <ul aria-label={words.requiredList}>
                 {required.map((reviewer) => (
                   <ReviewerRow key={reviewer.id} reviewer={reviewer} />
                 ))}
@@ -116,8 +114,8 @@ export function ReviewersSection({ pullRequest }: { pullRequest: PullRequest }) 
           )}
           {optional.length > 0 && (
             <div>
-              <h3 className="mb-0.5 text-xs text-muted">Optional</h3>
-              <ul aria-label="Optional reviewers">
+              <h3 className="mb-0.5 text-xs text-muted">{words.optional}</h3>
+              <ul aria-label={words.optionalList}>
                 {optional.map((reviewer) => (
                   <ReviewerRow key={reviewer.id} reviewer={reviewer} />
                 ))}
@@ -154,6 +152,7 @@ function CheckStateIcon({ state }: { state: CheckState }) {
 }
 
 function CheckRow({ check }: { check: Check }) {
+  const words = useT().overview.checks
   return (
     <li
       className="flex min-w-0 items-start gap-2.5 py-1 text-[13px]"
@@ -178,15 +177,15 @@ function CheckRow({ check }: { check: Check }) {
               {check.name}
             </span>
             <ExternalIcon className="size-3 text-muted" />
-            <span className="sr-only">(opens in a new tab)</span>
+            <span className="sr-only">{words.opensInNewTab}</span>
           </ExternalLink>
         )}
         <span className="block text-xs text-muted">
           <span className={CHECK_TONE[check.state]} data-testid="check-state">
-            {CHECK_STATE_LABELS[check.state]}
+            {words.states[check.state]}
           </span>
           {' · '}
-          {check.blocking ? 'Required' : 'Optional'}
+          {check.blocking ? words.required : words.optional}
           {check.detail !== undefined && (
             <span className="block truncate" title={check.detail}>
               {check.detail}
@@ -199,16 +198,17 @@ function CheckRow({ check }: { check: Check }) {
 }
 
 export function ChecksSection({ result }: { result: ChecksResult }) {
+  const words = useT().overview.checks
   const { checks, pending, evaluationsError, statusesError } = result
   const bothFailed = evaluationsError !== null && statusesError !== null
   const summary = summarizeChecks(checks)
   let body: ReactNode
   if (pending) {
-    body = <LoadingLines label="Loading checks" />
+    body = <LoadingLines label={words.loading} />
   } else if (bothFailed) {
     body = (
       <SectionError
-        what="Checks could not be loaded."
+        what={words.loadFailed}
         error={evaluationsError}
         onRetry={result.retry}
       />
@@ -229,7 +229,7 @@ export function ChecksSection({ result }: { result: ChecksResult }) {
           {summary.text}
         </p>
         {checks.length > 0 && (
-          <ul aria-label="Checks" className="space-y-0.5">
+          <ul aria-label={words.list} className="space-y-0.5">
             {checks.map((check) => (
               <CheckRow key={check.id} check={check} />
             ))}
@@ -239,8 +239,8 @@ export function ChecksSection({ result }: { result: ChecksResult }) {
           <PartialFailure
             what={
               evaluationsError !== null
-                ? 'Policies could not be loaded; only statuses are shown.'
-                : 'Statuses could not be loaded; only policies are shown.'
+                ? words.policiesFailed
+                : words.statusesFailed
             }
             onRetry={result.retry}
           />
@@ -249,19 +249,20 @@ export function ChecksSection({ result }: { result: ChecksResult }) {
     )
   }
   return (
-    <RailSection title="Checks" testId="checks">
+    <RailSection title={words.title} testId="checks">
       {body}
     </RailSection>
   )
 }
 
 function PartialFailure({ what, onRetry }: { what: string; onRetry(): void }) {
+  const t = useT()
   return (
     <p role="alert" className="flex flex-wrap items-center gap-x-2 text-[13px] text-muted">
       <WarningIcon className="size-3.5 text-danger" />
       {what}
       <button type="button" onClick={onRetry} className="font-medium text-fg hover:underline">
-        Try again
+        {t.overview.parts.tryAgain}
       </button>
     </p>
   )
@@ -269,23 +270,30 @@ function PartialFailure({ what, onRetry }: { what: string; onRetry(): void }) {
 
 // --- Merge --------------------------------------------------------------------------
 
-function mergeLine(pullRequest: PullRequest): { text: string; tone: 'bad' | 'good' | 'neutral' } {
+type MergeWords = ReturnType<typeof useT>['overview']['merge']
+
+function mergeLine(
+  pullRequest: PullRequest,
+  words: MergeWords,
+): { text: string; tone: 'bad' | 'good' | 'neutral' } {
   const target = pullRequest.targetBranch
-  if (pullRequest.status === 'completed') return { text: `Completed into ${target}`, tone: 'good' }
-  if (pullRequest.status === 'abandoned') return { text: 'Abandoned', tone: 'neutral' }
+  if (pullRequest.status === 'completed') {
+    return { text: words.completedInto(target), tone: 'good' }
+  }
+  if (pullRequest.status === 'abandoned') return { text: words.abandoned, tone: 'neutral' }
   switch (pullRequest.mergeStatus) {
     case 'conflicts':
-      return { text: `Conflicts with ${target}`, tone: 'bad' }
+      return { text: words.conflictsWith(target), tone: 'bad' }
     case 'queued':
-      return { text: 'Checking mergeability', tone: 'neutral' }
+      return { text: words.checking, tone: 'neutral' }
     case 'succeeded':
-      return { text: 'No conflicts', tone: 'good' }
+      return { text: words.noConflicts, tone: 'good' }
     case 'rejectedByPolicy':
-      return { text: 'Merge rejected by policy', tone: 'bad' }
+      return { text: words.rejectedByPolicy, tone: 'bad' }
     case 'failure':
-      return { text: 'The merge check failed', tone: 'bad' }
+      return { text: words.checkFailed, tone: 'bad' }
     default:
-      return { text: 'Mergeability not checked yet', tone: 'neutral' }
+      return { text: words.notChecked, tone: 'neutral' }
   }
 }
 
@@ -300,9 +308,10 @@ export function MergeSection({
   pullRequest: PullRequest
   children?: ReactNode
 }) {
-  const line = mergeLine(pullRequest)
+  const words = useT().overview.merge
+  const line = mergeLine(pullRequest, words)
   return (
-    <RailSection title="Branch" testId="merge">
+    <RailSection title={words.title} testId="merge">
       <p
         className={`flex items-center gap-2 text-[13px] ${line.tone === 'bad' ? 'text-danger' : line.tone === 'good' ? 'text-fg' : 'text-muted'}`}
         data-testid="merge-state"
@@ -347,24 +356,25 @@ export function WorkItemsSection({
     refetch(): unknown
   }
 }) {
+  const words = useT().overview.workItems
   let body: ReactNode
   if (query.isPending) {
-    body = <LoadingLines label="Loading work items" lines={2} />
+    body = <LoadingLines label={words.loading} lines={2} />
   } else if (query.data === undefined) {
     body = (
       <SectionError
-        what="Work items could not be loaded."
+        what={words.loadFailed}
         error={query.error}
         onRetry={() => void query.refetch()}
       />
     )
   } else if (query.data.ids.length === 0) {
-    body = <EmptyNote>No linked work items.</EmptyNote>
+    body = <EmptyNote>{words.none}</EmptyNote>
   } else {
     const { ids, details, detailsProblem } = query.data
     body = (
       <div className="space-y-1.5">
-        <ul aria-label="Linked work items" className="space-y-1">
+        <ul aria-label={words.list} className="space-y-1">
           {ids.map((id) => {
             const item = details?.get(id)
             return (
@@ -378,7 +388,7 @@ export function WorkItemsSection({
                   </span>
                   {item !== undefined && (
                     <span className="min-w-0 truncate group-hover:underline" title={item.title}>
-                      {item.title.length > 0 ? item.title : '(untitled)'}
+                      {item.title.length > 0 ? item.title : words.untitled}
                     </span>
                   )}
                 </ExternalLink>
@@ -394,8 +404,8 @@ export function WorkItemsSection({
         {details === null && (
           <p className="text-xs text-muted" data-testid="work-items-restricted">
             {detailsProblem === 'access'
-              ? 'Titles unavailable: your sign-in may not have Work Items: Read access.'
-              : 'Titles unavailable: Azure DevOps did not return them.'}
+              ? words.titlesNoAccess
+              : words.titlesMissing}
           </p>
         )}
       </div>
@@ -403,7 +413,7 @@ export function WorkItemsSection({
   }
   return (
     <RailSection
-      title="Work items"
+      title={words.title}
       testId="work-items"
       aside={
         query.data !== undefined && query.data.ids.length > 0
@@ -419,10 +429,11 @@ export function WorkItemsSection({
 // --- Labels -------------------------------------------------------------------------
 
 export function LabelsSection({ labels }: { labels: readonly string[] }) {
+  const t = useT()
   if (labels.length === 0) return null
   return (
-    <RailSection title="Labels" testId="labels">
-      <ul aria-label="Labels" className="flex flex-wrap gap-1">
+    <RailSection title={t.overview.labels.title} testId="labels">
+      <ul aria-label={t.overview.labels.title} className="flex flex-wrap gap-1">
         {labels.map((label) => (
           <li
             key={label}

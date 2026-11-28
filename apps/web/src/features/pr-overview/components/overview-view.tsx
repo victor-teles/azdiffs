@@ -9,6 +9,7 @@ import { AppFrame } from '../../../app/shell.tsx'
 import { Markdown } from '../../../components/markdown.tsx'
 import { Avatar, LineCounts, PRIMARY_BUTTON } from '../../../components/ui/controls.tsx'
 import { ArrowLeftIcon, ChangeGlyph, CopyIcon } from '../../../components/ui/icons.tsx'
+import { useT } from '../../../i18n/index.ts'
 import { absoluteTime, relativeTime } from '../../../lib/relative-time.ts'
 import { CommitList } from '../../pr-commits/components/commits-view.tsx'
 import type { ChangedFile } from '../../pr-files/change-set.ts'
@@ -41,7 +42,6 @@ import type { PullRequestLocation } from '../../pull-request/queries.ts'
 import { StatusGlyph } from '../../pull-request/status-glyph.tsx'
 import { overviewKeys, useChecks, useOverviewThreads, useWorkItems } from '../queries.ts'
 import {
-  ACTIVITY_LABELS,
   activityText,
   buildTimeline,
   summarizeFileComments,
@@ -59,10 +59,11 @@ import {
 export type OverviewSection = 'description' | 'discussion' | 'commits'
 
 export function OverviewView({ section }: { section: OverviewSection }) {
+  const t = useT()
   const { location, pullRequest } = usePullRequestPage()
   return (
     <AppFrame
-      sidebarLabel="Inbox"
+      sidebarLabel={t.overview.sidebarLabel}
       sidebar={<PullRequestInboxSidebar location={location} />}
       topBar={<PullRequestTopBar mode="overview" />}
     >
@@ -78,6 +79,7 @@ const NO_FILES: readonly never[] = []
 const noLineText = () => null
 
 function OverviewBody({ section }: { section: OverviewSection }) {
+  const t = useT()
   const { location, shortForm, pullRequest, scope } = usePullRequestPage()
   const threadsKey = useMemo(() => overviewKeys.threads(scope), [scope])
   const review = useReviewController({
@@ -128,7 +130,7 @@ function OverviewBody({ section }: { section: OverviewSection }) {
             </div>
             <ChangedFiles />
           </div>
-          <aside aria-label="Pull request details" className="min-w-0 space-y-7">
+          <aside aria-label={t.overview.details} className="min-w-0 space-y-7">
             <ReviewersSection pullRequest={pullRequest} />
             <ChecksSection result={checks} />
             <MergeSection pullRequest={pullRequest}>
@@ -148,6 +150,7 @@ function OverviewBody({ section }: { section: OverviewSection }) {
 }
 
 function OverviewHeader({ pullRequest }: { pullRequest: PullRequest }) {
+  const words = useT().overview.header
   const status = statusOf(pullRequest)
   const { counts, scope } = usePullRequestPage()
   const iterations = useIterations(pullRequest.supportsIterations ? scope : null)
@@ -162,7 +165,7 @@ function OverviewHeader({ pullRequest }: { pullRequest: PullRequest }) {
       </h1>
       <dl className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[13px] text-muted">
         <div>
-          <dt className="sr-only">Status</dt>
+          <dt className="sr-only">{words.status}</dt>
           <dd
             className={`inline-flex h-6 items-center gap-1.5 rounded-full bg-raised px-2.5 font-medium shadow-[0_0_0_1px_var(--azd-border)] ${STATUS_TONE[status]}`}
           >
@@ -172,7 +175,7 @@ function OverviewHeader({ pullRequest }: { pullRequest: PullRequest }) {
         </div>
         <Dot />
         <div className="flex items-center gap-1.5">
-          <dt className="sr-only">Author</dt>
+          <dt className="sr-only">{words.author}</dt>
           <dd className="flex items-center gap-1.5">
             <Avatar name={pullRequest.author.displayName} size="sm" />
             <span className="text-fg">{pullRequest.author.displayName}</span>
@@ -180,24 +183,25 @@ function OverviewHeader({ pullRequest }: { pullRequest: PullRequest }) {
         </div>
         <Dot />
         <div>
-          <dt className="sr-only">Created</dt>
+          <dt className="sr-only">{words.createdLabel}</dt>
           <dd>
-            Created{' '}
-            <time
-              dateTime={pullRequest.creationDate}
-              title={absoluteTime(pullRequest.creationDate)}
-            >
-              {relativeTime(pullRequest.creationDate)}
-            </time>
+            {words.created(
+              <time
+                dateTime={pullRequest.creationDate}
+                title={absoluteTime(pullRequest.creationDate)}
+              >
+                {relativeTime(pullRequest.creationDate)}
+              </time>,
+            )}
           </dd>
         </div>
         {counts.files !== null && (
           <>
             <Dot />
             <div>
-              <dt className="sr-only">Files changed</dt>
+              <dt className="sr-only">{words.filesChangedLabel}</dt>
               <dd className="flex items-baseline gap-2 tabular-nums">
-                {counts.files} {counts.files === '1' ? 'file' : 'files'}
+                {words.fileCount(counts.files)}
                 {totals !== undefined && (
                   <LineCounts additions={totals.additions} deletions={totals.deletions} />
                 )}
@@ -210,9 +214,9 @@ function OverviewHeader({ pullRequest }: { pullRequest: PullRequest }) {
         <span className="sr-only" data-testid="pull-request-branches">
           {pullRequest.sourceBranch} → {pullRequest.targetBranch}
         </span>
-        <BranchChip name={pullRequest.targetBranch} label="Target branch" />
+        <BranchChip name={pullRequest.targetBranch} label={words.targetBranch} />
         <ArrowLeftIcon className="size-3.5 text-muted" />
-        <BranchChip name={pullRequest.sourceBranch} label="Source branch" copy={true} />
+        <BranchChip name={pullRequest.sourceBranch} label={words.sourceBranch} copy={true} />
       </div>
     </header>
   )
@@ -235,6 +239,7 @@ function BranchChip({
   label: string
   copy?: boolean
 }) {
+  const words = useT().overview.header
   const [copied, setCopied] = useState(false)
   return (
     <span
@@ -246,8 +251,8 @@ function BranchChip({
       {copy ? (
         <button
           type="button"
-          aria-label={copied ? 'Copied' : `Copy branch name ${name}`}
-          title="Copy branch name"
+          aria-label={copied ? words.copied : words.copyBranchName(name)}
+          title={words.copyBranchTitle}
           onClick={() => {
             void navigator.clipboard.writeText(name).then(
               () => {
@@ -283,9 +288,10 @@ function SectionTabs({
   discussionCount: number | null
 }) {
   const { counts } = usePullRequestPage()
+  const words = useT().overview.tabs
   return (
     <nav
-      aria-label="Pull request sections"
+      aria-label={words.label}
       className="mt-7 inline-flex items-center gap-0.5 rounded-[8px] bg-raised p-0.5"
     >
       <PullRequestLink
@@ -296,7 +302,7 @@ function SectionTabs({
         className={SECTION_TAB}
         testId="tab-description"
       >
-        Description
+        {words.description}
       </PullRequestLink>
       <PullRequestLink
         location={location}
@@ -306,11 +312,11 @@ function SectionTabs({
         className={SECTION_TAB}
         testId="tab-discussion"
       >
-        Discussion
+        {words.discussion}
         {discussionCount !== null && discussionCount > 0 && (
           <span className="font-normal tabular-nums text-muted">
             {discussionCount}
-            <span className="sr-only"> comment threads</span>
+            <span className="sr-only">{words.threadsSuffix}</span>
           </span>
         )}
       </PullRequestLink>
@@ -322,11 +328,11 @@ function SectionTabs({
         className={SECTION_TAB}
         testId="tab-commits"
       >
-        Commits
+        {words.commits}
         {counts.commits !== null && (
           <span className="font-normal tabular-nums text-muted">
             {counts.commits}
-            <span className="sr-only"> commits</span>
+            <span className="sr-only">{words.commitsSuffix}</span>
           </span>
         )}
       </PullRequestLink>
@@ -339,15 +345,16 @@ const LONG_DESCRIPTION_CHARACTERS = 1500
 const LONG_DESCRIPTION_LINES = 30
 
 function Description({ pullRequest }: { pullRequest: PullRequest }) {
+  const words = useT().overview.description
   const text = pullRequest.description.trim()
   const long =
     text.length > LONG_DESCRIPTION_CHARACTERS || text.split('\n').length > LONG_DESCRIPTION_LINES
   const [expanded, setExpanded] = useState(false)
   const collapsed = long && !expanded
   return (
-    <section aria-label="Description" data-testid="description">
+    <section aria-label={words.label} data-testid="description">
       {text.length === 0 ? (
-        <p className="text-[14px] text-muted">No description provided.</p>
+        <p className="text-[14px] text-muted">{words.none}</p>
       ) : (
         <>
           <div
@@ -370,7 +377,7 @@ function Description({ pullRequest }: { pullRequest: PullRequest }) {
               onClick={() => setExpanded((value) => !value)}
               className="mt-2 text-[13px] font-medium text-muted hover:text-fg"
             >
-              {expanded ? 'Show less' : 'Show full description'}
+              {expanded ? words.showLess : words.showFull}
             </button>
           )}
         </>
@@ -390,6 +397,7 @@ function Discussion({
   location: PullRequestLocation
   shortForm: boolean
 }) {
+  const words = useT().overview.discussion
   const threads = useOverviewThreads(scope)
   const [showActivity, setShowActivity] = useState(true)
   const timeline = useMemo(() => buildTimeline(threads.data ?? []), [threads.data])
@@ -399,11 +407,11 @@ function Discussion({
 
   let body: ReactNode
   if (threads.isPending) {
-    body = <LoadingLines label="Loading the discussion" />
+    body = <LoadingLines label={words.loading} />
   } else if (threads.data === undefined) {
     body = (
       <SectionError
-        what="The discussion could not be loaded."
+        what={words.loadFailed}
         error={threads.error}
         onRetry={() => void threads.refetch()}
       />
@@ -413,12 +421,12 @@ function Discussion({
       <>
         {shown.length === 0 ? (
           <EmptyNote>
-            {timeline.length === 0 ? 'No discussion yet.' : 'No comments yet. Activity is hidden.'}
+            {timeline.length === 0 ? words.empty : words.emptyActivityHidden}
           </EmptyNote>
         ) : (
           <ol
             id="overview-timeline"
-            aria-label="Timeline"
+            aria-label={words.timeline}
             className="space-y-2.5"
             data-testid="timeline"
           >
@@ -429,19 +437,21 @@ function Discussion({
         )}
         {files.total > 0 && (
           <p className="mt-4 text-[13px] text-muted" data-testid="file-comments">
-            {files.total} file {files.total === 1 ? 'comment' : 'comments'},{' '}
-            {files.active === 0 ? 'none' : files.active} active ·{' '}
-            <PullRequestLink
-              location={location}
-              shortForm={shortForm}
-              page={{ tab: 'files' }}
-              className="font-medium text-fg hover:underline"
-              onClick={() =>
-                updateViewState({ commentFilter: files.active > 0 ? 'active' : 'all' })
-              }
-            >
-              {files.active > 0 ? 'Show active comments in Files' : 'Show them in Files'}
-            </PullRequestLink>
+            {words.fileComments(
+              files.total,
+              files.active,
+              <PullRequestLink
+                location={location}
+                shortForm={shortForm}
+                page={{ tab: 'files' }}
+                className="font-medium text-fg hover:underline"
+                onClick={() =>
+                  updateViewState({ commentFilter: files.active > 0 ? 'active' : 'all' })
+                }
+              >
+                {files.active > 0 ? words.showActiveInFiles : words.showInFiles}
+              </PullRequestLink>,
+            )}
           </p>
         )}
       </>
@@ -452,7 +462,7 @@ function Discussion({
     <section aria-labelledby="overview-discussion" data-testid="discussion">
       <div className="mb-3 flex items-center gap-2">
         <h2 id="overview-discussion" className="sr-only">
-          Discussion
+          {words.heading}
         </h2>
         {activityCount > 0 && (
           <button
@@ -463,7 +473,7 @@ function Discussion({
             data-testid="activity-toggle"
             data-showing={showActivity ? 'true' : 'false'}
           >
-            {showActivity ? 'Hide' : 'Show'} activity ({activityCount})
+            {words.activityToggle(showActivity, activityCount)}
           </button>
         )}
       </div>
@@ -476,6 +486,7 @@ function Discussion({
 }
 
 function TimelineItem({ entry }: { entry: TimelineEntry }) {
+  const t = useT()
   if (entry.kind === 'thread') {
     return (
       <li data-testid="timeline-thread">
@@ -491,7 +502,7 @@ function TimelineItem({ entry }: { entry: TimelineEntry }) {
       data-testid="activity"
       data-activity={entry.activity}
     >
-      <span className="w-20 shrink-0 text-xs text-muted">{ACTIVITY_LABELS[entry.activity]}</span>
+      <span className="w-20 shrink-0 text-xs text-muted">{t.overview.activity[entry.activity]}</span>
       <span className="min-w-0 flex-1 break-words text-fg/90">{activityText(entry.thread)}</span>
       <time
         className="shrink-0 text-xs tabular-nums"
@@ -506,6 +517,7 @@ function TimelineItem({ entry }: { entry: TimelineEntry }) {
 
 /** A new pull-request-level comment: an opener, then the shared composer. */
 function PullRequestComposer({ review }: { review: ReviewController }) {
+  const words = useT().overview.composer
   const key = PULL_REQUEST_COMPOSER_KEY
   const [open, setOpen] = useState(false)
   const busy = useReviewUi(review.store, (state) => state.busy.has(key))
@@ -529,7 +541,7 @@ function PullRequestComposer({ review }: { review: ReviewController }) {
         className="flex h-10 w-full items-center rounded-[10px] border border-border bg-surface px-3.5 text-left text-[13px] text-muted hover:border-border-strong hover:text-fg disabled:opacity-60"
         data-testid="pull-request-comment-opener"
       >
-        {busy ? 'Sending…' : 'Add a comment to the pull request…'}
+        {busy ? words.sending : words.opener}
       </button>
     )
   }
@@ -537,8 +549,8 @@ function PullRequestComposer({ review }: { review: ReviewController }) {
     <Composer
       drafts={review.drafts}
       draftKey={key}
-      label="Comment on the pull request"
-      submitLabel="Comment"
+      label={words.label}
+      submitLabel={words.submit}
       busy={busy}
       autoFocus={focus}
       onFocused={() => review.store.update(() => ({ focus: null }))}
@@ -571,6 +583,7 @@ const FILE_PREVIEW = 12
 
 /** "N files changed", a short list, and the way into review mode. */
 function ChangedFiles() {
+  const words = useT().overview.changedFiles
   const { location, shortForm, pullRequest, scope } = usePullRequestPage()
   const iterations = useIterations(pullRequest.supportsIterations ? scope : null)
   const latest = iterations.data?.at(-1)
@@ -591,9 +604,7 @@ function ChangedFiles() {
           id="overview-files"
           className="text-[18px] font-semibold tracking-[-0.01em] text-fg-strong"
         >
-          {files === undefined
-            ? 'Files changed'
-            : `${files.length} ${files.length === 1 ? 'file' : 'files'} changed`}
+          {files === undefined ? words.heading : words.count(files.length)}
         </h2>
         <PullRequestLink
           location={location}
@@ -602,7 +613,7 @@ function ChangedFiles() {
           className={`${PRIMARY_BUTTON} ml-auto`}
           testId="review-changes"
         >
-          Review changes
+          {words.review}
         </PullRequestLink>
       </div>
       {files !== undefined && files.length > 0 && (
@@ -612,7 +623,7 @@ function ChangedFiles() {
           ))}
           {files.length > FILE_PREVIEW && (
             <li className="border-t border-border px-3.5 py-2 text-[13px] text-muted">
-              and {files.length - FILE_PREVIEW} more
+              {words.more(files.length - FILE_PREVIEW)}
             </li>
           )}
         </ul>

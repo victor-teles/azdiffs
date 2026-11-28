@@ -16,6 +16,7 @@ import {
 } from 'react'
 import { trapTab } from '../../../components/focus-trap.ts'
 import { PullRequestIcon, SearchIcon } from '../../../components/ui/icons.tsx'
+import { useT } from '../../../i18n/index.ts'
 import { createdRows, type InboxRow, reviewRows, rowPath, switcherRows } from '../inbox.ts'
 import {
   createdByMeQuery,
@@ -66,11 +67,12 @@ export function openQuickSwitcher(): void {
 
 /** The top bar's button for the switcher. */
 export function QuickSwitcherButton() {
+  const t = useT()
   return (
     <button
       type="button"
-      aria-label="Go to pull request"
-      title={`Go to pull request (${SWITCHER_SHORTCUT_LABEL})`}
+      aria-label={t.inbox.switcher.title}
+      title={t.inbox.switcher.buttonTitle(SWITCHER_SHORTCUT_LABEL)}
       aria-keyshortcuts="Meta+K Control+K"
       onClick={openQuickSwitcher}
       className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] border border-border bg-raised px-2 text-xs text-muted hover:border-border-strong hover:text-fg"
@@ -161,6 +163,7 @@ function useSwitcherRows(query: string): { rows: InboxRow[]; loading: boolean } 
 }
 
 function SwitcherDialog({ onClose }: { onClose(): void }) {
+  const t = useT()
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const navigate = useNavigate()
@@ -183,7 +186,7 @@ function SwitcherDialog({ onClose }: { onClose(): void }) {
       list.push({
         id: 'url',
         href: toAppPath(pasted),
-        title: `Open pull request #${pasted.pullRequestId}`,
+        title: t.inbox.switcher.openById(pasted.pullRequestId),
         detail: `${pasted.organization} / ${pasted.project} / ${pasted.repository}`,
       })
     }
@@ -197,7 +200,7 @@ function SwitcherDialog({ onClose }: { onClose(): void }) {
       })
     }
     return list
-  }, [pasted, rows])
+  }, [pasted, rows, t])
   const current = Math.min(active, Math.max(0, options.length - 1))
 
   const open = (option: Option | undefined) => {
@@ -224,11 +227,9 @@ function SwitcherDialog({ onClose }: { onClose(): void }) {
   let hint: string | null = null
   if (options.length === 0) {
     if (query.trim().length === 0) {
-      hint = loading
-        ? 'Loading your pull requests…'
-        : 'Paste an Azure DevOps pull request URL, or type a title or id.'
+      hint = loading ? t.inbox.switcher.loading : t.inbox.switcher.emptyHint
     } else {
-      hint = loading ? 'Loading your pull requests…' : 'No pull requests match.'
+      hint = loading ? t.inbox.switcher.loading : t.inbox.switcher.noMatch
     }
   }
 
@@ -250,7 +251,7 @@ function SwitcherDialog({ onClose }: { onClose(): void }) {
       data-testid="quick-switcher"
     >
       <h2 id={titleId} className="sr-only">
-        Go to pull request
+        {t.inbox.switcher.title}
       </h2>
       <div className="flex items-center gap-2 border-b border-border px-3.5">
         <SearchIcon className="size-4 text-muted" />
@@ -262,14 +263,14 @@ function SwitcherDialog({ onClose }: { onClose(): void }) {
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={options.length > 0 ? optionId(current) : undefined}
-          aria-label="Search pull requests or paste a URL"
+          aria-label={t.inbox.switcher.inputLabel}
           value={query}
           onChange={(event) => {
             setQuery(event.target.value)
             setActive(0)
           }}
           onKeyDown={onKeyDown}
-          placeholder="Search by title or id, or paste a pull request URL"
+          placeholder={t.inbox.switcher.placeholder}
           autoComplete="off"
           spellCheck={false}
           className="h-12 w-full bg-transparent text-[15px] text-fg placeholder:text-muted focus:outline-none"
@@ -278,7 +279,7 @@ function SwitcherDialog({ onClose }: { onClose(): void }) {
       <div
         id={listId}
         role="listbox"
-        aria-label="Pull requests"
+        aria-label={t.inbox.switcher.listLabel}
         className="azd-scrollbar max-h-[50vh] overflow-auto p-1.5"
       >
         {options.map((option, index) => (
@@ -308,9 +309,9 @@ function SwitcherDialog({ onClose }: { onClose(): void }) {
         </p>
       )}
       <p className="flex gap-4 border-t border-border px-4 py-2 text-xs text-muted">
-        <span>↑↓ to move</span>
-        <span>Enter to open</span>
-        <span>Esc to close</span>
+        <span>{t.inbox.switcher.move('↑↓')}</span>
+        <span>{t.inbox.switcher.open('Enter')}</span>
+        <span>{t.inbox.switcher.close('Esc')}</span>
       </p>
     </dialog>
   )

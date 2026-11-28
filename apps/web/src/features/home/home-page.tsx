@@ -7,6 +7,7 @@ import { type FormEvent, type ReactNode, useId, useState } from 'react'
 import { AppFrame, Breadcrumbs } from '../../app/shell.tsx'
 import { PRIMARY_BUTTON } from '../../components/ui/controls.tsx'
 import { InboxIcon } from '../../components/ui/icons.tsx'
+import { useT } from '../../i18n/index.ts'
 import { InboxSidebar } from '../inbox/components/inbox.tsx'
 import {
   QuickSwitcherButton,
@@ -25,6 +26,7 @@ interface HomePageProps {
 }
 
 export function HomePage({ onOpen }: HomePageProps) {
+  const t = useT()
   const profile = useProfile(useAccountLevelCalls())
   const organizations = useOrganizations(profile.data?.id)
   const saved = useQuery(savedSettingsQuery())
@@ -33,29 +35,25 @@ export function HomePage({ onOpen }: HomePageProps) {
 
   return (
     <AppFrame
-      sidebarLabel="Inbox"
+      sidebarLabel={t.inbox.label}
       sidebar={
         <InboxSidebar
           organizations={savedOrganizations.map(({ name, project }) => ({ name, project }))}
           linkOrganizations={true}
         />
       }
-      topBar={<HomeTopBar title="Inbox" />}
+      topBar={<HomeTopBar title={t.inbox.label} />}
     >
       <CenteredEmptyState
-        title={hasInbox ? 'Select a pull request' : 'Open a pull request'}
-        text={
-          hasInbox
-            ? `Pick one from the sidebar, press ${SWITCHER_SHORTCUT_LABEL} to search, or paste a link.`
-            : 'Paste an Azure DevOps pull request link to review it.'
-        }
+        title={hasInbox ? t.home.selectTitle : t.home.openTitle}
+        text={hasInbox ? t.home.selectText(SWITCHER_SHORTCUT_LABEL) : t.home.openText}
       >
         <PasteUrlForm onOpen={onOpen} />
 
         {organizations.data !== undefined && organizations.data.length > 0 && (
           <section aria-labelledby="organizations-heading" className="space-y-2 pt-2">
             <h2 id="organizations-heading" className="text-xs font-medium text-muted">
-              Your organizations
+              {t.home.organizations}
             </h2>
             <ul className="flex flex-wrap gap-1.5">
               {organizations.data.map((name) => (
@@ -132,6 +130,7 @@ export function CenteredEmptyState({
 
 /** "Pull request URL" + Open. Navigates inside the app; says so when the link is not one. */
 export function PasteUrlForm({ onOpen }: { onOpen?: (input: string) => boolean }) {
+  const t = useT()
   const navigate = useNavigate()
   const [value, setValue] = useState('')
   const [invalid, setInvalid] = useState(false)
@@ -154,7 +153,7 @@ export function PasteUrlForm({ onOpen }: { onOpen?: (input: string) => boolean }
   return (
     <form onSubmit={submit} className="space-y-1.5" noValidate>
       <label htmlFor={inputId} className="block text-xs font-medium text-muted">
-        Pull request URL
+        {t.home.urlForm.label}
       </label>
       <div className="flex gap-2">
         <input
@@ -173,12 +172,12 @@ export function PasteUrlForm({ onOpen }: { onOpen?: (input: string) => boolean }
           className="h-9 min-w-0 flex-1 rounded-[8px] border border-border bg-surface px-3 font-mono text-xs text-fg placeholder:text-muted hover:border-border-strong focus:border-[var(--azd-focus)] focus:outline-none aria-[invalid=true]:border-danger"
         />
         <button type="submit" className={`${PRIMARY_BUTTON} h-9`}>
-          Open
+          {t.home.urlForm.open}
         </button>
       </div>
       {invalid && (
         <p id={errorId} className="text-xs text-danger">
-          That is not an Azure DevOps pull request URL. Example: {EXAMPLE_URL}
+          {t.home.urlForm.invalid(EXAMPLE_URL)}
         </p>
       )}
     </form>

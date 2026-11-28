@@ -6,6 +6,8 @@ import {
   type ReactNode,
   useRef,
 } from 'react'
+import { formatNumber } from '../../i18n/format.ts'
+import { useT } from '../../i18n/index.ts'
 
 const BASE =
   'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-[7px] text-[13px] font-medium whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-50'
@@ -212,19 +214,18 @@ export function LineCounts({
   deletions: number
   className?: string
 }) {
+  const t = useT()
   return (
     <span
       className={`inline-flex items-baseline gap-1 font-mono text-xs tabular-nums ${className}`}
     >
       <span aria-hidden="true" className="text-added">
-        +{additions.toLocaleString('en-US')}
+        +{formatNumber(additions)}
       </span>
       <span aria-hidden="true" className="text-deleted">
-        −{deletions.toLocaleString('en-US')}
+        −{formatNumber(deletions)}
       </span>
-      <span className="sr-only">
-        {additions} added, {deletions} removed lines
-      </span>
+      <span className="sr-only">{t.common.lineCounts(additions, deletions)}</span>
     </span>
   )
 }

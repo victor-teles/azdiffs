@@ -1,12 +1,14 @@
 import { isAzureDevOpsError } from '@azdiffs/azure-devops'
 import { createContext, type ReactNode, useContext, useState } from 'react'
 import { PageMessage } from '../../app/shell.tsx'
+import { useT } from '../../i18n/index.ts'
 import { useProfile } from './queries.ts'
 import { credentialMethod } from './session.ts'
 import { isSessionError } from './session-error.ts'
 
 /** A command as selectable text with a copy button. */
 export function CopyCommand({ command }: { command: string }) {
+  const t = useT()
   const [copied, setCopied] = useState(false)
   const copy = async (): Promise<void> => {
     try {
@@ -27,20 +29,21 @@ export function CopyCommand({ command }: { command: string }) {
         onClick={() => void copy()}
         className="shrink-0 rounded-[7px] border border-border bg-raised px-3 text-xs font-medium text-fg hover:border-border-strong hover:bg-hover"
       >
-        {copied ? 'Copied' : 'Copy'}
+        {copied ? t.session.copied : t.session.copy}
       </button>
     </div>
   )
 }
 
 function TryAgain({ onRetry }: { onRetry: () => void }) {
+  const t = useT()
   return (
     <button
       type="button"
       onClick={onRetry}
       className="inline-flex h-8 items-center rounded-[7px] border border-border bg-raised px-3 text-[13px] font-medium text-fg hover:border-border-strong hover:bg-hover"
     >
-      Try again
+      {t.session.tryAgain}
     </button>
   )
 }
@@ -70,56 +73,55 @@ function SessionProblemBody({
   organization,
   onRetry,
 }: Omit<SessionProblemProps, 'variant'>) {
+  const t = useT()
+  const problems = t.session.problems
   if (isSessionError(error)) {
     switch (error.kind) {
       case 'no-launch-key':
       case 'launch-key-refused':
         return (
-          <Problem title="Open azdiffs from your terminal" onRetry={onRetry}>
-            <p>This page needs to be opened by the azdiffs command, which signs it in.</p>
+          <Problem title={problems.noLaunchKey.title} onRetry={onRetry}>
+            <p>{problems.noLaunchKey.text}</p>
             <CopyCommand command="npx azdiffs" />
           </Problem>
         )
       case 'az-not-logged-in':
         return (
-          <Problem title="Azure CLI session ended" onRetry={onRetry}>
-            <p>Run az login in a terminal, then try again.</p>
+          <Problem title={problems.azNotLoggedIn.title} onRetry={onRetry}>
+            <p>{problems.azNotLoggedIn.text}</p>
             <CopyCommand command="az login" />
           </Problem>
         )
       case 'az-not-installed':
         return (
-          <Problem title="Azure CLI not found" onRetry={onRetry}>
-            <p>Install the Azure CLI (https://aka.ms/azure-cli), run az login, then try again.</p>
+          <Problem title={problems.azNotInstalled.title} onRetry={onRetry}>
+            <p>{problems.azNotInstalled.text}</p>
             <CopyCommand command="az login" />
           </Problem>
         )
       case 'az-failed':
         return (
-          <Problem title="The Azure CLI could not sign in" onRetry={onRetry}>
-            <p>Check the terminal running azdiffs for the Azure CLI error, then try again.</p>
+          <Problem title={problems.azFailed.title} onRetry={onRetry}>
+            <p>{problems.azFailed.text}</p>
           </Problem>
         )
       case 'server-unreachable':
         return (
-          <Problem title="azdiffs is not running" onRetry={onRetry}>
-            <p>azdiffs is no longer running. Start it again with npx azdiffs.</p>
+          <Problem title={problems.serverUnreachable.title} onRetry={onRetry}>
+            <p>{problems.serverUnreachable.text}</p>
             <CopyCommand command="npx azdiffs" />
           </Problem>
         )
       case 'invalid-organization':
         return (
-          <Problem title="Not an organization name" onRetry={onRetry}>
-            <p>Azure DevOps organization names use letters, digits and hyphens.</p>
+          <Problem title={problems.invalidOrganization.title} onRetry={onRetry}>
+            <p>{problems.invalidOrganization.text}</p>
           </Problem>
         )
       case 'pat-missing':
         return (
-          <Problem title="No token stored" onRetry={onRetry}>
-            <p>
-              {organization ?? 'This organization'} is set up to sign in with a Personal Access
-              Token, but none is stored. Run setup again, then try again.
-            </p>
+          <Problem title={problems.patMissing.title} onRetry={onRetry}>
+            <p>{problems.patMissing.text(organization)}</p>
             <CopyCommand command={setupCommand(organization)} />
           </Problem>
         )
@@ -138,9 +140,9 @@ function SessionProblemBody({
   }
 
   return (
-    <Problem title="Could not reach Azure DevOps" onRetry={onRetry}>
+    <Problem title={problems.unreachable.title} onRetry={onRetry}>
       <p className="font-mono text-xs text-danger">
-        {error instanceof Error ? error.message : 'Unknown error'}
+        {error instanceof Error ? error.message : t.session.unknownError}
       </p>
     </Problem>
   )
@@ -151,9 +153,10 @@ function setupCommand(organization: string | null): string {
 }
 
 function TokenRefused({ organization, onRetry }: { organization: string; onRetry: () => void }) {
+  const t = useT()
   return (
-    <Problem title={`${organization} did not accept the token`} onRetry={onRetry}>
-      <p>Your token expired or was revoked. Run: npx azdiffs setup</p>
+    <Problem title={t.session.problems.tokenRefused.title(organization)} onRetry={onRetry}>
+      <p>{t.session.problems.tokenRefused.text}</p>
       <CopyCommand command={setupCommand(organization)} />
     </Problem>
   )
@@ -166,15 +169,12 @@ function OrganizationRefused({
   organization: string
   onRetry: () => void
 }) {
+  const t = useT()
   const profile = useProfile()
   const who = profile.data?.displayName
   return (
-    <Problem title={`No access to ${organization}`} onRetry={onRetry}>
-      <p>
-        {who === undefined ? 'Signed in' : `Signed in as ${who}`}, but this account cannot access{' '}
-        {organization}. If it belongs to another tenant, restart with npx azdiffs --tenant
-        &lt;tenant&gt;.
-      </p>
+    <Problem title={t.session.problems.organizationRefused.title(organization)} onRetry={onRetry}>
+      <p>{t.session.problems.organizationRefused.text(who, organization)}</p>
       <CopyCommand command="npx azdiffs --tenant <tenant>" />
     </Problem>
   )

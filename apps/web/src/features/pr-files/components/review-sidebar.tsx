@@ -13,6 +13,8 @@ import {
   FilesIcon,
   SearchIcon,
 } from '../../../components/ui/icons.tsx'
+import { formatNumber } from '../../../i18n/format.ts'
+import { useT } from '../../../i18n/index.ts'
 import { CommitList } from '../../pr-commits/components/commits-view.tsx'
 import { PullRequestLink, usePullRequestNavigate } from '../../pull-request/links.tsx'
 import { usePullRequestPage } from '../../pull-request/pull-request-layout.tsx'
@@ -55,6 +57,7 @@ export function ReviewSidebar({
   panel: SidebarPanel
   onPanelChange(panel: SidebarPanel): void
 }) {
+  const t = useT()
   const { location, shortForm, scope } = usePullRequestPage()
   const filterId = useId()
   return (
@@ -68,7 +71,7 @@ export function ReviewSidebar({
           testId="back-to-overview"
         >
           <ArrowLeftIcon className="size-3.5" />
-          Back
+          {t.files.sidebar.back}
         </PullRequestLink>
       }
     >
@@ -77,7 +80,7 @@ export function ReviewSidebar({
         {panel === 'files' && (
           <div className="relative">
             <label className="sr-only" htmlFor={filterId}>
-              Filter files
+              {t.files.sidebar.filterLabel}
             </label>
             <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted" />
             <input
@@ -92,7 +95,7 @@ export function ReviewSidebar({
                   event.currentTarget.blur()
                 }
               }}
-              placeholder="Filter files…"
+              placeholder={t.files.sidebar.filterPlaceholder}
               autoComplete="off"
               spellCheck={false}
               aria-keyshortcuts="t"
@@ -138,18 +141,19 @@ export function ReviewTabs({
   onChange(panel: SidebarPanel): void
   filesCount: number | null
 }) {
+  const words = useT().files.sidebar
   const { location, shortForm, counts } = usePullRequestPage()
   const go = usePullRequestNavigate(location, shortForm)
   const conflicts = counts.conflicts
   const choices: SegmentedChoice<ReviewTab>[] = [
     {
       value: 'files',
-      name: `Files${filesCount === null ? '' : ` ${filesCount}`}`,
+      name: words.filesName(filesCount),
       testId: 'sidebar-files',
       label: (
         <span className="flex items-center gap-1.5">
           <FilesIcon className="size-3.5" />
-          Files
+          {words.files}
           {filesCount !== null && (
             <span className="font-normal tabular-nums text-muted">{filesCount}</span>
           )}
@@ -158,13 +162,13 @@ export function ReviewTabs({
     },
     {
       value: 'commits',
-      name: `Commits${counts.commits === null ? '' : ` ${counts.commits}`}`,
+      name: words.commitsName(counts.commits),
       testId: 'sidebar-commits',
       label: (
         <span className="flex items-center gap-1.5">
           <CommitIcon className="size-3.5" />
           {/* Three tabs leave no room for the word next to the icon. */}
-          <span className={conflicts === null ? '' : 'sr-only'}>Commits</span>
+          <span className={conflicts === null ? '' : 'sr-only'}>{words.commits}</span>
           {counts.commits !== null && (
             <span className="font-normal tabular-nums text-muted">{counts.commits}</span>
           )}
@@ -177,13 +181,13 @@ export function ReviewTabs({
       value: 'conflicts',
       name:
         conflicts.unresolved === 0
-          ? 'Conflicts, all resolved'
-          : `Conflicts ${conflicts.unresolved}`,
+          ? words.conflictsResolved
+          : words.conflictsName(conflicts.unresolved),
       testId: 'sidebar-conflicts',
       label: (
         <span className="flex items-center gap-1.5">
           <ConflictIcon className="size-3.5" />
-          Conflicts
+          {words.conflicts}
           {conflicts.unresolved === 0 ? (
             <CheckIcon className="size-3 text-added" />
           ) : (
@@ -195,7 +199,7 @@ export function ReviewTabs({
   }
   return (
     <Segmented<ReviewTab>
-      label="Review"
+      label={words.review}
       value={value}
       onChange={(next) => {
         if (next === 'conflicts') go({ tab: 'conflicts' })
@@ -210,6 +214,7 @@ export function ReviewTabs({
 
 /** Files, additions and deletions of the comparison; "n of m files counted" until all load. */
 function DiffStats({ totals }: { totals: DiffTotals }) {
+  const t = useT()
   const [open, setOpenState] = useState(rememberedDiffStatsOpen)
   const setOpen = (value: boolean) => {
     rememberedDiffStatsOpen = value
@@ -219,7 +224,7 @@ function DiffStats({ totals }: { totals: DiffTotals }) {
   const partial = totals.ready < totals.files
   return (
     <section
-      aria-label="Diff stats"
+      aria-label={t.files.stats.title}
       className="shrink-0 border-t border-border px-3 py-1.5 text-[13px]"
       data-testid="diff-totals"
       data-partial={partial ? 'true' : 'false'}
@@ -231,10 +236,10 @@ function DiffStats({ totals }: { totals: DiffTotals }) {
         onClick={() => setOpen(!open)}
         className="flex h-7 w-full items-center gap-2 rounded-md px-1 text-muted hover:text-fg"
       >
-        <span className="font-medium">Diff stats</span>
+        <span className="font-medium">{t.files.stats.title}</span>
         {partial && (
           <span className="text-xs tabular-nums">
-            {totals.ready} of {totals.files} files counted
+            {t.files.filesCounted(totals.ready, totals.files)}
           </span>
         )}
         <span className="ml-auto">
@@ -243,15 +248,15 @@ function DiffStats({ totals }: { totals: DiffTotals }) {
       </button>
       {open && (
         <dl id={id} className="space-y-1 px-1 pt-0.5 pb-1 tabular-nums">
-          <Stat label="Files" value={totals.files.toLocaleString('en-US')} />
+          <Stat label={t.files.stats.files} value={formatNumber(totals.files)} />
           <Stat
-            label="Additions"
-            value={`+${totals.additions.toLocaleString('en-US')}`}
+            label={t.files.stats.additions}
+            value={`+${formatNumber(totals.additions)}`}
             tone="text-added"
           />
           <Stat
-            label="Deletions"
-            value={`−${totals.deletions.toLocaleString('en-US')}`}
+            label={t.files.stats.deletions}
+            value={`−${formatNumber(totals.deletions)}`}
             tone="text-deleted"
           />
         </dl>

@@ -1,5 +1,9 @@
 // Votes as the header shows them, and the pull request with the user's vote applied (pure).
+
 import { type PullRequest, type Reviewer, VOTES, type Vote } from '@azdiffs/azure-devops'
+import { messages } from '../../i18n/index.ts'
+
+type VoteName = keyof typeof VOTES
 
 interface VoteOption {
   vote: Vote
@@ -10,26 +14,31 @@ interface VoteOption {
   tone: string
 }
 
-export const VOTE_OPTIONS: readonly VoteOption[] = [
-  { vote: VOTES.approved, action: 'Approve', state: 'Approved', tone: 'text-[var(--azd-added)]' },
-  {
-    vote: VOTES.approvedWithSuggestions,
-    action: 'Approve with suggestions',
-    state: 'Approved with suggestions',
-    tone: 'text-[var(--azd-added)]',
-  },
-  {
-    vote: VOTES.waitingForAuthor,
-    action: 'Wait for author',
-    state: 'Waiting for author',
-    tone: 'text-[var(--azd-modified)]',
-  },
-  { vote: VOTES.rejected, action: 'Reject', state: 'Rejected', tone: 'text-danger' },
-  { vote: VOTES.none, action: 'Reset feedback', state: 'No vote', tone: 'text-muted' },
+const TONES: Readonly<Record<VoteName, string>> = {
+  approved: 'text-[var(--azd-added)]',
+  approvedWithSuggestions: 'text-[var(--azd-added)]',
+  waitingForAuthor: 'text-[var(--azd-modified)]',
+  rejected: 'text-danger',
+  none: 'text-muted',
+}
+
+/** Menu order; "Reset feedback" (none) last. */
+const ORDER: readonly VoteName[] = [
+  'approved',
+  'approvedWithSuggestions',
+  'waitingForAuthor',
+  'rejected',
+  'none',
 ]
 
+/** Every vote with its words in the page's language (call it while rendering). */
+export function voteOptions(): VoteOption[] {
+  const words = messages().review.votes
+  return ORDER.map((name) => ({ vote: VOTES[name], ...words[name], tone: TONES[name] }))
+}
+
 export function voteOption(vote: number): VoteOption | undefined {
-  return VOTE_OPTIONS.find((option) => option.vote === vote)
+  return voteOptions().find((option) => option.vote === vote)
 }
 
 export const sameId = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()

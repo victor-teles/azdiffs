@@ -1,6 +1,7 @@
 // Threads → the overview's discussion: pull-request-level threads and activity records in
 // one chronological list, plus the count of file comments shown in the Files tab (pure).
 import type { CommentThread } from '@azdiffs/azure-devops'
+import { messages } from '../../i18n/index.ts'
 import { anchorThread, isResolved, threadTime } from '../pr-files/thread-anchors.ts'
 
 export type ActivityKind = 'vote' | 'push' | 'reviewers' | 'status' | 'policy' | 'merge' | 'other'
@@ -16,16 +17,6 @@ const ACTIVITY_KINDS: Readonly<Record<string, ActivityKind>> = {
 
 export function activityKind(thread: CommentThread): ActivityKind {
   return ACTIVITY_KINDS[thread.threadType ?? ''] ?? 'other'
-}
-
-export const ACTIVITY_LABELS: Readonly<Record<ActivityKind, string>> = {
-  vote: 'Vote',
-  push: 'Push',
-  reviewers: 'Reviewers',
-  status: 'Status',
-  policy: 'Policy',
-  merge: 'Merge',
-  other: 'Activity',
 }
 
 export type TimelineEntry =
@@ -92,13 +83,23 @@ export function isProviderName(name: string): boolean {
   return /^[A-Za-z][\w-]*(?:\.[A-Za-z][\w-]*)+$/.test(name.trim())
 }
 
-/** What a vote means, worded to follow the voter's name. */
-export const VOTE_WORDS: Readonly<Record<number, string>> = {
-  10: 'approved',
-  5: 'approved with suggestions',
-  0: 'reset their vote',
-  [-5]: 'is waiting for the author',
-  [-10]: 'rejected',
+/** What a vote means, worded to follow the voter's name (in the page's language). */
+export function voteWords(vote: number): string | undefined {
+  const votes = messages().overview.votes
+  switch (vote) {
+    case 10:
+      return votes.approved
+    case 5:
+      return votes.approvedWithSuggestions
+    case 0:
+      return votes.reset
+    case -5:
+      return votes.waitingForAuthor
+    case -10:
+      return votes.rejected
+    default:
+      return undefined
+  }
 }
 
 /** `Ada Example voted 10` (with an optional trailing period). */
@@ -127,7 +128,7 @@ export function activityText(thread: CommentThread): string {
   const voted = thread.threadType === 'VoteUpdate' ? VOTED.exec(sentence) : null
   if (voted !== null) {
     const vote = thread.voteResult ?? Number(voted[2])
-    const words = VOTE_WORDS[vote]
+    const words = voteWords(vote)
     if (words !== undefined) {
       const voter = (voted[1] ?? '').trim()
       // The sentence names the voter: that is the actor.

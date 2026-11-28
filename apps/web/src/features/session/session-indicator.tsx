@@ -2,15 +2,11 @@
 import { useParams } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 import { Avatar } from '../../components/ui/controls.tsx'
+import { useT } from '../../i18n/index.ts'
 import { useAccountLevelCalls } from '../inbox/queries.ts'
 import { useCurrentUser, useProfile } from './queries.ts'
 import { credentialMethod } from './session.ts'
 import type { CredentialMethod } from './token-holder.ts'
-
-const METHOD_LABELS: Record<CredentialMethod, string> = {
-  'azure-cli': 'via Azure CLI',
-  pat: 'via PAT',
-}
 
 /** Who is signed in, and how. Shows nothing until a user is known. */
 export function SessionIndicator() {
@@ -53,13 +49,14 @@ function Identity({
   method: CredentialMethod | null
   organization: string | null
 }) {
+  const t = useT()
   return (
     <div className="flex min-w-0 items-center gap-2 text-[13px]" data-testid="session-indicator">
       <Avatar name={name} />
       <span className="min-w-0 flex-1 truncate">
         <span className="text-fg">{name}</span>
         {method !== null && (
-          <span className="ml-1.5 text-xs text-muted">{METHOD_LABELS[method]}</span>
+          <span className="ml-1.5 text-xs text-muted">{t.session.indicator.methods[method]}</span>
         )}
       </span>
       <SignInHelp method={method} organization={organization} />
@@ -74,6 +71,7 @@ function SignInHelp({
   method: CredentialMethod | null
   organization: string | null
 }) {
+  const t = useT()
   const [open, setOpen] = useState(false)
   const details = useRef<HTMLDetailsElement>(null)
   return (
@@ -91,8 +89,8 @@ function SignInHelp({
       }}
     >
       <summary
-        aria-label="Sign-in help"
-        title="Sign-in help"
+        aria-label={t.session.indicator.help}
+        title={t.session.indicator.help}
         className="flex size-6 cursor-pointer list-none items-center justify-center rounded-full text-xs text-muted hover:bg-hover hover:text-fg [&::-webkit-details-marker]:hidden"
       >
         ?
@@ -100,24 +98,22 @@ function SignInHelp({
       <div className="absolute right-0 bottom-8 z-30 w-72 space-y-2 rounded-[10px] border border-border bg-surface p-3 text-[13px] leading-relaxed text-muted shadow-[var(--azd-shadow)]">
         {method === 'pat' ? (
           <>
+            <p>{t.session.indicator.patStored(organization)}</p>
             <p>
-              azdiffs signs in to {organization} with a Personal Access Token stored on this
-              computer.
-            </p>
-            <p>
-              To remove it, run{' '}
-              <code className="select-all font-mono text-xs text-fg">
-                npx azdiffs config --remove {organization}
-              </code>{' '}
-              in a terminal.
+              {t.session.indicator.removeHint(
+                <code className="select-all font-mono text-xs text-fg">
+                  npx azdiffs config --remove {organization}
+                </code>,
+              )}
             </p>
           </>
         ) : (
           <>
-            <p>azdiffs signs in with your Azure CLI session. Nothing is stored by azdiffs.</p>
+            <p>{t.session.indicator.cliSession}</p>
             <p>
-              To sign out, run{' '}
-              <code className="select-all font-mono text-xs text-fg">az logout</code> in a terminal.
+              {t.session.indicator.signOutHint(
+                <code className="select-all font-mono text-xs text-fg">az logout</code>,
+              )}
             </p>
           </>
         )}

@@ -1,10 +1,11 @@
-import { describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, test } from 'bun:test'
 import type {
   CommentThread,
   PolicyEvaluation,
   PullRequestStatusEntry,
   ThreadComment,
 } from '@azdiffs/azure-devops'
+import { setLocale } from '../../i18n/locale.ts'
 import {
   type Check,
   checksFromEvaluations,
@@ -14,7 +15,7 @@ import {
   sortChecks,
   summarizeChecks,
 } from './checks.ts'
-import { activityKind, buildTimeline, summarizeFileComments } from './timeline.ts'
+import { activityKind, activityText, buildTimeline, summarizeFileComments } from './timeline.ts'
 
 // Hand-written fixtures only: no real organization, person, or code.
 const LINKS = { organization: 'contoso', project: 'Big Project' }

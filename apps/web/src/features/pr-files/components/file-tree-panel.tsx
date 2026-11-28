@@ -12,6 +12,7 @@ import type {
 } from '@pierre/trees'
 import { FileTree, useFileTree } from '@pierre/trees/react'
 import { type CSSProperties, useEffect, useMemo, useRef } from 'react'
+import { type Messages, useT } from '../../../i18n/index.ts'
 // The tree's default sort (directories first, natural names) matches compareTreePaths.
 import type { ChangedFile } from '../change-set.ts'
 import { rowDecoration } from '../tree-decorations.ts'
@@ -39,9 +40,9 @@ export interface FileTreePanelProps {
   onSelect(path: string): void
 }
 
-/** Same labels every time: passing them again is how the tree is asked to re-render. */
-const LABELS: FileTreeLabelsOption = {
-  gitStatusTitles: { added: 'Added', modified: 'Modified', deleted: 'Deleted', renamed: 'Renamed' },
+/** The tree's words; passing labels again is also how the tree is asked to re-render. */
+function treeLabels(t: Messages): FileTreeLabelsOption {
+  return { gitStatusTitles: { ...t.files.change } }
 }
 
 export function FileTreePanel({
@@ -52,6 +53,9 @@ export function FileTreePanel({
   filter,
   onSelect,
 }: FileTreePanelProps) {
+  const t = useT()
+  // Once per language: a new language renders the rows (and their titles) again.
+  const labels = useMemo(() => treeLabels(t), [t])
   const paths = useMemo(() => files.map((file) => file.path), [files])
   const gitStatus = useMemo(
     () => files.map((file) => ({ path: file.path, status: TREE_STATUS[file.change] })),
@@ -82,7 +86,7 @@ export function FileTreePanel({
     density: 'default',
     itemHeight: TREE_ROW_HEIGHT,
     icons: { set: 'complete', colored: true },
-    labels: LABELS,
+    labels,
     fileTreeSearchMode: 'hide-non-matches',
     renderRowDecoration,
     onSelectionChange: (selected) => {
@@ -103,12 +107,13 @@ export function FileTreePanel({
     model.setGitStatus(gitStatus)
   }, [model, paths, gitStatus])
 
-  // Viewed marks or line counts changed: render the rows again (same size, new lane text).
+  // Viewed marks, line counts or the language changed: render the rows again (same size,
+  // new lane text).
   useEffect(() => {
     void viewed
     void stats
-    model.setLabels(LABELS)
-  }, [model, viewed, stats])
+    model.setLabels(labels)
+  }, [model, viewed, stats, labels])
 
   useEffect(() => {
     model.setSearch(filter.length === 0 ? null : filter)
@@ -128,7 +133,7 @@ export function FileTreePanel({
   return (
     <FileTree
       model={model}
-      aria-label="Changed files"
+      aria-label={t.files.tree.label}
       data-testid="file-tree"
       className="azd-file-tree min-h-0 flex-1"
       style={TREE_STYLE}
