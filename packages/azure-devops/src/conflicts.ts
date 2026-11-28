@@ -64,6 +64,15 @@ export type ContentMergeType = (typeof MERGE_TYPES)[number]
 export const PICK_ACTIONS = ['undecided', 'pickSourceAction', 'pickTargetAction'] as const
 export type PickAction = (typeof PICK_ACTIONS)[number]
 
+/** `GitResolutionRename1to2Action`. */
+export const RENAME_ACTIONS = [
+  'undecided',
+  'keepSourcePath',
+  'keepTargetPath',
+  'keepBothFiles',
+] as const
+export type RenameAction = (typeof RENAME_ACTIONS)[number]
+
 interface ConflictCommon {
   conflictId: number
   /** Repository path with a leading `/`. */
@@ -103,14 +112,31 @@ export interface PickOneConflict extends ConflictCommon {
   action: PickAction
 }
 
-/** Any other type (renames, directory/file): shown, never written from azdiffs. */
+/**
+ * Each branch renamed the file to a different path and both kept the same content
+ * (`rename1to2` with equal source and target blobs): resolved by choosing a name, or both.
+ * Renames whose contents differ stay `unsupported`.
+ */
+export interface RenameConflict extends ConflictCommon {
+  kind: 'rename'
+  type: 'rename1to2'
+  baseBlob: string | null
+  /** The one content both branches kept. */
+  blob: string
+  /** With a leading `/`. */
+  sourceNewPath: string
+  targetNewPath: string
+  action: RenameAction
+}
+
+/** Any other type (other renames, directory/file): shown, never written from azdiffs. */
 export interface UnsupportedConflict extends ConflictCommon {
   kind: 'unsupported'
   sourceNewPath: string | null
   targetNewPath: string | null
 }
 
-export type Conflict = ContentConflict | PickOneConflict | UnsupportedConflict
+export type Conflict = ContentConflict | PickOneConflict | RenameConflict | UnsupportedConflict
 
 /** What a resolution says, independent of its wire shape. */
 export type ConflictResolution =
@@ -120,6 +146,8 @@ export type ConflictResolution =
   | { kind: 'userMerged'; content: Uint8Array }
   | { kind: 'pickSource' }
   | { kind: 'pickTarget' }
+  /** A `rename1to2` with one content: which path the target keeps, or both. */
+  | { kind: 'rename'; keep: 'source' | 'target' | 'both' }
 
 /**
  * How `userMergedContent` travels. The typed client declares it `number[]`; the service is
@@ -250,6 +278,29 @@ function toConflict(raw: v.InferOutput<typeof ConflictSchema>): Conflict {
       mergeType: enumValue(MERGE_TYPES, raw.resolution?.mergeType, 'undecided'),
     }
   }
+  if (type === 'rename1to2') {
+    const sourceNewPath = raw.sourceNewPath ?? null
+    const targetNewPath = raw.targetNewPath ?? null
+    if (
+      source === null ||
+      source !== target ||
+      sourceNewPath === null ||
+      targetNewPath === null ||
+      sourceNewPath === targetNewPath
+    ) {
+      return unsupported()
+    }
+    return {
+      ...common,
+      kind: 'rename',
+      type,
+      baseBlob: base,
+      blob: source,
+      sourceNewPath,
+      targetNewPath,
+      action: enumValue(RENAME_ACTIONS, raw.resolution?.action, 'undecided'),
+    }
+  }
   if (type === 'editDelete' || type === 'deleteEdit') {
     const kept = type === 'editDelete' ? source : target
     if (kept === null) return unsupported()
@@ -340,6 +391,18 @@ function resolutionBody(resolution: ConflictResolution, encoding: UserMergedEnco
       return { action: 'pickSourceAction' }
     case 'pickTarget':
       return { action: 'pickTargetAction' }
+    case 'rename':
+      // `GitResolutionRename1to2` is a merge-content resolution plus the path action; the
+      // content is the same on both sides, so the content choice follows the kept name.
+      return {
+        action:
+          resolution.keep === 'source'
+            ? 'keepSourcePath'
+            : resolution.keep === 'target'
+              ? 'keepTargetPath'
+              : 'keepBothFiles',
+        mergeType: resolution.keep === 'target' ? 'takeTargetContent' : 'takeSourceContent',
+      }
   }
 }
 
@@ -365,13 +428,15 @@ export async function resolveConflict(
 ): Promise<Conflict> {
   const content = conflictType === 'editEdit' || conflictType === 'addAdd'
   const pick = conflictType === 'editDelete' || conflictType === 'deleteEdit'
+  const rename = conflictType === 'rename1to2'
   if (!Number.isSafeInteger(conflictId) || conflictId <= 0) {
     throw new AzureDevOpsError('unexpected', 'Refusing to resolve without a conflict id')
   }
   if (
-    (!content && !pick) ||
+    (!content && !pick && !rename) ||
     (content && !CONTENT_RESOLUTIONS.has(resolution.kind)) ||
-    (pick && CONTENT_RESOLUTIONS.has(resolution.kind))
+    (pick && resolution.kind !== 'pickSource' && resolution.kind !== 'pickTarget') ||
+    (rename && resolution.kind !== 'rename')
   ) {
     throw new AzureDevOpsError('unexpected', `azdiffs cannot resolve a ${conflictType} conflict`)
   }

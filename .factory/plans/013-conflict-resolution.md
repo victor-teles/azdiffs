@@ -546,6 +546,15 @@ saved"); a 401 or unreadable answer on the write is worded as a refusal that nam
 Code (Read & write) for PATs; the write uses `keepSessionOnUnauthorized`, so a write refusal
 never discards a working sign-in. Browser test with a CORS-less 401 added.
 
+**Added (owner, 2026-11-28): renames with one content.** A `rename1to2` whose source and
+target blobs are equal (each branch renamed the file, neither changed it) is now the `rename`
+kind: three choice cards (keep the source's name, the target's, or both files) with a warning
+that references to the old path may need updating. Body: `resolutionStatus: 'resolved'`,
+`resolution: { action: keepSourcePath | keepTargetPath | keepBothFiles, mergeType:
+takeSourceContent | takeTargetContent }` (the content follows the kept name; it is the same
+either way). Renames whose contents differ, and the other rename and file/folder types, stay
+with Azure DevOps. The body's acceptance by the service is NOT yet confirmed live.
+
 **Known gaps**: L2–L7 unconfirmed (see Live). Path conflicts other than the read-only row
 (renames, file/folder) are left to Azure DevOps. The Conflicts tab shows one file at a time.
 The tree's decoration lane does not mark conflicted files (the file header's pill does).

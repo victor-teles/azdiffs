@@ -120,6 +120,19 @@ export function resolutionText(conflict: Conflict, names: BranchNames): string |
     }
     return words.deletedFile
   }
+  if (conflict.kind === 'rename') {
+    const name = (path: string) => path.split('/').at(-1) ?? path
+    switch (conflict.action) {
+      case 'keepSourcePath':
+        return words.keptName(name(conflict.sourceNewPath))
+      case 'keepTargetPath':
+        return words.keptName(name(conflict.targetNewPath))
+      case 'keepBothFiles':
+        return words.keptBoth
+      case 'undecided':
+        return null
+    }
+  }
   return null
 }
 

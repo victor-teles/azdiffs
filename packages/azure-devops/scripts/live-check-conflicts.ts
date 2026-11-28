@@ -119,14 +119,19 @@ async function describeConflict(
   repositoryId: string,
   conflict: Conflict,
 ): Promise<void> {
-  const blobs =
+  const blobs: (readonly [string, string | null])[] =
     conflict.kind === 'unsupported'
       ? []
-      : ([
-          ['base', conflict.baseBlob],
-          ['source', conflict.sourceBlob],
-          ['target', conflict.targetBlob],
-        ] as const)
+      : conflict.kind === 'rename'
+        ? [
+            ['base', conflict.baseBlob],
+            ['both sides', conflict.blob],
+          ]
+        : [
+            ['base', conflict.baseBlob],
+            ['source', conflict.sourceBlob],
+            ['target', conflict.targetBlob],
+          ]
   const parts: string[] = []
   for (const [side, id] of blobs) {
     if (id === null) continue

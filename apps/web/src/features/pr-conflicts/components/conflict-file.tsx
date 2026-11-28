@@ -7,6 +7,7 @@ import {
   type ContentConflict,
   type PickOneConflict,
   pullRequestWebUrl,
+  type RenameConflict,
 } from '@azdiffs/azure-devops'
 import { type ReactNode, useEffect, useId, useState } from 'react'
 import { ExternalLink } from '../../../components/external-link.tsx'
@@ -20,7 +21,7 @@ import type { Side } from '../merge3.ts'
 import { type BlobText, useBlobText } from '../queries.ts'
 import { ago, type BranchNames, resolutionText, unsupportedDetail } from '../wording.ts'
 import { ContentConflictEditor, textSides } from './content-conflict.tsx'
-import { FileCard, type FooterProps, type SaveControl } from './file-card.tsx'
+import { FileCard, type FooterProps, fileName, type SaveControl } from './file-card.tsx'
 import { BranchChip, CodeRow, lineText } from './parts.tsx'
 
 export function ConflictFile({
@@ -67,6 +68,10 @@ export function ConflictFile({
     case 'pickOne':
       return (
         <PickOneFile conflict={conflict} scope={scope} names={names} save={save} footer={footer} />
+      )
+    case 'rename':
+      return (
+        <RenameFile conflict={conflict} scope={scope} names={names} save={save} footer={footer} />
       )
     case 'unsupported':
       return (
@@ -210,25 +215,25 @@ function formatSize(bytes: number | null, locale: Locale): string {
   return `${oneDecimal.format(bytes / 1024 / 1024)} MB`
 }
 
-interface ChoiceCard {
-  value: Side
+interface ChoiceCard<T extends string = Side> {
+  value: T
   title: string
   chip: ReactNode
   detail: ReactNode
   preview?: ReactNode
 }
 
-/** Two choice cards as a radio group, plus Mark resolved once one is chosen. */
-function ChoiceCards({
+/** Choice cards as a radio group, plus Mark resolved once one is chosen. */
+function ChoiceCards<T extends string>({
   label,
   cards,
   value,
   onChange,
 }: {
   label: string
-  cards: readonly ChoiceCard[]
-  value: Side | null
-  onChange(value: Side): void
+  cards: readonly ChoiceCard<T>[]
+  value: T | null
+  onChange(value: NoInfer<T>): void
 }) {
   const name = useId()
   return (
@@ -355,6 +360,75 @@ function PickOneFile({
       footer={{ ...footer, regionKeys: false }}
     >
       <ChoiceCards label={words.keepOrDelete} cards={cards} value={choice} onChange={setChoice} />
+    </FileCard>
+  )
+}
+
+type RenameKeep = 'source' | 'target' | 'both'
+
+/**
+ * Each branch renamed the file differently and both kept its content: the target gets one of
+ * the two names, or both files. A path change can break what refers to the file, so it says so.
+ */
+function RenameFile({
+  conflict,
+  scope,
+  names,
+  save,
+  footer,
+}: {
+  conflict: RenameConflict
+  scope: FilesScope
+  names: BranchNames
+  save: SaveControl
+  footer: FooterProps
+}) {
+  const t = useT()
+  const words = t.conflicts.file
+  const [choice, setChoice] = useState<RenameKeep | null>(null)
+  const [content] = useBlobs(scope, [conflict.blob])
+  const lines = textLines(content.data)
+  const target = <span className="font-mono">{names.target}</span>
+  const mono = (path: string) => <span className="font-mono text-fg">{path}</span>
+  const cards: ChoiceCard<RenameKeep>[] = [
+    {
+      value: 'source',
+      title: words.keepName(fileName(conflict.sourceNewPath).name),
+      chip: <BranchChip side="source" names={names} short={true} />,
+      detail: words.keepNameDetail(target, mono(conflict.sourceNewPath), names.short.source),
+    },
+    {
+      value: 'target',
+      title: words.keepName(fileName(conflict.targetNewPath).name),
+      chip: <BranchChip side="target" names={names} short={true} />,
+      detail: words.keepNameDetail(target, mono(conflict.targetNewPath), names.short.target),
+    },
+    {
+      value: 'both',
+      title: words.keepBoth,
+      chip: null,
+      detail: words.keepBothDetail(target),
+    },
+  ]
+  const mark = () => {
+    if (choice === null) return
+    save.run({ kind: 'rename', keep: choice })
+  }
+  useMarkShortcut(mark)
+  return (
+    <FileCard
+      conflict={conflict}
+      names={names}
+      save={save}
+      blockedReason={choice === null ? words.chooseOne : null}
+      onMarkResolved={mark}
+      footer={{ ...footer, regionKeys: false }}
+    >
+      <ChoiceCards label={words.whichName} cards={cards} value={choice} onChange={setChoice} />
+      <div className="space-y-1 px-3.5 pb-3.5" data-testid="rename-note">
+        <p className="text-xs text-muted">{words.renameWarning}</p>
+        <Preview lines={lines} />
+      </div>
     </FileCard>
   )
 }

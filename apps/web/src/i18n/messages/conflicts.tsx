@@ -40,6 +40,8 @@ export const en = {
     merged: 'Merged content',
     keptFile: (branch: string) => `Kept the file, ${branch}'s version`,
     deletedFile: 'Deleted the file',
+    keptName: (name: string) => `Kept the name ${name}`,
+    keptBoth: 'Kept both files',
     resolved: 'Resolved',
     by: (name: string) => `by ${name}`,
   },
@@ -190,6 +192,18 @@ export const en = {
     keepOrDelete: 'Keep or delete the file',
     takeFile: (branch: string) => `Use ${branch}'s file`,
     whichVersion: 'Which version to keep',
+    /** A file each branch renamed differently, same content. */
+    keepName: (name: string) => `Keep ${name}`,
+    keepNameDetail: (target: ReactNode, path: ReactNode, branch: string) => (
+      <>
+        {target} gets the file at {path}, as {branch} named it.
+      </>
+    ),
+    keepBoth: 'Keep both files',
+    keepBothDetail: (target: ReactNode) => <>{target} gets two copies with the same content.</>,
+    whichName: 'Which name to keep',
+    renameWarning:
+      'Anything that refers to the file by its old path (imports, configuration, scripts) may need updating.',
   },
   content: {
     left: (count: number) => `${count} ${count === 1 ? 'conflict' : 'conflicts'} left`,
@@ -335,6 +349,8 @@ export const ptBR: Translation<typeof en> = {
     merged: 'Conteúdo combinado',
     keptFile: (branch) => `Ficou o arquivo, na versão de ${branch}`,
     deletedFile: 'Arquivo excluído',
+    keptName: (name) => `Ficou o nome ${name}`,
+    keptBoth: 'Ficaram os dois arquivos',
     resolved: 'Resolvido',
     by: (name) => `por ${name}`,
   },
@@ -491,6 +507,17 @@ export const ptBR: Translation<typeof en> = {
     keepOrDelete: 'Manter ou excluir o arquivo',
     takeFile: (branch) => `Usar o arquivo de ${branch}`,
     whichVersion: 'Qual versão manter',
+    keepName: (name) => `Manter ${name}`,
+    keepNameDetail: (target, path, branch) => (
+      <>
+        {target} recebe o arquivo em {path}, com o nome dado por {branch}.
+      </>
+    ),
+    keepBoth: 'Manter os dois arquivos',
+    keepBothDetail: (target) => <>{target} recebe duas cópias com o mesmo conteúdo.</>,
+    whichName: 'Qual nome manter',
+    renameWarning:
+      'O que se refere ao arquivo pelo caminho antigo (imports, configuração, scripts) pode precisar de ajuste.',
   },
   content: {
     left: (count) => (count === 1 ? 'Falta 1 conflito' : `Faltam ${count} conflitos`),
@@ -634,6 +661,8 @@ export const es: Translation<typeof en> = {
     merged: 'Contenido fusionado',
     keptFile: (branch) => `Se conservó el archivo, versión de ${branch}`,
     deletedFile: 'Se eliminó el archivo',
+    keptName: (name) => `Se conservó el nombre ${name}`,
+    keptBoth: 'Se conservaron ambos archivos',
     resolved: 'Resuelto',
     by: (name) => `por ${name}`,
   },
@@ -790,6 +819,17 @@ export const es: Translation<typeof en> = {
     keepOrDelete: 'Conservar o eliminar el archivo',
     takeFile: (branch) => `Usar el archivo de ${branch}`,
     whichVersion: 'Qué versión conservar',
+    keepName: (name) => `Conservar ${name}`,
+    keepNameDetail: (target, path, branch) => (
+      <>
+        {target} recibe el archivo en {path}, con el nombre que le dio {branch}.
+      </>
+    ),
+    keepBoth: 'Conservar ambos archivos',
+    keepBothDetail: (target) => <>{target} recibe dos copias con el mismo contenido.</>,
+    whichName: 'Qué nombre conservar',
+    renameWarning:
+      'Lo que haga referencia al archivo por su ruta anterior (imports, configuración, scripts) puede necesitar cambios.',
   },
   content: {
     left: (count) => (count === 1 ? 'Queda 1 conflicto' : `Quedan ${count} conflictos`),

@@ -58,7 +58,7 @@ test('the Overview offers Resolve conflicts, and g x opens the tab', async ({
   withConflicts(azureDevOps)
   await page.goto(withKey(PR_PATH))
   const merge = page.getByTestId('merge')
-  await expect(merge.getByTestId('merge-explanation')).toHaveText('7 files conflict with main.')
+  await expect(merge.getByTestId('merge-explanation')).toHaveText('8 files conflict with main.')
   await page.getByTestId('merge-action-resolve-conflicts').click()
   await expect(page).toHaveURL(/\/conflicts/)
   await expect(page.getByTestId('conflicts-banner')).toBeVisible()
@@ -78,22 +78,22 @@ test('the tab speaks branches: banner, groups, sidebar tab, no Git jargon', asyn
   await expect(page.getByTestId('conflicts-banner')).toHaveText(
     `Your resolutions go into the merge into ${TARGET} when this pull request completes. ${SOURCE} isn't changed, so the same conflict can come back if it merges anywhere else.`,
   )
-  await expect(page.getByTestId('conflict-group-open').getByTestId('conflict-row')).toHaveCount(6)
+  await expect(page.getByTestId('conflict-group-open').getByTestId('conflict-row')).toHaveCount(7)
   await expect(
     page.getByTestId('conflict-group-elsewhere').getByTestId('conflict-row'),
   ).toHaveCount(1)
-  await expect(page.getByTestId('resolved-count')).toHaveText(/0\s*\/\s*7\s*resolved/)
+  await expect(page.getByTestId('resolved-count')).toHaveText(/0\s*\/\s*8\s*resolved/)
   await expect(page.getByTestId('sidebar-conflicts')).toHaveAttribute('aria-checked', 'true')
-  await expect(page.getByTestId('sidebar-conflicts')).toContainText('7')
+  await expect(page.getByTestId('sidebar-conflicts')).toContainText('8')
   const text = ((await page.locator('main').textContent()) ?? '').toLowerCase()
   for (const word of ['ours', 'theirs', 'incoming', 'current change']) {
     expect(text).not.toContain(word)
   }
-  // A rename: explained, linked to Azure DevOps, nothing to write.
-  await page.getByTestId('conflict-row').filter({ hasText: 'a.txt' }).click()
+  // Renamed and edited differently: explained, linked to Azure DevOps, nothing to write.
+  await page.getByTestId('conflict-row').filter({ hasText: 'guide.md' }).click()
   const card = page.getByTestId('conflict-file')
   await expect(card.getByTestId('unsupported-conflict')).toContainText(
-    'fixture-retry renamed it to feature-notes.txt, main to main-notes.txt.',
+    'fixture-retry renamed it to feature-guide.md, main to main-guide.md.',
   )
   await expect(card.getByTestId('mark-resolved')).toHaveCount(0)
   await expect(card.getByRole('link', { name: 'Open in Azure DevOps' })).toBeVisible()
@@ -149,8 +149,8 @@ test('combine, pick lines, the live result and one PATCH with the merged file', 
   expect(decode(body.resolution.userMergedContent)).toBe(SETTINGS_RESOLVED)
   // Resolved: grouped, counted, announced, and the next file opens.
   await expect(page.getByTestId('conflict-group-resolved')).toContainText('settings.conf')
-  await expect(page.getByTestId('resolved-count')).toHaveText(/1\s*\/\s*7\s*resolved/)
-  await expect(page.getByTestId('conflicts-announcer')).toHaveText('File resolved. 6 files left.')
+  await expect(page.getByTestId('resolved-count')).toHaveText(/1\s*\/\s*8\s*resolved/)
+  await expect(page.getByTestId('conflicts-announcer')).toHaveText('File resolved. 7 files left.')
   await expect(page.getByTestId('conflict-file')).not.toHaveAttribute(
     'data-path',
     '/config/settings.conf',
@@ -310,6 +310,33 @@ test('a CRLF file stays CRLF', async ({ page, azureDevOps }) => {
   await expect.poll(() => resolutions(azureDevOps).length).toBe(1)
   const body = resolutions(azureDevOps)[0]?.body as { resolution: { userMergedContent: string } }
   expect(decode(body.resolution.userMergedContent)).toBe(WINDOWS.target)
+})
+
+test('a rename with one content: choose a name (or both); the warning names the risk', async ({
+  page,
+  azureDevOps,
+}) => {
+  onlyConflicts(azureDevOps, ['/notes/a.txt', '/windows.txt'])
+  const card = await openFile(page, '/notes/a.txt')
+  await expect(card.getByTestId('mark-resolved-reason')).toHaveText('Choose one')
+  await expect(card.getByTestId('choice-card-source')).toContainText('Keep feature-notes.txt')
+  await expect(card.getByTestId('choice-card-source')).toContainText(
+    'main gets the file at /notes/feature-notes.txt, as fixture-retry named it.',
+  )
+  await expect(card.getByTestId('choice-card-target')).toContainText('Keep main-notes.txt')
+  await expect(card.getByTestId('choice-card-both')).toContainText('Keep both files')
+  await expect(card.getByTestId('rename-note')).toContainText('may need updating')
+  await card.getByTestId('choice-card-target').click()
+  await card.getByTestId('mark-resolved').click()
+  await expect.poll(() => resolutions(azureDevOps).length).toBe(1)
+  expect(resolutions(azureDevOps)[0]?.body).toEqual({
+    conflictId: 1,
+    conflictType: 'rename1to2',
+    resolutionStatus: 'resolved',
+    resolution: { action: 'keepTargetPath', mergeType: 'takeTargetContent' },
+  })
+  await page.getByTestId('conflict-group-resolved').getByTestId('conflict-row').click()
+  await expect(page.getByTestId('resolved-file')).toContainText('Kept the name main-notes.txt')
 })
 
 test('pick-one and not-text conflicts: choice cards worded by consequence', async ({
@@ -533,6 +560,9 @@ test('screenshots', async ({ page, azureDevOps }) => {
       .getByRole('button', { name: /Edit result/ })
       .click()
     await page.screenshot({ path: `${SHOTS}/edit-${scheme}.png`, fullPage: true })
+    card = await openFile(page, '/notes/a.txt')
+    await card.getByTestId('choice-card-target').click()
+    await page.screenshot({ path: `${SHOTS}/rename-${scheme}.png`, fullPage: true })
     card = await openFile(page, '/old-notes.txt')
     await card.getByTestId('choice-card-target').click()
     await page.screenshot({ path: `${SHOTS}/pick-one-${scheme}.png`, fullPage: true })

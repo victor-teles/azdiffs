@@ -83,15 +83,15 @@ Do these first. A visitor who arrives from a post decides in about 30 seconds.
 
 **Distribution surfaces**
 
-- [ ] Publish the extension to the Chrome Web Store, Edge Add-ons and Firefox Add-ons
+- [x] Publish the extension to the Chrome Web Store, Edge Add-ons and Firefox Add-ons
       (the zips come from `bun run --filter @azdiffs/extension package`). Review takes
       days, so submit first. Each listing is a search result for "Azure DevOps pull
       request".
-- [ ] Publish a patch version so that the npm page shows the banner.
+- [x] Publish a patch version so that the npm page shows the banner.
 
 **Friction test**
 
-- [ ] Ask three to five developers in different Azure DevOps organizations to follow
+- [x] Ask three to five developers in different Azure DevOps organizations to follow
       the Quick start with no help, while you watch. At least two on Windows: most of
       this audience is on Windows. Fix everything that stops them.
 
@@ -115,24 +115,27 @@ A repository with 0 stars converts badly on launch day.
 - Brazilian communities, in Portuguese: TabNews, r/brdev, .NET and Azure groups on
   LinkedIn, Telegram and Discord. Azure DevOps is common in Brazilian companies and the
   feedback loop is fast in your own language.
-- One LinkedIn post from your own profile (draft in section 7). Your network is the
+- One LinkedIn post from your own profile (draft in [posts/linkedin-pt.md](posts/linkedin-pt.md)). Your network is the
   warmest audience you have.
 - Reply to every issue within a day. Ship fixes weekly. Each fix is a small post.
 
 ## 5. Launch week
+
+The dated calendar, with the time and the draft of each post, is in
+[posts/README.md](posts/README.md). The Portuguese posts (LinkedIn, TabNews) moved to the
+soft launch in December.
 
 Post in the morning, US Eastern time, and stay available for four hours to answer.
 Never ask for upvotes; Hacker News and Reddit penalize it.
 
 | Day | Channel | What |
 | --- | --- | --- |
-| Tuesday | Hacker News | `Show HN`, link to the repository, your first comment at once (drafts in section 7) |
+| Tuesday | Hacker News | `Show HN`, link to the repository, your first comment at once (draft in [posts/hacker-news.md](posts/hacker-news.md)) |
 | Tuesday | X and LinkedIn | The demo video with a short text; reply to your own post with the link |
 | Wednesday | r/azuredevops | The most targeted place. Text post, GIF, what it does, what it does not do |
 | Thursday | r/dotnet, r/devops | Read each subreddit's self-promotion rule first; use the weekly thread where required |
 | Friday | DEV.to and Hashnode | The article "Why I built a pull request review app for Azure DevOps" |
 | The week after | Product Hunt | Optional. The audience fits less, but the listing stays as a search result |
-| The week after | TabNews, LinkedIn in Portuguese | The same story in Portuguese |
 
 **Newsletters and link collections.** Send a two-line pitch and the demo during launch
 week. First check that each one still takes submissions: console.dev, Changelog News,
@@ -172,85 +175,11 @@ One rhythm: **ship something each week, show it with a GIF.**
 - **On-premises.** If Azure DevOps Server support is feasible, it is a second launch
   with its own audience.
 
-## 7. Drafts
+## 7. Posts
 
-Change the wording to your own voice. Do not add numbers that you did not measure.
-
-**Show HN title**
-
-> Show HN: Azdiffs – Fast pull request review for Azure DevOps, run with npx
-
-**Show HN first comment**
-
-> Hi HN, I'm Victor. My team uses Azure DevOps, and I review pull requests there every
-> day. I wanted the kind of fast, keyboard-driven review that GitHub users get from
-> tools like DiffsHub and pulls.review, so I built it for Azure Repos.
->
-> `npx azdiffs` lists the pull requests waiting for my review in the terminal. I pick
-> one and it opens in a local web app: diff, comments, votes, suggestions, and
-> completing the pull request.
->
-> Two things I care about:
->
-> - It runs on your computer. There is no hosted service. The server listens on
->   loopback only, and the page's CSP allows connections to that server and to Azure
->   DevOps, nothing else. It signs in through the Azure CLI, so nothing is stored.
-> - You can resolve merge conflicts on the pull request. The resolution goes into the
->   merge into the target, and the source branch is not changed.
->
-> What it does not do yet: Azure DevOps Server (on-premises), and reviews assigned only
-> to a team.
->
-> It is MIT licensed. I would like to hear where it breaks for your organization.
-
-**X (launch post, with the video)**
-
-> I review pull requests in Azure DevOps every day, so I built the review app I wanted.
->
-> `npx azdiffs`
->
-> → your review queue in the terminal
-> → keyboard-driven diff, comments, suggestions
-> → resolve conflicts without touching the source branch
-> → runs on your computer, no hosted service
->
-> Open source, MIT. Link below.
-
-**LinkedIn (soft launch and launch)**
-
-> If your team uses Azure DevOps, you know the pull request page.
->
-> I built azdiffs: a fast pull request review app for Azure Repos. You run one command,
-> `npx azdiffs`, and it lists the pull requests waiting for your review. Pick one and
-> review it with the keyboard: diff, comments, suggestions, approve, complete.
->
-> It runs on your own computer and uses your own sign-in. Nothing is installed in the
-> organization, and no code goes to a third party.
->
-> It is open source. If you try it on your next review, tell me what annoyed you.
-> That is the feedback I need most.
->
-> [video] [link in the first comment]
-
-**r/azuredevops**
-
-> Title: I built an open source app for faster pull request review in Azure Repos
->
-> I review pull requests in Azure DevOps every day and wanted a faster, keyboard-driven
-> way to do it, so I built azdiffs. It is free and MIT licensed.
->
-> - `npx azdiffs` lists the pull requests waiting for your review; pick one and it opens
->   in a local web app.
-> - Diff with file tree and viewed marks, comments, votes, suggestions that the author
->   can commit, complete and auto-complete (it never bypasses branch policies).
-> - Merge conflicts can be resolved on the pull request, without changing the source
->   branch.
-> - It runs on your computer and signs in through the Azure CLI or a PAT. No hosted
->   service.
->
-> Limits today: Azure DevOps Services only (no on-premises server).
->
-> I would like to know what is missing for your team. [link] [GIF]
+The calendar and the text of every post are in [posts/](posts/README.md): one file for
+each platform (Hacker News, X, LinkedIn in English and in Portuguese, Reddit, DEV.to,
+Product Hunt, TabNews, newsletters, direct messages).
 
 ## 8. What to measure
 

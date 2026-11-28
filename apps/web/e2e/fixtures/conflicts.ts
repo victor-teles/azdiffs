@@ -168,5 +168,17 @@ export function conflicts(source: string, target: string): Record<string, unknow
       sourceBlob: blob(ids.logoSource),
       targetBlob: blob(ids.logoTarget),
     },
+    {
+      // Renamed differently AND edited differently: left to Azure DevOps.
+      conflictId: 8,
+      conflictPath: '/docs/guide.md',
+      conflictType: 'rename1to2',
+      ...commits,
+      baseBlob: blob(ids.renamed),
+      sourceBlob: blob(ids.changelogSource),
+      targetBlob: blob(ids.changelogTarget),
+      sourceNewPath: '/docs/feature-guide.md',
+      targetNewPath: '/docs/main-guide.md',
+    },
   ]
 }

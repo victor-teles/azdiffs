@@ -92,8 +92,9 @@ All arguments and options: [Command line](docs/cli.md).
   never offers to bypass a policy.
 - **Resolve conflicts.** The **Conflicts** tab shows each conflicting block with both
   branches side by side. Combine the changes, use one branch, pick single lines, or edit
-  the result. A live pane shows what the target branch gets. azdiffs saves the
-  resolution on the pull request, so the source branch is not changed.
+  the result. A live pane shows what the target branch gets. A file each branch renamed
+  differently (with the same content) takes one of the two names, or both. azdiffs saves
+  the resolution on the pull request, so the source branch is not changed.
 
 ![The Conflicts tab in azdiffs: two branches side by side, with Combine changes, Use one branch, and Use both](.github/assets/screenshot-conflicts.png)
 

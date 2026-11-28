@@ -916,6 +916,7 @@ function write(mock: AzureDevOpsMock, method: string, url: URL, body: unknown): 
 
 const CONTENT_MERGE_TYPES = new Set(['takeSourceContent', 'takeTargetContent', 'userMerged'])
 const PICK_ACTIONS = new Set(['pickSourceAction', 'pickTargetAction'])
+const RENAME_ACTIONS = new Set(['keepSourcePath', 'keepTargetPath', 'keepBothFiles'])
 
 /** Stores a resolution the way the service would; the last one starts a new merge. */
 function resolveConflictAnswer(
@@ -943,7 +944,10 @@ function resolveConflictAnswer(
       CONTENT_MERGE_TYPES.has(String(resolution.mergeType)) &&
       (resolution.mergeType !== 'userMerged' ||
         typeof resolution.userMergedContent === 'string')) ||
-      (pick && PICK_ACTIONS.has(String(resolution.action))))
+      (pick && PICK_ACTIONS.has(String(resolution.action))) ||
+      (type === 'rename1to2' &&
+        RENAME_ACTIONS.has(String(resolution.action)) &&
+        CONTENT_MERGE_TYPES.has(String(resolution.mergeType))))
   if (!valid) return json({ message: 'Fixture: malformed resolution' }, 400)
   // Like the service: without `resolutionStatus: 'resolved'` the choice is stored, unresolved.
   if (input.resolutionStatus !== 'resolved') return json({ ...conflict, resolution })

@@ -148,12 +148,39 @@ describe('parseConflict', () => {
     })
   })
 
-  test('renames and unknown types are unsupported, with their new paths', () => {
-    expect(parseConflict(RENAME)).toMatchObject({
+  test('a rename to two paths with one content is a rename conflict', () => {
+    expect(parseConflict(RENAME)).toEqual({
+      conflictId: 1,
+      path: '/notes/a.txt',
+      type: 'rename1to2',
+      kind: 'rename',
+      mergeBaseCommit: '1'.repeat(40),
+      mergeSourceCommit: '2'.repeat(40),
+      mergeTargetCommit: '3'.repeat(40),
+      resolutionStatus: 'unresolved',
+      resolutionError: 'none',
+      resolvedBy: null,
+      resolvedDate: null,
+      baseBlob: 'a'.repeat(40),
+      blob: 'a'.repeat(40),
+      sourceNewPath: '/notes/feature-notes.txt',
+      targetNewPath: '/notes/dev-notes.txt',
+      action: 'undecided',
+    })
+    expect(
+      parseConflict({ ...RENAME, resolution: { action: 'keepTargetPath', mergeType: 2 } }),
+    ).toMatchObject({ kind: 'rename', action: 'keepTargetPath' })
+  })
+
+  test('renames whose contents differ, and unknown types, are unsupported', () => {
+    expect(parseConflict({ ...RENAME, targetBlob: blob('c') })).toMatchObject({
       kind: 'unsupported',
       type: 'rename1to2',
       sourceNewPath: '/notes/feature-notes.txt',
       targetNewPath: '/notes/dev-notes.txt',
+    })
+    expect(parseConflict({ ...RENAME, targetNewPath: null })).toMatchObject({
+      kind: 'unsupported',
     })
     expect(parseConflict({ ...EDIT_EDIT, conflictType: 'somethingNew' })).toMatchObject({
       kind: 'unsupported',
@@ -200,7 +227,7 @@ describe('listConflicts', () => {
     ])
     const conflicts = await listConflicts(client, SCOPE)
     expect(conflicts.map((conflict) => conflict.kind)).toEqual([
-      'unsupported',
+      'rename',
       'content',
       'pickOne',
       'pickOne',
@@ -231,6 +258,21 @@ describe('listConflicts', () => {
 })
 
 describe('resolveConflictBody', () => {
+  test('a rename keeps a path (or both), the content following the kept name', () => {
+    expect(resolveConflictBody(1, 'rename1to2', { kind: 'rename', keep: 'source' })).toEqual({
+      conflictId: 1,
+      conflictType: 'rename1to2',
+      resolutionStatus: 'resolved',
+      resolution: { action: 'keepSourcePath', mergeType: 'takeSourceContent' },
+    })
+    expect(
+      resolveConflictBody(1, 'rename1to2', { kind: 'rename', keep: 'target' }).resolution,
+    ).toEqual({ action: 'keepTargetPath', mergeType: 'takeTargetContent' })
+    expect(
+      resolveConflictBody(1, 'rename1to2', { kind: 'rename', keep: 'both' }).resolution,
+    ).toEqual({ action: 'keepBothFiles', mergeType: 'takeSourceContent' })
+  })
+
   test('content resolutions use mergeType; user content is base64 by default', () => {
     expect(resolveConflictBody(2, 'editEdit', { kind: 'takeSource' })).toEqual({
       conflictId: 2,
@@ -338,6 +380,21 @@ describe('resolveConflict', () => {
         conflictId: 2,
         conflictType: 'editEdit' as const,
         resolution: { kind: 'pickSource' as const },
+      },
+      {
+        conflictId: 4,
+        conflictType: 'editDelete' as const,
+        resolution: { kind: 'rename' as const, keep: 'source' as const },
+      },
+      {
+        conflictId: 2,
+        conflictType: 'editEdit' as const,
+        resolution: { kind: 'rename' as const, keep: 'both' as const },
+      },
+      {
+        conflictId: 3,
+        conflictType: 'renameRename' as const,
+        resolution: { kind: 'rename' as const, keep: 'source' as const },
       },
       {
         conflictId: 4,
