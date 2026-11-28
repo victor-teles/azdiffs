@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { AzureDevOpsError, createAzureDevOpsClient, type FetchLike } from '@azdiffs/azure-devops'
 import { AzCliError } from '@azdiffs/azure-devops/az-cli'
 import { CredentialError } from './credentials.ts'
+import type { QueueItem } from './picker/format.ts'
 import {
   failureReason,
   loadReviewQueue,
@@ -285,28 +286,28 @@ describe('loadReviewQueue: a repository target', () => {
   }
   const REPOSITORY_PATH = '/contoso/Payments/_apis/git/repositories/payments-api/pullrequests'
 
-  function branchPullRequest(id: number, created: string, extra: Record<string, unknown> = {}) {
-    return {
-      ...pullRequest(id, 0, created),
-      createdBy: { id: USER.toUpperCase(), displayName: 'Me' },
-      reviewers: [],
-      sourceRefName: 'refs/heads/feature/retry',
-      ...extra,
-    }
+  /** Not reviewed by the user. */
+  function otherPullRequest(id: number, created: string, extra: Record<string, unknown> = {}) {
+    return { ...pullRequest(id, 0, created), reviewers: [], ...extra }
   }
 
-  /** Answers connectionData, the branch lookup, and the reviewer list of the repository. */
-  function fake(answers: { branch: () => Response; queue: () => Response }) {
+  function branchPullRequest(id: number, created: string, extra: Record<string, unknown> = {}) {
+    return otherPullRequest(id, created, {
+      createdBy: { id: USER.toUpperCase(), displayName: 'Me' },
+      sourceRefName: 'refs/heads/feature/retry',
+      ...extra,
+    })
+  }
+
+  /** Answers connectionData and the repository's active pull request list. */
+  function fake(list: () => Response) {
     const calls: string[] = []
     const fetch: FetchLike = async (input) => {
       calls.push(String(input))
       if (input.pathname.endsWith('/connectionData')) {
         return json({ authenticatedUser: { id: USER, providerDisplayName: 'Me' } })
       }
-      if (input.pathname !== REPOSITORY_PATH) return json({ message: 'no' }, 404)
-      return input.searchParams.has('searchCriteria.sourceRefName')
-        ? answers.branch()
-        : answers.queue()
+      return input.pathname === REPOSITORY_PATH ? list() : json({ message: 'no' }, 404)
     }
     return {
       calls,
@@ -315,37 +316,39 @@ describe('loadReviewQueue: a repository target', () => {
     }
   }
 
-  test('the repository path for both lists; branch pull requests first, newest first, even mine', async () => {
-    const api = fake({
-      branch: () =>
-        json({
-          value: [
-            branchPullRequest(40, '2026-11-01T00:00:00Z'),
-            branchPullRequest(41, '2026-11-26T00:00:00Z', {
-              reviewers: [{ id: USER, displayName: 'Me', vote: -5, isRequired: true }],
-            }),
-          ],
-        }),
-      queue: () =>
-        json({
-          value: [
-            pullRequest(1, 0, '2026-11-27T00:00:00Z'),
-            pullRequest(2, 10, '2026-11-27T00:00:00Z'),
-          ],
-        }),
-    })
+  const summary = (items: readonly QueueItem[]) =>
+    items.map((item) => [
+      item.entry.pullRequest.pullRequestId,
+      item.section,
+      item.currentBranch === true,
+      item.authoredByMe === true,
+    ])
+
+  test('one list of every active pull request: this branch, waiting for review, then the others', async () => {
+    const api = fake(() =>
+      json({
+        value: [
+          otherPullRequest(50, '2026-11-20T00:00:00Z'),
+          branchPullRequest(40, '2026-11-01T00:00:00Z'),
+          pullRequest(2, 10, '2026-11-27T00:00:00Z'),
+          otherPullRequest(51, '2026-11-24T00:00:00Z', {
+            createdBy: { id: USER, displayName: 'Me' },
+          }),
+          branchPullRequest(41, '2026-11-26T00:00:00Z', {
+            reviewers: [{ id: USER, displayName: 'Me', vote: -5, isRequired: true }],
+          }),
+          pullRequest(1, 0, '2026-11-27T00:00:00Z'),
+        ],
+      }),
+    )
     const result = await loadReviewQueue({ targets: [TARGET], getClient: api.getClient })
-    expect(
-      result.items.map((item) => [
-        item.entry.pullRequest.pullRequestId,
-        item.currentBranch === true,
-        item.authoredByMe === true,
-      ]),
-    ).toEqual([
-      [41, true, true],
-      [40, true, true],
-      [1, false, false],
-      [2, false, false],
+    expect(summary(result.items)).toEqual([
+      [41, 'branch', true, true],
+      [40, 'branch', true, true],
+      [1, 'review', false, false],
+      [2, 'review', false, false],
+      [51, 'other', false, true],
+      [50, 'other', false, false],
     ])
     expect(result.items[0]?.entry).toMatchObject({
       vote: -5,
@@ -353,70 +356,40 @@ describe('loadReviewQueue: a repository target', () => {
       isRequired: true,
     })
     expect(result.items[1]?.entry).toMatchObject({ vote: 0, group: 'not-voted', isRequired: false })
-    expect(api.calls.slice(1).sort()).toEqual(
-      [
-        `https://dev.azure.com/contoso/Payments/_apis/git/repositories/payments-api/pullrequests?searchCriteria.status=active&searchCriteria.reviewerId=${USER}&$top=100&api-version=7.1`,
-        'https://dev.azure.com/contoso/Payments/_apis/git/repositories/payments-api/pullrequests?searchCriteria.status=active&searchCriteria.sourceRefName=refs%2Fheads%2Ffeature%2Fretry&api-version=7.1',
-      ].sort(),
-    )
+    expect(api.calls.slice(1)).toEqual([
+      'https://dev.azure.com/contoso/Payments/_apis/git/repositories/payments-api/pullrequests?searchCriteria.status=active&$top=100&api-version=7.1',
+    ])
     expect(result.notes).toEqual([])
   })
 
-  test('a branch pull request that is also in the queue appears once, first', async () => {
+  test('a branch pull request waiting for my review appears once, first', async () => {
     const shared = {
       ...pullRequest(7, 0, '2026-11-20T00:00:00Z'),
       sourceRefName: 'refs/heads/feature/retry',
     }
-    const api = fake({
-      branch: () => json({ value: [shared] }),
-      queue: () => json({ value: [pullRequest(8, 0, '2026-11-27T00:00:00Z'), shared] }),
-    })
+    const api = fake(() => json({ value: [pullRequest(8, 0, '2026-11-27T00:00:00Z'), shared] }))
     const result = await loadReviewQueue({ targets: [TARGET], getClient: api.getClient })
-    expect(
-      result.items.map((item) => [
-        item.entry.pullRequest.pullRequestId,
-        item.currentBranch === true,
-      ]),
-    ).toEqual([
-      [7, true],
-      [8, false],
-    ])
-    expect(result.items[0]?.authoredByMe).toBe(false)
-  })
-
-  test('the branch lookup failing: the queue, plus a note', async () => {
-    const api = fake({
-      branch: () => json({ message: 'denied' }, 403),
-      queue: () => json({ value: [pullRequest(8, 0, '2026-11-27T00:00:00Z')] }),
-    })
-    const result = await loadReviewQueue({ targets: [TARGET], getClient: api.getClient })
-    expect(result.items.map((item) => item.entry.pullRequest.pullRequestId)).toEqual([8])
-    expect(result.failures).toEqual([])
-    expect(result.notes).toEqual([
-      'contoso: could not look up the pull request for branch feature/retry (access denied)',
+    expect(summary(result.items)).toEqual([
+      [7, 'branch', true, false],
+      [8, 'review', false, false],
     ])
   })
 
-  test('the queue failing fails the organization, whatever the branch lookup did', async () => {
-    const api = fake({
-      branch: () => json({ message: 'denied' }, 403),
-      queue: () => json({ message: 'no' }, 404),
-    })
+  test('the list failing fails the organization', async () => {
+    const api = fake(() => json({ message: 'no' }, 404))
     const result = await loadReviewQueue({ targets: [TARGET], getClient: api.getClient })
     expect(result.items).toEqual([])
     expect(result.failures).toEqual([
       { organization: 'contoso', reason: 'repository Payments/payments-api not found' },
     ])
-    expect(result.notes).toEqual([])
   })
 
-  test('no branch (detached HEAD): only the reviewer list is requested', async () => {
-    const api = fake({
-      branch: () => json({ value: [] }),
-      queue: () => json({ value: [] }),
+  test('no branch (detached HEAD): no branch section', async () => {
+    const api = fake(() => json({ value: [branchPullRequest(40, '2026-11-01T00:00:00Z')] }))
+    const result = await loadReviewQueue({
+      targets: [{ ...TARGET, branch: null }],
+      getClient: api.getClient,
     })
-    await loadReviewQueue({ targets: [{ ...TARGET, branch: null }], getClient: api.getClient })
-    expect(api.calls.some((call) => call.includes('sourceRefName'))).toBe(false)
-    expect(api.calls).toHaveLength(2)
+    expect(summary(result.items)).toEqual([[40, 'other', false, true]])
   })
 })

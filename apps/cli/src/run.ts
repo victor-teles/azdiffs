@@ -9,7 +9,14 @@ import { type AzCliToken, isValidTenant } from '@azdiffs/azure-devops/az-cli'
 import type { Summarizer } from './ai/run-tool.ts'
 import { createAiRoutes } from './ai/summary-endpoint.ts'
 import type { DetectedTool } from './ai/tools.ts'
-import { type Command, type PickOptions, parseArgs, type ServeOptions, USAGE } from './args.ts'
+import {
+  type Command,
+  type PickOptions,
+  parseArgs,
+  type ServeByIdOptions,
+  type ServeOptions,
+  USAGE,
+} from './args.ts'
 import { runConfig } from './config-command.ts'
 import { type Credentials, checkSignIn, createCredentials } from './credentials.ts'
 import type { RepositoryContext } from './git-repository.ts'
@@ -24,7 +31,12 @@ import {
   resolveTargets,
 } from './review-queue-loader.ts'
 import { APP_NAME, HOST, type RunningServer, startServer } from './server.ts'
-import { isSettingsFileError, type Settings, type SettingsStore } from './settings.ts'
+import {
+  findOrganization,
+  isSettingsFileError,
+  type Settings,
+  type SettingsStore,
+} from './settings.ts'
 import { createSettingsRoute } from './settings-endpoint.ts'
 import { runSetup, type SetupDependencies } from './setup.ts'
 import { createTokenRoute } from './token-endpoint.ts'
@@ -97,6 +109,8 @@ export async function run(argv: readonly string[], deps: RunDependencies): Promi
       return exit(await runConfig(command.remove, { ...deps, store: deps.settings }))
     case 'serve':
       return serve(command.options, deps)
+    case 'serve-id':
+      return serveById(command.options, deps)
     case 'pick':
       return pick(command.options, deps)
   }
@@ -195,6 +209,58 @@ async function serve(options: ServeOptions, deps: RunDependencies): Promise<RunR
 }
 
 /**
+ * `azdiffs <id>` and `azdiffs <repo> <id>`. The organization is `--org`, else the clone's,
+ * else the default; the project is `--project`, else the clone's (when its organization is
+ * the one used), else the organization's saved default; the repository for a bare `<id>`
+ * is the clone's.
+ */
+async function serveById(options: ServeByIdOptions, deps: RunDependencies): Promise<RunResult> {
+  const context = (await deps.readRepository?.()) ?? null
+  const remote = context?.remote ?? null
+  const repository = options.repository ?? remote?.repository
+  if (repository === undefined) {
+    deps.stderr(
+      'azdiffs <id> works inside a clone of an Azure Repos repository. Elsewhere, run: npx azdiffs <repo> <id>',
+    )
+    return exit(1)
+  }
+
+  // Nothing saved is fine when the clone (or --org) names the organization, as with a URL.
+  const knowsOrganization = options.organization !== null || remote !== null
+  const session = await startSession(options.tenant, deps, !knowsOrganization)
+  if (!isSession(session)) return session
+  const { settings } = session
+
+  const organization =
+    options.organization ??
+    remote?.organization ??
+    settings.defaultOrganization ??
+    [...settings.organizations.keys()].sort()[0] ??
+    null
+  if (organization === null) {
+    deps.stderr('Run: npx azdiffs setup')
+    return exit(1)
+  }
+  // A bare `<id>` never takes --org (args.ts): its repository is always in this organization.
+  const sameAsClone = remote !== null && remote.organization === organization
+  const project =
+    options.project ??
+    (sameAsClone ? remote.project : null) ??
+    findOrganization(settings, organization)?.project ??
+    null
+  if (project === null) {
+    deps.stderr(
+      `Which project is ${sanitizeTerminalText(repository)} in? Run: npx azdiffs ${shellWord(repository)} ${options.pullRequestId} --project <name>, or save a default project with npx azdiffs setup --org ${organization}`,
+    )
+    return exit(1)
+  }
+
+  const pullRequest = { organization, project, repository, pullRequestId: options.pullRequestId }
+  const { port, open, tenant } = options
+  return openPage({ port, open, tenant, pullRequest }, deps, session)
+}
+
+/**
  * `azdiffs` without a URL: the review queue, then the picker or the plain list. Inside a
  * clone of a saved organization's repository, only that repository's, current branch first.
  */
@@ -257,8 +323,8 @@ async function pick(options: PickOptions, deps: RunDependencies): Promise<RunRes
       say('Nothing is waiting for your review.')
       say('Open a pull request directly: npx azdiffs <url>')
     } else {
-      say(`Nothing in ${sanitizeTerminalText(repository)} is waiting for your review.`)
-      say('Run npx azdiffs --no-repo to see every repository.')
+      say(`No active pull requests in ${sanitizeTerminalText(repository)}.`)
+      say('Run npx azdiffs --no-repo to see your reviews in every repository.')
     }
     return exit(0)
   }
@@ -289,7 +355,7 @@ async function pick(options: PickOptions, deps: RunDependencies): Promise<RunRes
   }
 }
 
-/** A project name as one shell argument: double-quoted unless it is plain (names cannot hold `"`). */
+/** A name as one shell argument: double-quoted unless it is plain (names cannot hold `"`). */
 function shellWord(value: string): string {
   const safe = sanitizeTerminalText(value)
   return /^[A-Za-z0-9._-]+$/.test(safe) ? safe : `"${safe}"`

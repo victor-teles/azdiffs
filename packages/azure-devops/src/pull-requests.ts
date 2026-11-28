@@ -320,6 +320,17 @@ export async function listPullRequestsByCreator(
   return listActivePullRequests(client, { creatorId }, options)
 }
 
+/**
+ * Every active pull request in the scope (usually one repository), found the same way as
+ * `listPullRequestsForReviewer`.
+ */
+export async function listAllActivePullRequests(
+  client: AzureDevOpsClient,
+  options: ReviewerListOptions = {},
+): Promise<ReviewerListResult> {
+  return listActivePullRequests(client, {}, options)
+}
+
 interface ActiveCriteria {
   reviewerId?: string
   creatorId?: string

@@ -12,6 +12,11 @@ export interface SelectItem<T> {
   pinned?: boolean
   /** Draw a horizontal rule above this entry (unless it is the first one shown). */
   separatorBefore?: boolean
+  /**
+   * A section name. A heading is drawn above the first entry of each run of entries with the
+   * same group, and above the first row of the window, so it stays visible while scrolling.
+   */
+  group?: string
 }
 
 export interface RowContext {
@@ -32,6 +37,8 @@ export interface SelectPromptOptions<T> {
   pageSize?: number
   /** Replaces the default `label  hint` row text. Return plain, already-safe text. */
   renderRow?(item: SelectItem<T>, context: RowContext): string
+  /** Replaces the default group heading (the group name). Return plain, already-safe text. */
+  renderGroup?(group: string, width: number): string
   /** Replaces the default case-insensitive match on label and hint. */
   matches?(item: SelectItem<T>, query: string): boolean
   /** The help line under the list. */
@@ -74,6 +81,7 @@ export function selectInteraction<T>(options: SelectPromptOptions<T>): Interacti
   const filtering = options.filter === true
   const matches = options.matches ?? defaultMatches
   const renderRow = options.renderRow ?? defaultRow
+  const renderGroup = options.renderGroup ?? ((group: string) => sanitizeTerminalText(group))
   const footer =
     options.footer ??
     (filtering
@@ -127,6 +135,12 @@ export function selectInteraction<T>(options: SelectPromptOptions<T>): Interacti
         const position = offset + index
         if (item.separatorBefore === true && position > 0) {
           rows.push(`${INACTIVE_MARKER}${SEPARATOR.repeat(rowWidth)}`)
+        }
+        if (
+          item.group !== undefined &&
+          (index === 0 || visible[position - 1]?.group !== item.group)
+        ) {
+          rows.push(renderGroup(item.group, rowWidth + ACTIVE_MARKER.length))
         }
         const isActive = position === active
         const marker = isActive ? ACTIVE_MARKER : INACTIVE_MARKER

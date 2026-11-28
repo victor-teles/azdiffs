@@ -109,6 +109,7 @@ export {
   getPullRequest,
   type IdentityRef,
   type ListPullRequestsParams,
+  listAllActivePullRequests,
   listPullRequests,
   listPullRequestsByCreator,
   listPullRequestsForReviewer,

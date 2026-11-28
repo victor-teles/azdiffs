@@ -3,7 +3,14 @@
 import { sanitizeTerminalText } from '../prompts/sanitize.ts'
 import { promptSelect, type SelectItem } from '../prompts/select.ts'
 import { isPromptCancelled, type PromptInput, type PromptOutput } from '../prompts/terminal.ts'
-import { createLayout, formatRow, type QueueItem, repositoryLabel } from './format.ts'
+import { truncateToWidth } from '../prompts/text-width.ts'
+import {
+  createLayout,
+  formatRow,
+  type QueueItem,
+  type QueueSection,
+  repositoryLabel,
+} from './format.ts'
 
 export type PickerChoice =
   | { kind: 'open'; item: QueueItem }
@@ -27,6 +34,13 @@ export interface RunPickerOptions {
 }
 
 export const HOME_LABEL = 'Open azdiffs in the browser'
+
+/** Section headings of a repository's list. */
+export const SECTION_HEADINGS: Readonly<Record<QueueSection, string>> = {
+  branch: 'This branch',
+  review: 'Waiting for your review',
+  other: 'Other pull requests',
+}
 export const PICKER_FOOTER = '↑↓ move · type to filter · enter open · esc quit'
 
 export function pickerMessage(count: number, repository: string | null = null): string {
@@ -69,6 +83,7 @@ export async function runPicker(options: RunPickerOptions): Promise<PickerChoice
   const rows: SelectItem<Value>[] = items.map((item) => ({
     value: { kind: 'open', item },
     label: sanitizeTerminalText(item.entry.pullRequest.title),
+    ...(item.section === undefined ? {} : { group: SECTION_HEADINGS[item.section] }),
   }))
 
   try {
@@ -78,6 +93,10 @@ export async function runPicker(options: RunPickerOptions): Promise<PickerChoice
       filter: true,
       footer: PICKER_FOOTER,
       notes: (options.notes ?? []).map(sanitizeTerminalText),
+      renderGroup: (group, width) => {
+        const heading = truncateToWidth(group, width)
+        return style.color ? `\u001b[1m${heading}\u001b[0m` : heading
+      },
       renderRow: (row, { width }) =>
         row.value.kind === 'home' ? HOME_LABEL : formatRow(row.value.item, width, layout, style),
       matches: (row, query) =>

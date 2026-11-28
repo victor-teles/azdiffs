@@ -870,12 +870,20 @@ describe('run: inside an Azure Repos clone (no URL)', () => {
     sourceRefName: 'refs/heads/feature/retry',
   })
 
-  /** Answers the repository's two lists, other organizations' lists, and setup's calls. */
+  /**
+   * Answers the repository's list (its branch, queue and other pull requests together),
+   * other organizations' lists, and setup's calls.
+   */
   function repositoryApi(
-    lists: { branch?: unknown[]; queue?: unknown[]; others?: Record<string, unknown[]> } = {},
+    lists: {
+      branch?: unknown[]
+      queue?: unknown[]
+      other?: unknown[]
+      others?: Record<string, unknown[]>
+    } = {},
   ): (url: string) => Response {
     return (url) => {
-      const { pathname, searchParams } = new URL(url)
+      const { pathname } = new URL(url)
       if (pathname.endsWith('/_apis/connectionData'))
         return jsonResponse(JSON.parse(CONNECTION_DATA))
       if (pathname.endsWith('/_apis/projects')) {
@@ -883,9 +891,7 @@ describe('run: inside an Azure Repos clone (no URL)', () => {
       }
       if (pathname === REPOSITORY_PATH) {
         return jsonResponse({
-          value: searchParams.has('searchCriteria.sourceRefName')
-            ? (lists.branch ?? [])
-            : (lists.queue ?? []),
+          value: [...(lists.branch ?? []), ...(lists.queue ?? []), ...(lists.other ?? [])],
         })
       }
       const other = lists.others?.[pathname.replace(/\/_apis\/git\/pullrequests$/, '').slice(1)]
@@ -907,22 +913,32 @@ describe('run: inside an Azure Repos clone (no URL)', () => {
     return deps
   }
 
-  test('a saved organization: the repository heading, the branch row first with this branch and you', async () => {
+  test('a saved organization: every active pull request, in sections, this branch first', async () => {
     const terminal = fakeTerminal([KEYS.escape], 100)
     const r = recorder({
       terminal,
       azureDevOps: repositoryApi({
         branch: [mine],
         queue: [queuePullRequest(1234, 'Payments', USER_ID)],
+        other: [queuePullRequest(1250, 'Payments', 'someone-else')],
       }),
     })
     expect(await run([], inClone(r))).toEqual({ kind: 'exit', code: 0 })
     const plain = terminal.output.plain
-    expect(plain).toContain('? Pull requests in payments-api (2)')
+    expect(plain).toContain('? Pull requests in payments-api (3)')
     expect(plain).toMatch(
       /❯ payments-api {2}!1240 {2}Retry tenant events on 429 +this branch {2}you /,
     )
-    expect(plain.indexOf('!1240')).toBeLessThan(plain.indexOf('!1234'))
+    const order = [
+      'This branch',
+      '!1240',
+      'Waiting for your review',
+      '!1234',
+      'Other pull requests',
+      '!1250',
+    ].map((text) => plain.indexOf(text))
+    expect(order.every((at) => at >= 0)).toBe(true)
+    expect([...order].sort((a, b) => a - b)).toEqual(order)
     expect(r.stderr).toEqual([])
     expect(
       r.requests.every((request) => !request.includes('/Payments/_apis/git/pullrequests')),
@@ -944,22 +960,20 @@ describe('run: inside an Azure Repos clone (no URL)', () => {
     expect(r.stderr).toEqual([])
   })
 
-  test('an empty repository queue: the two repository lines, stdout in a terminal, stderr piped', async () => {
+  test('a repository without active pull requests: two lines, stdout in a terminal, stderr piped', async () => {
+    const lines = [
+      'No active pull requests in payments-api.',
+      'Run npx azdiffs --no-repo to see your reviews in every repository.',
+    ]
     const piped = recorder({ azureDevOps: repositoryApi() })
     expect(await run([], inClone(piped))).toEqual({ kind: 'exit', code: 0 })
     expect(piped.stdout).toEqual([])
-    expect(piped.stderr).toEqual([
-      'Nothing in payments-api is waiting for your review.',
-      'Run npx azdiffs --no-repo to see every repository.',
-    ])
+    expect(piped.stderr).toEqual(lines)
 
     const terminal = fakeTerminal([])
     const interactive = recorder({ terminal, azureDevOps: repositoryApi() })
     expect(await run([], inClone(interactive))).toEqual({ kind: 'exit', code: 0 })
-    expect(interactive.stdout).toEqual([
-      'Nothing in payments-api is waiting for your review.',
-      'Run npx azdiffs --no-repo to see every repository.',
-    ])
+    expect(interactive.stdout).toEqual(lines)
   })
 
   test('an organization that is not saved, others are: one note, then the default organization', async () => {
@@ -1060,5 +1074,103 @@ describe('run: inside an Azure Repos clone (no URL)', () => {
     expect(outside.stdout).toEqual([
       'https://dev.azure.com/contoso/Web/_git/payments-api/pullrequest/9\tFixture change 9\tAda Example',
     ])
+  })
+})
+
+describe('run: a pull request by id (<id>, <repo> <id>)', () => {
+  const CLONE = {
+    remote: { organization: 'contoso', project: 'Big Project', repository: 'payments-api' },
+    branch: 'feature/retry',
+  }
+  const CONFIG = {
+    version: 1,
+    defaultOrganization: 'fabrikam',
+    organizations: {
+      contoso: { project: null, auth: { method: 'azure-cli', tenant: null } },
+      fabrikam: { project: 'Web', auth: { method: 'azure-cli', tenant: null } },
+      tailspin: { project: null, auth: { method: 'azure-cli', tenant: null } },
+    },
+  }
+
+  function withClone(r: Recorder, context: typeof CLONE | null): RunDependencies {
+    return { ...r.deps, readRepository: async () => context }
+  }
+
+  /** Runs with --no-open on a free port; the app path served, or the exit result. */
+  async function open(
+    argv: string[],
+    context: typeof CLONE | null,
+    config: unknown = CONFIG,
+  ): Promise<{ path: string | RunResult; stderr: string[] }> {
+    const r = recorder({ config })
+    const port = await freePort()
+    const result = track(
+      await run([...argv, '--no-open', '--port', String(port)], withClone(r, context)),
+    )
+    if (result.kind !== 'serving') return { path: result, stderr: r.stderr }
+    const line = r.stdout.find((text) => text.startsWith('azdiffs is serving ')) ?? ''
+    const url = new URL(line.slice('azdiffs is serving '.length))
+    return { path: url.pathname, stderr: r.stderr }
+  }
+
+  test('<id> in a clone: the clone repository, project and organization', async () => {
+    expect(await open(['1240'], CLONE)).toEqual({
+      path: '/contoso/Big%20Project/_git/payments-api/pullrequest/1240',
+      stderr: [],
+    })
+  })
+
+  test('<id> in a clone of an organization that is not saved, nothing saved at all', async () => {
+    expect((await open(['1240'], CLONE, null)).path).toBe(
+      '/contoso/Big%20Project/_git/payments-api/pullrequest/1240',
+    )
+  })
+
+  test('<id> outside a clone exits 1 and points to <repo> <id>', async () => {
+    expect(await open(['1240'], null)).toEqual({
+      path: { kind: 'exit', code: 1 },
+      stderr: [
+        'azdiffs <id> works inside a clone of an Azure Repos repository. Elsewhere, run: npx azdiffs <repo> <id>',
+      ],
+    })
+  })
+
+  test('<repo> <id> in a clone: the clone organization and project', async () => {
+    expect((await open(['web-app', '7'], CLONE)).path).toBe(
+      '/contoso/Big%20Project/_git/web-app/pullrequest/7',
+    )
+  })
+
+  test('<repo> <id> outside a clone: the default organization and its default project', async () => {
+    expect((await open(['site', '7'], null)).path).toBe('/fabrikam/Web/_git/site/pullrequest/7')
+  })
+
+  test('--org and --project choose another organization and project', async () => {
+    expect((await open(['site', '7', '--project', 'Other'], CLONE)).path).toBe(
+      '/contoso/Other/_git/site/pullrequest/7',
+    )
+    // Another organization than the clone's: its saved default project, not the clone's.
+    expect((await open(['site', '7', '--org', 'fabrikam'], CLONE)).path).toBe(
+      '/fabrikam/Web/_git/site/pullrequest/7',
+    )
+    expect((await open(['site', '7', '--org', 'tailspin', '--project', 'Ops'], null)).path).toBe(
+      '/tailspin/Ops/_git/site/pullrequest/7',
+    )
+  })
+
+  test('<repo> <id> without a known project exits 1 and says how to give one', async () => {
+    expect(await open(['my repo', '7', '--org', 'tailspin'], null)).toEqual({
+      path: { kind: 'exit', code: 1 },
+      stderr: [
+        'Which project is my repo in? Run: npx azdiffs "my repo" 7 --project <name>, or save a default project with npx azdiffs setup --org tailspin',
+      ],
+    })
+  })
+
+  test('<repo> <id> with nothing saved, outside a clone, not interactive: setup first', async () => {
+    expect(await open(['site', '7'], null, null)).toEqual({
+      path: { kind: 'exit', code: 1 },
+      stderr: ['Run: npx azdiffs setup'],
+    })
   })
 })

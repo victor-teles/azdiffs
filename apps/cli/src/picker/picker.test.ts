@@ -139,6 +139,30 @@ describe('runPicker', () => {
     for (const frame of frames) expect(Array.from(rowAt(frame)).length).toBeLessThan(100)
   })
 
+  test("a repository's sections get headings; the review queue has none", async () => {
+    const sectioned: QueueItem[] = [
+      { ...queueItem({ id: 7, currentBranch: true, authoredByMe: true }), section: 'branch' },
+      { ...queueItem({ id: 1234 }), section: 'review' },
+      { ...queueItem({ id: 99 }), section: 'other' },
+    ]
+    const { io, choice } = await pick([KEY.down, KEY.down, KEY.enter], sectioned)
+    expect(choice).toBe('!99')
+    const plain = io.output.plain
+    const order = [
+      'This branch',
+      '!7',
+      'Waiting for your review',
+      '!1234',
+      'Other pull requests',
+      '!99',
+    ].map((text) => plain.indexOf(text))
+    expect([...order].sort((a, b) => a - b)).toEqual(order)
+    expect(order.every((at) => at >= 0)).toBe(true)
+
+    const queue = await pick(KEY.escape)
+    expect(queue.io.output.plain).not.toContain('Waiting for your review\n')
+  })
+
   test('the organization prefix appears with several organizations', async () => {
     const items = [queueItem(), queueItem({ organization: 'fabrikam', id: 7, repository: 'site' })]
     const { io, choice } = await pick(`fabrikam${KEY.enter}`, items)

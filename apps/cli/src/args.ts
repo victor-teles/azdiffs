@@ -30,6 +30,23 @@ export interface PickOptions {
   useRepository: boolean
 }
 
+/**
+ * `azdiffs <id>` or `azdiffs <repo> <id>`: a pull request named by its number. The rest is
+ * filled in at run time from the current clone and the saved settings.
+ */
+export interface ServeByIdOptions {
+  port: number
+  open: boolean
+  tenant: string | null
+  /** The repository name; null: the current clone's. */
+  repository: string | null
+  pullRequestId: number
+  /** `--org`, lower-cased; null: the clone's, else the default organization. */
+  organization: string | null
+  /** `--project`; null: the clone's (same organization), else the organization's default. */
+  project: string | null
+}
+
 export type AuthMethodChoice = 'azure-cli' | 'pat'
 
 export interface SetupOptions {
@@ -47,12 +64,14 @@ export type Command =
   | { kind: 'version' }
   /** A pull request URL, or `--web` (pullRequest null: the home page). */
   | { kind: 'serve'; options: ServeOptions }
+  | { kind: 'serve-id'; options: ServeByIdOptions }
   | { kind: 'pick'; options: PickOptions }
   | { kind: 'setup'; options: SetupOptions }
   | { kind: 'config'; remove: string | null }
   | { kind: 'invalid'; message: string; exitCode: 2 }
 
 export const USAGE = `Usage: azdiffs [pull-request-url] [options]
+       azdiffs [repo] <id> [--org <name>] [--project <name>] [options]
        azdiffs setup [--org <name|url>] [--project <name> | --all-projects] [--auth <azure-cli|pat>] [--tenant <t>]
        azdiffs config [--remove <org>]
 
@@ -61,8 +80,13 @@ Review Azure DevOps pull requests in your browser.
 Arguments:
   pull-request-url     Open this pull request directly, for example
                        https://dev.azure.com/{org}/{project}/_git/{repo}/pullrequest/{id}
+  repo id              Open pull request <id> of this repository: in the current clone's
+                       organization and project, else the default organization and project
+                       (choose others with --org and --project)
+  id                   Inside an Azure Repos clone: open pull request <id> of that repository
   (no url)             List pull requests waiting for your review and pick one. Inside an
-                       Azure Repos clone: that repository's, the current branch's first
+                       Azure Repos clone: every active pull request of that repository, in
+                       sections: this branch, waiting for your review, other pull requests
 
 Options:
       --org <name>     Look in this saved organization instead of the default (repeatable)
@@ -99,6 +123,11 @@ export const TENANT_MESSAGE =
 const EXPECTED_URL =
   'Expected an Azure DevOps pull request URL such as https://dev.azure.com/{org}/{project}/_git/{repo}/pullrequest/{id}'
 
+const EXPECTED_TARGET =
+  'Expected a pull request URL, <repo> <id>, or <id>. Run azdiffs --help for usage.'
+
+const ID_MESSAGE = 'A pull request id is a positive whole number, such as 1234.'
+
 /** Turns command-line arguments (without the node and script paths) into a command. */
 export function parseArgs(argv: readonly string[]): Command {
   if (argv[0] === 'setup') return parseSetup(argv.slice(1))
@@ -113,7 +142,7 @@ function parseServe(argv: readonly string[]): Command {
   let port = DEFAULT_PORT
   let open = true
   let tenant: string | null = null
-  let target: string | null = null
+  const positionals: string[] = []
   const organizations: string[] = []
   let projectName: string | null = null
   let allProjects = false
@@ -122,6 +151,8 @@ function parseServe(argv: readonly string[]): Command {
   let web = false
   /** The first option that only applies to the pull request list, for error messages. */
   let listOption: string | null = null
+  /** The same, leaving out `--org` and `--project`, which `<repo> <id>` takes too. */
+  let listOnlyOption: string | null = null
 
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index] ?? ''
@@ -178,14 +209,17 @@ function parseServe(argv: readonly string[]): Command {
       case '--all-projects':
         allProjects = true
         listOption ??= flag
+        listOnlyOption ??= flag
         continue
       case '--list':
         list = true
         listOption ??= flag
+        listOnlyOption ??= flag
         continue
       case '--no-repo':
         noRepo = true
         listOption ??= flag
+        listOnlyOption ??= flag
         continue
       case '--web':
         web = true
@@ -195,22 +229,51 @@ function parseServe(argv: readonly string[]): Command {
     if (arg.startsWith('-') && arg !== '-') {
       return invalid(`Unknown option ${flag}. Run azdiffs --help for usage.`)
     }
-    if (target !== null) {
-      return invalid('Expected at most one pull request URL. Run azdiffs --help for usage.')
-    }
-    target = arg
+    if (positionals.length === 2) return invalid(EXPECTED_TARGET)
+    positionals.push(arg)
   }
 
   if (allProjects && projectName !== null) {
     return invalid('Choose either --project or --all-projects, not both.')
   }
 
-  if (target !== null) {
-    if (web) return invalid('--web opens the home page; it does not take a pull request URL.')
+  const [first, second] = positionals
+  if (first !== undefined) {
+    if (web) return invalid('--web opens the home page; it does not take a pull request.')
+
+    // `<id>` or `<repo> <id>`: a pull request by its number.
+    const id = parsePullRequestId(second ?? first)
+    if (second !== undefined || id !== null) {
+      const repository = second === undefined ? null : first
+      if (repository !== null && !isRepositoryName(repository)) return invalid(EXPECTED_TARGET)
+      if (id === null) return invalid(ID_MESSAGE)
+      if (repository === null && listOption !== null) {
+        return invalid(
+          `${listOption} does not apply to azdiffs <id>, which opens a pull request of the current clone.`,
+        )
+      }
+      if (listOnlyOption !== null) {
+        return invalid(`${listOnlyOption} applies to the pull request list, not to <repo> <id>.`)
+      }
+      if (organizations.length > 1) return invalid('Give at most one --org with <repo> <id>.')
+      return {
+        kind: 'serve-id',
+        options: {
+          port,
+          open,
+          tenant,
+          repository,
+          pullRequestId: id,
+          organization: organizations[0] ?? null,
+          project: projectName,
+        },
+      }
+    }
+
     if (listOption !== null) {
       return invalid(`${listOption} applies to the pull request list, not to a pull request URL.`)
     }
-    const pullRequest = parsePullRequestUrl(target)
+    const pullRequest = parsePullRequestUrl(first)
     if (pullRequest === null) return invalid(`${EXPECTED_URL}.`)
     return { kind: 'serve', options: { port, open, pullRequest, tenant } }
   }
@@ -331,6 +394,18 @@ function splitInlineValue(arg: string): [string, string | undefined] {
   if (!arg.startsWith('--')) return [arg, undefined]
   const equals = arg.indexOf('=')
   return equals === -1 ? [arg, undefined] : [arg.slice(0, equals), arg.slice(equals + 1)]
+}
+
+/** A pull request number: digits only, positive, safe. */
+function parsePullRequestId(value: string): number | null {
+  if (!/^[0-9]+$/.test(value)) return null
+  const id = Number(value)
+  return Number.isSafeInteger(id) && id > 0 ? id : null
+}
+
+/** A plausible Azure Repos repository name; not a URL or a path. */
+function isRepositoryName(value: string): boolean {
+  return value.trim().length > 0 && !/[/\\]/.test(value) && !value.includes('://')
 }
 
 function parsePort(value: string): number | null {

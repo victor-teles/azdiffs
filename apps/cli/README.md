@@ -6,6 +6,8 @@ Fast pull request review for Azure DevOps (Azure Repos Git), served from your te
 npx azdiffs setup     # once: organization, default project, sign-in method
 npx azdiffs           # list the pull requests waiting for your review, pick one
 npx azdiffs https://dev.azure.com/{org}/{project}/_git/{repo}/pullrequest/{id}
+npx azdiffs {repo} {id}   # by repository and id
+npx azdiffs {id}          # inside a clone of the repository
 ```
 
 Opening a pull request starts a local server on `http://127.0.0.1:4747` and opens your
@@ -16,8 +18,13 @@ same server.
 
 ```
 azdiffs [pull-request-url] [options]
+azdiffs [repo] <id> [--org <name>] [--project <name>] [options]
 
   pull-request-url     Open this pull request directly.
+  repo id              Open pull request <id> of this repository: in the current clone's
+                       organization and project, else the default organization and project
+                       (choose others with --org and --project)
+  id                   Inside an Azure Repos clone: open pull request <id> of that repository
   (no url)             List pull requests waiting for your review and pick one.
 
       --org <name>     Look in this saved organization instead of the default (repeatable)
@@ -37,9 +44,10 @@ In the picker, arrow keys move, typing filters (title, repository, author or `!i
 Enter opens, Esc quits. Piped, or with `--list`, it prints `URL<TAB>title<TAB>author`
 lines instead and starts nothing.
 
-Run inside a clone of an Azure Repos repository, `npx azdiffs` lists only that
-repository's pull requests waiting for your review, with the active pull request of the
-branch you have checked out pinned first (marked `this branch`, even if you wrote it).
+Run inside a clone of an Azure Repos repository, `npx azdiffs` lists every active pull
+request of that repository in three sections: **This branch** (the pull request of the
+branch you have checked out, even if you wrote it), **Waiting for your review**, and
+**Other pull requests** (newest first; yours are marked `you`).
 The organization, project and repository come from the git remote (the branch's upstream,
 else `origin`); a first run starts setup with them filled in. `--org`, `--project`,
 `--all-projects` and `--no-repo` turn this off. Outside a clone nothing changes.

@@ -312,6 +312,32 @@ describe('promptSelect', () => {
     expect(last).not.toContain('─')
   })
 
+  test('a group heading above each run of a group and above the first row of the window', async () => {
+    const grouped: SelectItem<string>[] = [
+      { label: 'one', value: '1', group: 'First' },
+      { label: 'two', value: '2', group: 'First' },
+      { label: 'three', value: '3', group: 'Second' },
+      { label: 'four', value: '4', group: 'Second' },
+    ]
+    const io = fakeTerminal([[KEY.down, KEY.down, KEY.down, KEY.enter]], 30)
+    expect(await promptSelect(io, { message: 'Pick', items: grouped, pageSize: 2 })).toBe('4')
+    // The first frame: one heading for the run, never selectable.
+    expect(io.output.plain).toContain('First\n❯ one\n  two\n')
+    // A window across two groups: a heading where the group changes.
+    expect(io.output.plain).toContain('First\n  two\nSecond\n❯ three\n')
+    // Scrolled into the second group: its heading leads the window.
+    expect(io.output.plain).toContain('Second\n  three\n❯ four\n')
+
+    // Filtered: the heading follows the first match of its group.
+    const filtered = fakeTerminal([['four', KEY.enter]])
+    expect(await promptSelect(filtered, { message: 'Pick', items: grouped, filter: true })).toBe(
+      '4',
+    )
+    const last = filtered.output.plain.split('filter: four').at(-1) ?? ''
+    expect(last).toContain('Second\n❯ four')
+    expect(last).not.toContain('First')
+  })
+
   test('PromptCancelledError is recognizable', () => {
     expect(isPromptCancelled(new PromptCancelledError('escape'))).toBe(true)
     expect(isPromptCancelled(new Error('x'))).toBe(false)

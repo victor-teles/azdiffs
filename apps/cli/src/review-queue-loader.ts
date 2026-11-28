@@ -6,7 +6,7 @@ import {
   compareReviewQueueEntries,
   getAuthenticatedUser,
   isAzureDevOpsError,
-  listPullRequests,
+  listAllActivePullRequests,
   listPullRequestsForReviewer,
   mapWithConcurrency,
   type PullRequest,
@@ -17,7 +17,7 @@ import {
 import { isAzCliError } from '@azdiffs/azure-devops/az-cli'
 import { isCredentialError } from './credentials.ts'
 import type { RepositoryContext } from './git-repository.ts'
-import type { QueueItem } from './picker/format.ts'
+import type { QueueItem, QueueSection } from './picker/format.ts'
 import { sanitizeTerminalText } from './prompts/sanitize.ts'
 import { findOrganization, type Settings } from './settings.ts'
 
@@ -28,7 +28,10 @@ export interface ReviewTarget {
   project: string | null
   /** One repository of `project` (the current clone's), or null for every repository. */
   repository: string | null
-  /** With a repository: the checked-out branch, whose active pull requests are listed first. */
+  /**
+   * With a repository: the checked-out branch, whose active pull requests are listed first.
+   * A repository target lists all its active pull requests, not only the review queue.
+   */
   branch: string | null
 }
 
@@ -94,12 +97,14 @@ export interface QueueFailure {
 
 export interface LoadedReviewQueue {
   /**
-   * The current branch's pull requests (newest first), then every organization's queue
-   * merged in queue order, each pull request once.
+   * The review queue of every organization, merged in queue order. For a repository target:
+   * the current branch's pull requests first (newest first), then the queue, then the
+   * repository's other active pull requests (newest first); each pull request once, and
+   * each item marked with its `section`.
    */
   items: QueueItem[]
   failures: QueueFailure[]
-  /** Partial results worth mentioning (projects not searched or not readable, no branch lookup). */
+  /** Partial results worth mentioning (projects not searched or not readable). */
   notes: string[]
 }
 
@@ -120,26 +125,21 @@ export async function loadReviewQueue(options: LoadReviewQueueOptions): Promise<
     async (target) => {
       const client = options.getClient(target.organization)
       const user = await getAuthenticatedUser(client)
-      // Both lists at once; a failed branch lookup only costs the pinned rows.
-      const branch = listBranchPullRequests(client, target).then(
-        (pullRequests) => ({ ok: true as const, pullRequests }),
-        (error: unknown) => ({ ok: false as const, error }),
-      )
-      const listed = await listPullRequestsForReviewer(client, user.id, {
-        project: target.project,
-        ...(target.repository === null ? {} : { repository: target.repository }),
-      })
-      return {
-        listed,
-        queue: toReviewQueue(listed.pullRequests, user.id),
-        branch: await branch,
-        userId: user.id,
-      }
+      // In a repository, every active pull request (one list); elsewhere, the user's reviews.
+      const listed =
+        target.repository === null
+          ? await listPullRequestsForReviewer(client, user.id, { project: target.project })
+          : await listAllActivePullRequests(client, {
+              project: target.project,
+              repository: target.repository,
+            })
+      return { listed, userId: user.id }
     },
   )
 
   const branchItems: QueueItem[] = []
   const queueItems: QueueItem[] = []
+  const otherItems: QueueItem[] = []
   const failures: QueueFailure[] = []
   const notes: string[] = []
   settled.forEach((outcome, index) => {
@@ -149,21 +149,27 @@ export async function loadReviewQueue(options: LoadReviewQueueOptions): Promise<
       failures.push({ organization, reason: failureReason(outcome.reason, target) })
       return
     }
-    const { listed, queue, branch, userId } = outcome.value
-    queueItems.push(...queue.map((entry) => ({ organization, entry })))
-    if (branch.ok) {
-      branchItems.push(
-        ...branch.pullRequests.map((pullRequest) => ({
+    const { listed, userId } = outcome.value
+    const inRepository = target.repository !== null
+    const sectioned = (item: QueueItem, section: QueueSection): QueueItem =>
+      inRepository ? { ...item, section } : item
+    const queue = toReviewQueue(listed.pullRequests, userId)
+    queueItems.push(...queue.map((entry) => sectioned({ organization, entry }, 'review')))
+    if (inRepository) {
+      const sourceRef = target.branch === null ? null : `refs/heads/${target.branch}`
+      const queued = new Set(queue.map((entry) => entry.pullRequest))
+      for (const pullRequest of listed.pullRequests) {
+        const fromBranch = pullRequest.sourceRefName === sourceRef
+        if (!fromBranch && queued.has(pullRequest)) continue
+        const item: QueueItem = {
           organization,
-          entry: branchEntry(pullRequest, userId),
-          currentBranch: true,
+          entry: ownEntry(pullRequest, userId),
           authoredByMe: sameId(pullRequest.author.id, userId),
-        })),
-      )
-    } else {
-      notes.push(
-        `${organization}: could not look up the pull request for branch ${sanitizeTerminalText(target.branch ?? '')} (${failureReason(branch.error, target)})`,
-      )
+          ...(fromBranch ? { currentBranch: true } : {}),
+        }
+        if (fromBranch) branchItems.push(sectioned(item, 'branch'))
+        else otherItems.push(sectioned(item, 'other'))
+      }
     }
     if (listed.capped) {
       notes.push(
@@ -178,27 +184,19 @@ export async function loadReviewQueue(options: LoadReviewQueueOptions): Promise<
   branchItems.sort((a, b) => newestFirst(a.entry.pullRequest, b.entry.pullRequest))
   // Stable: equal entries keep the organizations' order.
   queueItems.sort((a, b) => compareReviewQueueEntries(a.entry, b.entry))
-  const pinned = new Set(branchItems.map(itemKey))
-  const items = [...branchItems, ...queueItems.filter((item) => !pinned.has(itemKey(item)))]
+  otherItems.sort((a, b) => newestFirst(a.entry.pullRequest, b.entry.pullRequest))
+  const seen = new Set<string>()
+  const items = [...branchItems, ...queueItems, ...otherItems].filter((item) => {
+    const key = itemKey(item)
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
   return { items, failures, notes }
 }
 
-/** Active pull requests from the target's branch; none without a repository and branch. */
-async function listBranchPullRequests(
-  client: AzureDevOpsClient,
-  { project, repository, branch }: ReviewTarget,
-): Promise<PullRequest[]> {
-  if (project === null || repository === null || branch === null) return []
-  return listPullRequests(client, {
-    project,
-    repository,
-    status: 'active',
-    sourceRefName: `refs/heads/${branch}`,
-  })
-}
-
-/** A current-branch pull request as a queue entry: the user's vote if they review it, else none. */
-function branchEntry(pullRequest: PullRequest, userId: string): ReviewQueueEntry {
+/** A pull request outside the queue as an entry: the user's vote if they review it, else none. */
+function ownEntry(pullRequest: PullRequest, userId: string): ReviewQueueEntry {
   const reviewer = pullRequest.reviewers.find((candidate) => sameId(candidate.id, userId))
   const vote = reviewer?.vote ?? 0
   return { pullRequest, vote, group: reviewGroup(vote), isRequired: reviewer?.isRequired ?? false }

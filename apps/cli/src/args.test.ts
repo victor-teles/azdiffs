@@ -187,8 +187,84 @@ describe('parseArgs', () => {
     }
   })
 
-  test('two positional arguments are invalid', () => {
+  test('two URLs, or three positional arguments, are invalid', () => {
     expect(parseArgs([PR_URL, PR_URL])).toMatchObject({ kind: 'invalid', exitCode: 2 })
+    expect(parseArgs(['repo', '1', '2'])).toMatchObject({ kind: 'invalid', exitCode: 2 })
+  })
+})
+
+describe('parseArgs: a pull request by id', () => {
+  const BY_ID = {
+    port: DEFAULT_PORT,
+    open: true,
+    tenant: null,
+    repository: null,
+    pullRequestId: 1234,
+    organization: null,
+    project: null,
+  }
+
+  test('<id>: the current clone repository', () => {
+    expect(parseArgs(['1234'])).toEqual({ kind: 'serve-id', options: BY_ID })
+    expect(parseArgs(['--no-open', '1234', '-p', '5000'])).toEqual({
+      kind: 'serve-id',
+      options: { ...BY_ID, open: false, port: 5000 },
+    })
+  })
+
+  test('<repo> <id>, with --org and --project', () => {
+    expect(parseArgs(['payments-api', '1234'])).toEqual({
+      kind: 'serve-id',
+      options: { ...BY_ID, repository: 'payments-api' },
+    })
+    expect(
+      parseArgs(['payments-api', '1234', '--org', 'https://dev.azure.com/Contoso', '--project=P']),
+    ).toEqual({
+      kind: 'serve-id',
+      options: { ...BY_ID, repository: 'payments-api', organization: 'contoso', project: 'P' },
+    })
+  })
+
+  test('an id that is not a positive whole number is invalid', () => {
+    for (const argv of [
+      ['repo', 'abc'],
+      ['repo', '0'],
+      ['repo', '12a'],
+      ['repo', '99999999999999999999'],
+    ]) {
+      expect(parseArgs(argv)).toMatchObject({
+        kind: 'invalid',
+        exitCode: 2,
+        message: 'A pull request id is a positive whole number, such as 1234.',
+      })
+    }
+  })
+
+  test('a repository name that is a URL or a path is invalid', () => {
+    for (const argv of [
+      [PR_URL, '1'],
+      ['a/b', '1'],
+      ['a\\b', '1'],
+    ]) {
+      expect(parseArgs(argv)).toMatchObject({ kind: 'invalid', exitCode: 2 })
+    }
+  })
+
+  test('list options are usage errors; <id> takes neither --org nor --project', () => {
+    for (const flag of [['--list'], ['--no-repo'], ['--all-projects']]) {
+      expect(parseArgs(['repo', '1', ...flag])).toMatchObject({
+        kind: 'invalid',
+        message: `${flag[0]} applies to the pull request list, not to <repo> <id>.`,
+      })
+    }
+    for (const flag of [['--org', 'contoso'], ['--project', 'P'], ['--list']]) {
+      expect(parseArgs(['1', ...flag])).toMatchObject({ kind: 'invalid', exitCode: 2 })
+    }
+    expect(parseArgs(['repo', '1', '--org', 'a', '--org', 'b'])).toMatchObject({
+      kind: 'invalid',
+      message: 'Give at most one --org with <repo> <id>.',
+    })
+    expect(parseArgs(['repo', '1', '--web'])).toMatchObject({ kind: 'invalid', exitCode: 2 })
   })
 })
 

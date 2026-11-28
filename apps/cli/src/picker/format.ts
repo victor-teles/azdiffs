@@ -9,6 +9,12 @@ import {
   truncateToWidth,
 } from '../prompts/text-width.ts'
 
+/**
+ * Where a pull request sits in a repository's list: from the checked-out branch, waiting
+ * for the user's review, or any other active one.
+ */
+export type QueueSection = 'branch' | 'review' | 'other'
+
 /** A queue entry and the organization it came from. */
 export interface QueueItem {
   /** The saved (lower-cased) organization name. */
@@ -16,8 +22,10 @@ export interface QueueItem {
   entry: ReviewQueueEntry
   /** The pull request comes from the branch checked out in the current directory. */
   currentBranch?: boolean
-  /** The signed-in user wrote it (only a current-branch pull request can be). */
+  /** The signed-in user wrote it (only a pull request outside the review queue can be). */
   authoredByMe?: boolean
+  /** Set only in a repository's list, which shows every active pull request in sections. */
+  section?: QueueSection
 }
 
 export type StatusWord = 'this branch' | 'draft' | 'conflicts' | 'approved' | 'waiting' | 'rejected'

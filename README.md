@@ -8,7 +8,14 @@ tool that embeds its web interface:
 npx azdiffs setup           # once: organization, default project, sign-in method
 npx azdiffs                 # list the pull requests waiting for your review, pick one
 npx azdiffs https://dev.azure.com/contoso/Payments/_git/payments-api/pullrequest/1234
+npx azdiffs payments-api 1234   # the same pull request, by repository and id
+npx azdiffs 1234                # inside a clone of payments-api
 ```
+
+`npx azdiffs <repo> <id>` uses the current clone's organization and project, else the
+default organization and its saved default project; `--org` and `--project` choose
+others. `npx azdiffs <id>` works inside an Azure Repos clone and opens that repository's
+pull request.
 
 Opening a pull request starts a small server on `http://127.0.0.1:4747` (loopback only),
 opens the browser at a path that mirrors Azure DevOps
@@ -54,7 +61,10 @@ azdiffs [pull-request-url] [options]
 `npx azdiffs` with no URL looks in the default organization (or each `--org`), in its
 saved default project (or `--project`; with no saved project, or with `--all-projects`,
 the whole organization), and lists the active pull requests where you are a reviewer,
-you are not the author, and you have not declined:
+you are not the author, and you have not declined. Inside a clone of an Azure Repos
+repository it lists every active pull request of that repository instead, under three
+headings: This branch, Waiting for your review, and Other pull requests (`--no-repo` goes
+back to the queue):
 
 ```
 ? Pull requests waiting for your review (3)  (type to filter)
