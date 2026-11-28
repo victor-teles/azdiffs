@@ -287,7 +287,7 @@ export function MergeProvider({
           pullRequest,
           checks,
           currentUserId: user.data?.id ?? null,
-          conflictCount: conflicts?.total ?? null,
+          conflictCount: conflicts?.unresolved ?? null,
         })
   const busy = mutation.isPending
   const policyAllowed = allowedMergeStrategies(evaluations)

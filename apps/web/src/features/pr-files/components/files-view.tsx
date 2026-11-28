@@ -28,8 +28,9 @@ import {
 } from 'react'
 import { AppFrame, PageMessage } from '../../../app/shell.tsx'
 import { IconButton, LineCounts } from '../../../components/ui/controls.tsx'
-import { SearchIcon, SidebarIcon } from '../../../components/ui/icons.tsx'
+import { ConflictIcon, SearchIcon, SidebarIcon } from '../../../components/ui/icons.tsx'
 import { DIFF_THEME, DIFF_UNSAFE_CSS } from '../../../lib/diffs/worker-pool.tsx'
+import { useConflicts } from '../../pr-conflicts/queries.ts'
 import type { ComposerAnchor } from '../../pr-review/anchors.ts'
 import {
   type ReviewComparison,
@@ -41,6 +42,7 @@ import {
   SuggestionProvider,
   useSuggestionEnvironment,
 } from '../../pr-review/suggestion-context.tsx'
+import { PullRequestLink } from '../../pull-request/links.tsx'
 import {
   PullRequestInboxSidebar,
   PullRequestTopBar,
@@ -144,6 +146,24 @@ export function FilesView({
   )
 }
 
+/** "Conflict" on a file card: opens the file in the Conflicts tab (Plan 013). */
+function ConflictPill({ path }: { path: string }) {
+  const { location, shortForm } = usePullRequestPage()
+  return (
+    <PullRequestLink
+      location={location}
+      shortForm={shortForm}
+      page={{ tab: 'conflicts', file: `/${path}` }}
+      className="inline-flex h-5 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs text-warning shadow-[0_0_0_1px_var(--azd-border)] hover:bg-hover"
+      testId="file-conflict"
+      title={`Resolve the conflict in ${path}`}
+    >
+      <ConflictIcon className="size-3" />
+      Conflict
+    </PullRequestLink>
+  )
+}
+
 function localStorageOrNull(): KeyValueStorage | null {
   try {
     return globalThis.localStorage ?? null
@@ -181,6 +201,17 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
   )
   // A commit's diff needs no iterations, comparison or threads.
   const prScope = readOnly ? null : scope
+  const conflicts = useConflicts(scope, pullRequest, !readOnly)
+  const conflictPaths = useMemo(
+    () =>
+      new Set(
+        (conflicts.data ?? [])
+          .filter((conflict) => conflict.resolutionStatus !== 'resolved')
+          // The diff's file ids have no leading slash.
+          .map((conflict) => conflict.path.replace(/^\//, '')),
+      ),
+    [conflicts.data],
+  )
   const iterations = useIterations(prScope)
   const comparison = useMemo<Comparison | null>(() => {
     const list = iterations.data
@@ -721,6 +752,7 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
               collapsed={item.collapsed === true}
               onToggleCollapsed={() => setCollapsed(item.id, item.collapsed !== true)}
               webUrl={webUrlFor(item.id)}
+              conflict={conflictPaths.has(item.id) ? <ConflictPill path={item.id} /> : undefined}
               {...(readOnly
                 ? {}
                 : {

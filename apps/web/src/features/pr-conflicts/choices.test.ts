@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import type { Conflict } from '@azdiffs/azure-devops'
 import {
   type ChoicesState,
+  changedRegion,
   EMPTY_CHOICES,
   fileResult,
   firstMarkerLine,
@@ -80,6 +81,17 @@ describe('choices', () => {
     state = reduce(state, { type: 'undo' })
     expect(state.current).toEqual(EMPTY_CHOICES)
     expect(reduce(state, { type: 'undo' })).toBe(state)
+  })
+
+  test('changedRegion names what an undo touches', () => {
+    const before = run({ type: 'decide', region: 0, decision: { kind: 'source' } }).current
+    const after = reduce(initialChoices(before), {
+      type: 'decide',
+      region: 1,
+      decision: { kind: 'target' },
+    }).current
+    expect(changedRegion(before, after)).toBe(1)
+    expect(changedRegion(before, before)).toBeNull()
   })
 
   test('a whole-file choice is the side file; deciding a region clears it', () => {

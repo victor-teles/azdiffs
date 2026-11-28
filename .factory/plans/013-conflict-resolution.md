@@ -463,3 +463,89 @@ above with a force push, and open a new pull request.
 - The extension is a DevLabs project with no support commitment. The REST API under it belongs to
   Azure DevOps and is still served as preview (`7.2-preview.1` in the typed client). If Microsoft
   publishes it as stable, drop the `-preview` suffix.
+
+### Executor notes (2026-11-28)
+
+**Verification**: `bun run typecheck`, `lint`, `test` (web 261, package 233, CLI 308,
+extension 60), `build`, `pack:check` exit 0. Full `bun run e2e` passed twice in a row (123 passed, 11 opt-in
+screenshot tests skipped); `e2e/conflicts.spec.ts` has 14 tests (13 run, 1 opt-in screenshot test) and
+`e2e/merge.spec.ts` was updated for the new conflicts row. Screenshots (dark and light; 1440
+and 800 px): `AZDIFFS_SHOTS=<dir> bunx playwright test e2e/conflicts.spec.ts -g screenshots`.
+
+**Live**: `AZDO_ONLY=conflicts` ran against skox00 PR 33 with a read-only PAT on 2026-11-28:
+the six conflicts parse (`rename1to2` unsupported, two `editEdit` and the `addAdd` as
+content, `editDelete`/`deleteEdit` as pick-one), every blob reads as UTF-8, and the
+conflicts' merge commits equal the pull request's (the save guard holds). The raw list now
+also shows `mergeOrigin: { pullRequestId }` and a `url` on every blob and commit.
+`AZDO_ONLY=resolve` (L2–L5) is **NOT RUN**: it saves a resolution and needs the owner's
+approval and a Code read & write token. L6 (merge types) and L7 (new pushes) are not run.
+
+**Contracts**
+
+- Package (`conflicts.ts`): `listConflicts`, `resolveConflict` (one PATCH, never retried,
+  refuses before sending what azdiffs cannot write, throws on a stored `resolutionError`),
+  `resolveConflictBody` (the only body builder; `USER_MERGED_ENCODING = 'base64'` until L2),
+  `parseConflict`, the `Conflict` union (`content | pickOne | unsupported`), api-version
+  `7.1-preview.1`. Enums are read as names or numbers; missing status keys mean unresolved.
+- Web, pure: `pr-conflicts/merge3.ts` (`merge3`, `merge2` for files added on both sides,
+  `hunksOf`, `sideLines`, `combine`, `pickedLines`, `wordChanges`, `regionTopic`),
+  `choices.ts` (reducer with undo, `fileResult`, `nextUndecided`, `changedRegion`,
+  `firstMarkerLine`), `drafts.ts` (localStorage, region decisions keyed by a fingerprint of
+  the region's three versions), `save.ts` (`runSave`: guard reads, stale / confirm-replace /
+  gone / failed outcomes), `wording.ts` (branch letters and short names, type and
+  resolution wording), `queries.ts` (`useConflicts`, `useBlobText`, `conflictProgress`).
+- Integration: `links.tsx` (`conflicts` and `files-commits` pages), route files for both
+  route forms (`?file=/path`), `g x`, `ReviewTabs` in the review sidebar, `TabCounts.conflicts`,
+  `merge-actions.ts` `resolve-conflicts`, `strategiesWithResolutions` and the completion
+  dialog's note, `FilesSearch.panel`, the file header's Conflict pill, `CONFLICT_SHORTCUTS`.
+
+**Adaptations**
+
+- "Use both" order: a "{other} first" swap button appears once Use both is chosen, instead
+  of a menu chevron that wrapped onto its own line at narrow widths.
+- "Picked lines · n" joins the radio group as a checked radio while lines are picked (it is
+  reached by ticking lines; clicking it changes nothing), so keyboard and screen readers see
+  the block as decided.
+- Combine and the side choices tick the matching line checkboxes, so the columns always
+  agree with the result.
+- Undo moves focus back to the block it changed; keys that would change nothing (`c` where
+  Combine cannot apply) do nothing and keep focus.
+- The top bar's Merge control is hidden on the Conflicts page (it would point to itself);
+  the finish card carries Complete instead. In review mode the top bar hides the repository
+  name under 1100 px and keeps the title at least 8rem wide, so the title and "n / m
+  resolved" both stay readable at 800 px (also benefits the Files view).
+- Design review (impeccable finish reviewer, two passes on current captures): fixed the
+  label-in-name of the side choices, per-side checkbox colors, a visible strike on original
+  lines, the ring (empty at 0, closed when done), two-line sidebar descriptions, and the
+  narrow top bar. Not done: a PRODUCT.md (outside this plan); the mock's top-bar branch chips
+  and per-file "1 of 2 left" in the sidebar (the banner and the card header carry both).
+- The finish card has Complete (or Set auto-complete) and "Back to the Overview"; "Review
+  what {target} gets" lives on each file card (a diff of the result against the target's
+  version), where the file's result is known.
+- Line numbers in block headers are base lines (target lines for files added on both
+  sides); result rows are numbered from the block's start.
+- Every active pull request page reads its conflicts once (a small extra request) so the
+  sidebar, the Merge section and the completion dialog know about them.
+
+**Added after the build (owner, 2026-11-28): Fill safe choices.** `safe.ts` (`safeChoice`,
+`safeFills`) decides a block only by rule: edits on different lines → combine; the same
+change differing only in whitespace → the target's; one branch changed only whitespace → the
+other branch. A line both branches changed differently, pick-one and rename conflicts are
+never filled, and nothing is saved by it. Per file (`Fill safe choices (n)`, one undo reverts
+the batch) and for all files (`fill-all.ts`: writes the drafts, then reopens the current file;
+those fills are undone per block, not as one batch). Filled blocks carry an `auto` mark
+(choices and drafts) shown as "Auto-filled · {reason}" until changed. Tests: `safe.test.ts`
+(rules, marks, undo, drafts, fill-all) and two browser tests.
+
+**Seen live (2026-11-28, owner's manual test on PR 33)**: Mark resolved failed with "Could not
+reach Azure DevOps". Cause: the token could read but not write. Azure DevOps answered the
+PATCH with **401 and no CORS headers** (an empty push with the same token: also 401; reads:
+200), so the browser saw a network error. Nothing was saved. Fixes: after a failed save the
+conflicts are read again (a resolution that landed counts as saved; otherwise "nothing was
+saved"); a 401 or unreadable answer on the write is worded as a refusal that names
+Code (Read & write) for PATs; the write uses `keepSessionOnUnauthorized`, so a write refusal
+never discards a working sign-in. Browser test with a CORS-less 401 added.
+
+**Known gaps**: L2–L7 unconfirmed (see Live). Path conflicts other than the read-only row
+(renames, file/folder) are left to Azure DevOps. The Conflicts tab shows one file at a time.
+The tree's decoration lane does not mark conflicted files (the file header's pill does).

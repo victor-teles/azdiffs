@@ -31,7 +31,7 @@ export const conflictKeys = {
 }
 
 /** Conflicts exist only while the pull request is active; none are read otherwise. */
-export function useConflicts(scope: FilesScope, pullRequest: PullRequest) {
+export function useConflicts(scope: FilesScope, pullRequest: PullRequest, enabled = true) {
   return useQuery<Conflict[]>({
     queryKey: conflictKeys.list(
       scope,
@@ -45,7 +45,7 @@ export function useConflicts(scope: FilesScope, pullRequest: PullRequest) {
         pullRequestId: scope.pullRequestId,
         signal,
       }),
-    enabled: pullRequest.status === 'active',
+    enabled: enabled && pullRequest.status === 'active',
     retry: retryAzureDevOps,
   })
 }
@@ -63,21 +63,28 @@ export function toBlobText(bytes: Uint8Array): BlobText {
     : { kind: 'not-text', size: bytes.byteLength }
 }
 
-/** One file version, decoded as text when it is UTF-8 and small enough to edit. */
-export function useBlobText(scope: FilesScope, objectId: string | null) {
-  return useQuery<BlobText>({
-    queryKey: conflictKeys.blob(scope, objectId ?? ''),
-    queryFn: async ({ signal }) => {
+/** One file version by blob id (content addresses: cached for good). */
+export function blobTextQuery(scope: FilesScope, objectId: string) {
+  return {
+    queryKey: conflictKeys.blob(scope, objectId),
+    queryFn: async ({ signal }: { signal: AbortSignal }): Promise<BlobText> => {
       const { bytes } = await getBlobBytes(clientFor(scope.organization), {
         project: scope.project,
         repositoryId: scope.repositoryId,
-        objectId: objectId ?? '',
+        objectId,
         signal,
       })
       return toBlobText(new Uint8Array(bytes))
     },
-    enabled: objectId !== null,
     staleTime: Number.POSITIVE_INFINITY,
+  }
+}
+
+/** One file version, decoded as text when it is UTF-8 and small enough to edit. */
+export function useBlobText(scope: FilesScope, objectId: string | null) {
+  return useQuery<BlobText>({
+    ...blobTextQuery(scope, objectId ?? ''),
+    enabled: objectId !== null,
     gcTime: 30 * 60_000,
     retry: retryAzureDevOps,
   })

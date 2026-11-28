@@ -213,6 +213,15 @@ export function merge2(source: readonly string[], target: readonly string[]): Re
   return regions
 }
 
+/** A conflicted file split into regions: three-way with a common version, else two-way. */
+export function splitFile(
+  base: readonly string[] | null,
+  source: readonly string[],
+  target: readonly string[],
+): Region[] {
+  return base === null ? merge2(source, target) : merge3(base, source, target)
+}
+
 /** The conflict regions of a split file. */
 export function conflictRegions(regions: readonly Region[]): ConflictRegion[] {
   return regions.filter((region): region is ConflictRegion => region.kind === 'conflict')

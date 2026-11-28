@@ -6,42 +6,54 @@
       {
         "rule": "border-accent-on-rounded",
         "value": "*",
-        "files": ["apps/cli/dist-e2e/web/assets/index-BUxmcxrS.css"],
+        "files": [
+          "apps/cli/dist-e2e/web/assets/index-BUxmcxrS.css"
+        ],
         "createdAt": "2026-11-28T00:00:01.050Z",
         "reason": "Claude triage 2026-11-27: generated e2e build CSS; the only thick one-side borders in source are a neutral 2px blockquote rule (app.css) and a neutral reply rail (thread-card.tsx), neither rounded nor accent-colored; active-tab underline is flat"
       },
       {
         "rule": "border-accent-on-rounded",
         "value": "*",
-        "files": ["apps/web/dist-e2e/assets/index-BUxmcxrS.css"],
+        "files": [
+          "apps/web/dist-e2e/assets/index-BUxmcxrS.css"
+        ],
         "createdAt": "2026-11-28T00:00:01.068Z",
         "reason": "Claude triage 2026-11-27: generated e2e build CSS; the only thick one-side borders in source are a neutral 2px blockquote rule (app.css) and a neutral reply rail (thread-card.tsx), neither rounded nor accent-colored; active-tab underline is flat"
       },
       {
         "rule": "border-accent-on-rounded",
         "value": "*",
-        "files": ["apps/cli/dist-e2e/web/assets/index-HJPoGI8j.css"],
+        "files": [
+          "apps/cli/dist-e2e/web/assets/index-HJPoGI8j.css"
+        ],
         "createdAt": "2026-11-28T00:38:10.408Z",
         "reason": "Claude triage 2026-11-27: generated e2e build CSS (rehashed); source still has only a neutral 2px blockquote rule, a neutral reply rail and a flat active-tab underline, none rounded+accent"
       },
       {
         "rule": "border-accent-on-rounded",
         "value": "*",
-        "files": ["apps/web/dist-e2e/assets/index-HJPoGI8j.css"],
+        "files": [
+          "apps/web/dist-e2e/assets/index-HJPoGI8j.css"
+        ],
         "createdAt": "2026-11-28T00:38:10.425Z",
         "reason": "Claude triage 2026-11-27: generated e2e build CSS (rehashed); source still has only a neutral 2px blockquote rule, a neutral reply rail and a flat active-tab underline, none rounded+accent"
       },
       {
         "rule": "border-accent-on-rounded",
         "value": "*",
-        "files": ["apps/cli/dist-e2e/web/assets/index-CnZbdxCm.css"],
+        "files": [
+          "apps/cli/dist-e2e/web/assets/index-CnZbdxCm.css"
+        ],
         "createdAt": "2026-11-28T01:15:08.683Z",
         "reason": "Claude triage 2026-11-27: generated e2e build CSS (rehashed after Plan 008); source still has only a neutral 2px blockquote rule, a neutral reply rail and a flat active-tab underline, none rounded+accent"
       },
       {
         "rule": "border-accent-on-rounded",
         "value": "*",
-        "files": ["apps/web/dist-e2e/assets/index-CnZbdxCm.css"],
+        "files": [
+          "apps/web/dist-e2e/assets/index-CnZbdxCm.css"
+        ],
         "createdAt": "2026-11-28T01:15:08.700Z",
         "reason": "Claude triage 2026-11-27: generated e2e build CSS (rehashed after Plan 008); source still has only a neutral 2px blockquote rule, a neutral reply rail and a flat active-tab underline, none rounded+accent"
       },
@@ -50,6 +62,24 @@
         "value": "inter",
         "createdAt": "2026-11-28T02:42:33.406Z",
         "reason": "Claude design decision 2026-11-27: Inter chosen deliberately to match the owner's requested references (Million Review ships Inter Variable as its UI fallback face; dense developer-tool UI); recorded in .factory/design/DESIGN.md"
+      },
+      {
+        "rule": "ai-color-palette",
+        "value": "*",
+        "files": [
+          "apps/cli/dist-e2e/web/index.html"
+        ],
+        "createdAt": "2026-11-28T14:40:35.498Z",
+        "reason": "Claude triage 2026-11-28: generated e2e build output; the blue/violet are Plan 013's flat conflict-side tokens (side-source/side-target in DESIGN.md, chips and 10% row tints, no gradients), chosen so neither branch reads as removed/added"
+      },
+      {
+        "rule": "ai-color-palette",
+        "value": "*",
+        "files": [
+          "apps/web/dist-e2e/index.html"
+        ],
+        "createdAt": "2026-11-28T14:40:35.521Z",
+        "reason": "Claude triage 2026-11-28: generated e2e build output; the blue/violet are Plan 013's flat conflict-side tokens (side-source/side-target in DESIGN.md, chips and 10% row tints, no gradients), chosen so neither branch reads as removed/added"
       }
     ]
   }

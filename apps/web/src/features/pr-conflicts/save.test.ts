@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test'
-import type { Conflict, ConflictResolution, PullRequest } from '@azdiffs/azure-devops'
-import { runSave, type SaveCalls } from './save.ts'
+import {
+  AzureDevOpsError,
+  type Conflict,
+  type ConflictResolution,
+  type PullRequest,
+} from '@azdiffs/azure-devops'
+import { failureText, runSave, type SaveCalls } from './save.ts'
 
 const SOURCE = '2'.repeat(40)
 const TARGET = '3'.repeat(40)
@@ -96,10 +101,59 @@ describe('runSave', () => {
     expect(sent).toEqual([])
   })
 
-  test('a failure after sending says so', async () => {
+  test('a failure after sending reads the conflict again: not saved', async () => {
     const { api, sent } = calls({ fail: new Error('network') })
-    expect(await runSave(api, input)).toMatchObject({ kind: 'failed', sent: true })
+    expect(await runSave(api, input)).toMatchObject({ kind: 'failed', sent: true, saved: false })
     expect(sent).toHaveLength(1)
+  })
+
+  test('a failure whose resolution did land is a save', async () => {
+    let reads = 0
+    const { api } = calls({ fail: new Error('unreadable answer') })
+    api.conflicts = async () =>
+      reads++ === 0 ? [CONFLICT] : [{ ...CONFLICT, resolutionStatus: 'resolved' }]
+    expect(await runSave(api, input)).toMatchObject({
+      kind: 'saved',
+      conflict: { resolutionStatus: 'resolved' },
+    })
+  })
+
+  test('failure wording: a write refused without an answer, with a PAT, names the scope', () => {
+    const network = new AzureDevOpsError('network', 'Failed to fetch')
+    const describe = () => 'described'
+    expect(
+      failureText(
+        { kind: 'failed', error: network, sent: true, saved: false },
+        {
+          method: 'pat',
+          describe,
+        },
+      ),
+    ).toContain('needs Code (Read & write)')
+    expect(
+      failureText(
+        { kind: 'failed', error: network, sent: true, saved: null },
+        {
+          method: 'pat',
+          describe,
+        },
+      ),
+    ).toContain('may have been saved')
+    expect(
+      failureText(
+        { kind: 'failed', error: network, sent: false, saved: false },
+        {
+          method: 'azure-cli',
+          describe,
+        },
+      ),
+    ).toContain('nothing was saved')
+    expect(
+      failureText(
+        { kind: 'failed', error: new Error('x'), sent: true, saved: false },
+        { method: 'pat', describe: () => 'Could not. Your text is kept; try again.' },
+      ),
+    ).toBe('Could not. Your choices are kept; try again.')
   })
 
   test('a failing guard read sends nothing', async () => {
@@ -109,5 +163,20 @@ describe('runSave', () => {
     }
     expect(await runSave(api, input)).toMatchObject({ kind: 'failed', sent: false })
     expect(sent).toEqual([])
+  })
+})
+
+describe('failureText for a 401 on the write', () => {
+  test('is a refusal, not a sign-in problem', () => {
+    const unauthorized = new AzureDevOpsError('unauthorized', 'refused', 401)
+    expect(
+      failureText(
+        { kind: 'failed', error: unauthorized, sent: true, saved: null },
+        {
+          method: 'pat',
+          describe: () => 'sign in again',
+        },
+      ),
+    ).toContain('needs Code (Read & write)')
   })
 })

@@ -19,12 +19,14 @@ until Ctrl+C. A second invocation reuses the running server.
 > `azdiffs setup`, and lists the pull requests waiting for your review in the terminal. A
 > pull request opens on its **Overview** (description, discussion, reviewers, checks,
 > merge state, work items), with a **Files** tab (the diff, comments, votes) and a
-> **Commits** tab (each commit's own read-only diff); `g o`, `g f`, `g c` switch tabs.
+> **Commits** tab (each commit's own read-only diff), and a **Conflicts** tab while the
+> pull request conflicts with its target; `g o`, `g f`, `g c`, `g x` switch tabs.
 > The home page is a browser inbox of your saved organizations, `Cmd/Ctrl+K` switches
 > pull requests from anywhere, and an author can complete a pull request from its
 > Overview. Comment boxes have a Markdown toolbar with shortcuts, reviewers can suggest a
 > change to the lines they comment on, and the pull request's author can commit a
-> suggestion from azdiffs.
+> suggestion from azdiffs. Merge conflicts can be resolved on the pull request itself: the
+> resolution goes into the merge into the target branch and the source branch is not changed.
 
 ## Usage
 
@@ -180,7 +182,7 @@ The **Merge** section of the Overview offers what the pull request's state allow
 | -------------------------------------------------- | --------------------------------------- | -------------------------- |
 | No conflicts, no required check failing or running | **Complete**                            | Set auto-complete, Abandon |
 | A required check failing, running or waiting       | **Set auto-complete**                   | Abandon                    |
-| Conflicts                                          | none: resolve them in the source branch | Abandon                    |
+| Conflicts                                          | **Resolve conflicts** (opens the tab)   | Abandon                    |
 | Auto-complete already set (says by whom)           | **Cancel auto-complete**                | Abandon                    |
 | Draft                                              | none: publish it in Azure DevOps first  | Abandon                    |
 | Abandoned                                          | **Reactivate**                          |                            |
@@ -198,6 +200,41 @@ pull request every 2 seconds for up to 2 minutes, until it says "Merged into {ta
 gives the reason it failed. Abandon asks for confirmation; Reactivate does not. azdiffs
 never offers to bypass branch policies, and Azure DevOps decides who may do what: a
 refusal is shown as "Your account does not have permission to do this in {repository}."
+
+## Resolving conflicts
+
+When the pull request conflicts with its target, the **Conflicts** tab (`g x`, or **Resolve
+conflicts** in the Merge section) lists the conflicted files: *To resolve*, *Resolved*, and
+*Resolve in Azure DevOps* (renames and file/folder conflicts, which azdiffs leaves to Azure
+DevOps). A banner says where the work goes: resolutions are saved on the pull request and
+used when Azure DevOps merges it into the target, so the source branch is never changed. This
+is how a shared deployment branch (`dev`) can take a feature without the feature taking `dev`.
+
+- **Both branches changed a file**: each conflicting block shows the two branches side by
+  side, with what each one changed highlighted word by word (`o` adds the common original).
+  Choose **Combine changes** (offered first when the branches changed different lines),
+  **Use {branch}**, or **Use both**, tick single lines on either side, or **Edit result**.
+  A live **Result** pane shows what the target gets, each line marked with its branch.
+  `n`/`p` move between blocks, `1`/`2`/`3`/`c` decide, `⌘Z` undoes, `j`/`k` change file.
+  **Take whole file** uses one branch's file as it is (dropping the other branch's changes
+  to it), and **Edit file** edits the whole merged file.
+- **Fill safe choices** (on a file, or *in all files*) pre-decides only the blocks one rule
+  settles: edits on different lines are combined, a block where one branch only changed
+  whitespace takes the other branch, and the same change with different whitespace keeps the
+  target's. Filled blocks stay open and marked "Auto-filled" with the reason; one undo
+  reverts them, and nothing is saved until Mark resolved. A line both branches changed
+  differently is always left to you.
+- **Deleted on one side, changed on the other**: two choices, *Keep the file* or *Delete
+  the file*, each saying what the target ends up with.
+- Files that are not UTF-8 text or are larger than 8 MB: take one branch's file whole.
+
+Choices are kept in the browser until **Mark resolved** (`⌘↵`) saves them, one request per
+file, never retried. Before saving, azdiffs reads the pull request again: if new commits were
+pushed it saves nothing and recalculates the conflicts (choices come back where the
+conflicting lines are unchanged), and replacing a resolution someone else saved in the
+meantime asks first. After the last file, azdiffs waits for Azure DevOps to merge again and
+then offers **Complete**; with saved resolutions the completion dialog offers merge and
+squash only, since rebase cannot keep them.
 
 ## Writing comments and suggestions
 
@@ -366,6 +403,8 @@ command runs from the repository root.
 | Package check          | `bun run pack:check`                                                                                                               | packs `apps/cli`, installs the tarball with npm in a temporary directory, and runs it under Node without Bun                                                                                                                                                                                                                 |
 | Live check             | `AZDO_PR_URL=<url> bun run --filter @azdiffs/azure-devops live-check`                                                              | read-only calls against a real organization with your `az login` (or `AZDO_PAT`); prints status codes and response shapes, never tokens. `AZDO_ONLY=diff`, `AZDO_ONLY=overview` or `AZDO_ONLY=merge` runs one section                                                                                                        |
 | Live suggestion check  | `AZDO_ONLY=suggest AZDO_ALLOW_WRITES=1 AZDO_ALLOW_PUSH=1 AZDO_PR_URL=<url> bun run --filter @azdiffs/azure-devops live-check`      | **commits to the pull request's source branch** and creates a thread; only on a scratch pull request. Refuses (exit 2, nothing sent) without all three settings, for an inactive or draft pull request, a source branch named `main`/`master`/`develop`/`release/*`, or a head that is not the latest update                 |
+| Live conflicts check   | `AZDO_ONLY=conflicts AZDO_PR_URL=<url> bun run --filter @azdiffs/azure-devops live-check`                                          | read-only: the conflicts as sent (enum wire values) and parsed, each file version's size and whether it is UTF-8; never paths, contents or tokens |
+| Live resolve check     | `AZDO_ONLY=resolve AZDO_ALLOW_WRITES=1 AZDO_ALLOW_RESOLVE=1 AZDO_PR_URL=<url> bun run --filter @azdiffs/azure-devops live-check`    | **saves a conflict resolution** on the pull request (nothing is pushed); refuses (exit 2, nothing sent) without all three settings, for an inactive or draft pull request, or unless both branches start with `scratch/`. Reports which body Azure DevOps accepts, whether it merges again, and whether the merge commit holds the resolution |
 | Live completion check  | `AZDO_ONLY=complete AZDO_ALLOW_WRITES=1 AZDO_ALLOW_COMPLETE=1 AZDO_PR_URL=<url> bun run --filter @azdiffs/azure-devops live-check` | **merges the pull request**; only on a scratch repository and pull request created for it. Refuses (exit 2, nothing sent) without both flags, for a draft or inactive pull request, with more than one reviewer, or for `main`/`master`/`develop`/`release/*` in a repository whose name has neither `scratch` nor `sandbox` |
 
 `bun run dev` prints the Vite page URL with the launch key (`http://127.0.0.1:5173/#key=…`);
@@ -386,7 +425,8 @@ apps/
                         side rail, checks mapping), pr-files/ (the diff), pr-review/ (comments,
                         votes, Markdown helpers, suggestions and applying them), pr-commits/ (commit list, commit diffs), inbox/ (saved settings,
                         To review / Created by me, quick switcher), pr-merge/ (merge actions,
-                        allowed merge types, completion dialog and polling), home/
+                        allowed merge types, completion dialog and polling), pr-conflicts/
+                        (three-way merge, choices and drafts, the Conflicts tab), home/
     src/lib/            query-client.ts (the QueryClient), azure-devops.ts (REST client per organization),
                         diffs/worker-pool.tsx (the diff worker pool)
     src/dev/            development-only fixtures

@@ -129,6 +129,11 @@ export interface AzureDevOpsScenario {
   pushRace: boolean
   /** Reads of the pull request before a re-merge after the last resolution finishes. */
   remergeAfterReads: number
+  /**
+   * Resolutions answer 401 without CORS headers, as Azure DevOps does for a token that cannot
+   * write code (seen live 2026-11-28): the browser reports a network error.
+   */
+  refuseResolutionsWithoutCors: boolean
 }
 
 /** The fake server's data, changed by writes. */
@@ -197,6 +202,7 @@ export async function mockAzureDevOps(page: Page): Promise<AzureDevOpsMock> {
       branchHead: null,
       pushRace: false,
       remergeAfterReads: 1,
+      refuseResolutionsWithoutCors: false,
     },
     requests: [],
     problems: [],
@@ -921,6 +927,9 @@ function resolveConflictAnswer(
   if (url.searchParams.get('api-version') !== '7.1-preview.1') {
     return json({ message: 'Fixture: wrong api-version' }, 400)
   }
+  if (mock.scenario.refuseResolutionsWithoutCors) {
+    return { status: 401, contentType: 'text/plain', body: '', noCors: true }
+  }
   const conflict = mock.state.conflicts.find((entry) => entry.conflictId === conflictId)
   if (conflict === undefined) return json({ message: 'Fixture: conflict not found' }, 404)
   const resolution = (input.resolution ?? {}) as Record<string, unknown>
@@ -932,7 +941,8 @@ function resolveConflictAnswer(
     input.conflictType === type &&
     ((content &&
       CONTENT_MERGE_TYPES.has(String(resolution.mergeType)) &&
-      (resolution.mergeType !== 'userMerged' || typeof resolution.userMergedContent === 'string')) ||
+      (resolution.mergeType !== 'userMerged' ||
+        typeof resolution.userMergedContent === 'string')) ||
       (pick && PICK_ACTIONS.has(String(resolution.action))))
   if (!valid) return json({ message: 'Fixture: malformed resolution' }, 400)
   Object.assign(conflict, {

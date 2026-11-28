@@ -14,12 +14,13 @@ import {
   useState,
 } from 'react'
 import { GHOST_BUTTON, SMALL_BUTTON } from '../../../components/ui/controls.tsx'
-import { ChevronDownIcon, PencilIcon } from '../../../components/ui/icons.tsx'
+import { ChevronDownIcon, PencilIcon, SparkIcon } from '../../../components/ui/icons.tsx'
 import { MenuButton } from '../../../components/ui/menu.tsx'
 import { isTypingTarget, useShortcuts } from '../../pr-files/keyboard.ts'
 import { type TextFile, writeTextFile } from '../../pr-review/suggestions.ts'
 import {
   type ChoicesState,
+  changedRegion,
   type Decision,
   fileResult,
   firstMarkerLine,
@@ -27,20 +28,21 @@ import {
   isComplete,
   nextUndecided,
   reduce,
+  regionResult,
 } from '../choices.ts'
 import { type ConflictDraftStore, fromDraft, toDraft } from '../drafts.ts'
 import {
   type ConflictRegion,
   conflictRegions,
-  merge2,
-  merge3,
   type Region,
   type Side,
+  splitFile,
 } from '../merge3.ts'
 import type { BlobText } from '../queries.ts'
-import type { BranchNames } from '../wording.ts'
+import { safeFills } from '../safe.ts'
+import { autoText, type BranchNames } from '../wording.ts'
 import { FileCard, type FooterProps, type SaveControl } from './file-card.tsx'
-import { CodeRow, Kbd, lineText, OriginTag, ROW } from './parts.tsx'
+import { CodeRow, Kbd, lineText, ROW } from './parts.tsx'
 import { RegionView, ResultRows } from './region-view.tsx'
 
 export interface TextSides {
@@ -91,10 +93,7 @@ export function ContentConflictEditor({
   footer: FooterProps
 }) {
   const regions = useMemo<Region[]>(
-    () =>
-      sides.base === null
-        ? merge2(sides.source.lines, sides.target.lines)
-        : merge3(sides.base.lines, sides.source.lines, sides.target.lines),
+    () => splitFile(sides.base?.lines ?? null, sides.source.lines, sides.target.lines),
     [sides],
   )
   const conflicts = useMemo(() => conflictRegions(regions), [regions])
@@ -150,8 +149,22 @@ export function ContentConflictEditor({
   const markerLine = choices.fileEdit === null ? null : firstMarkerLine(choices.fileEdit)
   const remaining = complete ? 0 : result.undecided.length
   const decidedCount = conflicts.length - result.undecided.length
+  const fills = safeFills(conflicts, choices)
+
+  /** Pre-fills the safe blocks (one undo reverts them all), then goes to what is left. */
+  const fill = () => {
+    if (fills.length === 0) return
+    const next = reduce(state, { type: 'fill', fills })
+    dispatch({ type: 'fill', fills })
+    const following = nextUndecided(conflicts, next.current, -1)
+    if (following === null) window.setTimeout(() => markRef.current?.focus(), 0)
+    else focusRegion(following)
+  }
 
   const decide = (region: number, decision: Decision) => {
+    const target = conflicts.find((entry) => entry.index === region)
+    // Keys on a file without conflicts, or Combine where it cannot apply, change nothing.
+    if (target === undefined || regionResult(target, decision) === null) return
     const next = reduce(state, { type: 'decide', region, decision })
     dispatch({ type: 'decide', region, decision })
     setExpanded((previous) => {
@@ -196,10 +209,7 @@ export function ContentConflictEditor({
       p: () => {
         if (conflicts.length > 0) focusRegion((active - 1 + conflicts.length) % conflicts.length)
       },
-      c: () => {
-        const region = conflicts[active]
-        if (region !== undefined) decide(active, { kind: 'combine' })
-      },
+      c: () => decide(active, { kind: 'combine' }),
       '1': () => decide(active, { kind: 'source' }),
       '2': () => decide(active, { kind: 'target' }),
       '3': () => decide(active, { kind: 'both', first: 'source' }),
@@ -215,9 +225,21 @@ export function ContentConflictEditor({
     editing === null && !fileEditing && choices.wholeFile === null && choices.fileEdit === null,
   )
 
+  /** Undo, and put focus back on the conflict the undone choice was about. */
+  const undo = () => {
+    const previous = state.history.at(-1)
+    if (previous === undefined) return
+    const region = changedRegion(previous, choices)
+    dispatch({ type: 'undo' })
+    if (region !== null) {
+      setExpanded((open) => new Set(open).add(region))
+      focusRegion(region)
+    }
+  }
+
   // ⌘↵ marks the file resolved; ⌘Z undoes the last choice (outside fields).
-  const latest = useRef({ markResolved, canUndo: state.history.length > 0 })
-  latest.current = { markResolved, canUndo: state.history.length > 0 }
+  const latest = useRef({ markResolved, undo, canUndo: state.history.length > 0 })
+  latest.current = { markResolved, undo, canUndo: state.history.length > 0 }
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.defaultPrevented) return
@@ -227,7 +249,7 @@ export function ContentConflictEditor({
       } else if (event.key.toLowerCase() === 'z' && !event.shiftKey && !isTypingTarget(event)) {
         if (!latest.current.canUndo) return
         event.preventDefault()
-        dispatch({ type: 'undo' })
+        latest.current.undo()
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -268,6 +290,18 @@ export function ContentConflictEditor({
       progress={progress}
       tools={
         <>
+          {fills.length > 0 && (
+            <button
+              type="button"
+              onClick={fill}
+              className={GHOST_BUTTON}
+              title="Pre-fill the blocks one rule can decide; review them, then Mark resolved"
+              data-testid="fill-safe"
+            >
+              <SparkIcon className="size-3.5" />
+              Fill safe choices ({fills.length})
+            </button>
+          )}
           {wholeFileMenu}
           <button
             type="button"
@@ -348,7 +382,7 @@ export function ContentConflictEditor({
           onToggleLine={(region, side, index) =>
             dispatch({ type: 'toggle-line', region, side, index })
           }
-          onUndo={() => dispatch({ type: 'undo' })}
+          onUndo={undo}
           onToggleOriginal={(index) =>
             setOriginal((previous) => {
               const copy = new Set(previous)
@@ -360,6 +394,10 @@ export function ContentConflictEditor({
           onExpand={(index) => setExpanded((previous) => new Set(previous).add(index))}
           onEdit={(index) => setEditing(index)}
           onEditDone={() => setEditing(null)}
+          autoMark={(index) => {
+            const mark = choices.auto?.[index]
+            return mark === undefined ? undefined : autoText(mark, names)
+          }}
         />
       )}
     </FileCard>
@@ -384,6 +422,7 @@ function Regions({
   onExpand,
   onEdit,
   onEditDone,
+  autoMark,
 }: {
   regions: readonly Region[]
   conflicts: readonly ConflictRegion[]
@@ -402,6 +441,7 @@ function Regions({
   onExpand(index: number): void
   onEdit(index: number): void
   onEditDone(): void
+  autoMark(index: number): string | undefined
 }) {
   return (
     <div className="@container">
@@ -417,7 +457,12 @@ function Regions({
             decision={choices.current.decisions[region.index]}
             names={names}
             active={active === region.index}
-            expanded={expanded.has(region.index) || active === region.index}
+            expanded={
+              expanded.has(region.index) ||
+              active === region.index ||
+              choices.current.auto?.[region.index] !== undefined
+            }
+            auto={autoMark(region.index)}
             showOriginal={original.has(region.index)}
             editing={editing === region.index}
             canUndo={choices.history.length > 0}
@@ -473,7 +518,6 @@ function CleanRegionView({
               // biome-ignore lint/suspicious/noArrayIndexKey: lines of an immutable region.
               key={index}
               tone={ROW[side]}
-              tag={<OriginTag origin={side} names={names} />}
             >
               {lineText(text)}
             </CodeRow>

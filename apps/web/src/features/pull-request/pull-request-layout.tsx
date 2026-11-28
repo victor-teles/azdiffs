@@ -293,19 +293,21 @@ export function PullRequestTopBar({
       {lead}
       <Breadcrumbs>
         <span
-          className={`truncate text-muted ${mode === 'review' ? 'max-w-[11rem] shrink-0' : ''}`}
+          className={`truncate text-muted ${mode === 'review' ? 'max-w-[11rem] shrink-0 max-[1100px]:hidden' : ''}`}
           title={`${location.organization} / ${repositoryLabel(pullRequest)}`}
         >
           {repositoryLabel(pullRequest)}
         </span>
-        <BreadcrumbSeparator />
+        <span className={mode === 'review' ? 'max-[1100px]:hidden' : ''}>
+          <BreadcrumbSeparator />
+        </span>
         {mode === 'overview' ? (
           <span className="flex shrink-0 items-center gap-1.5 text-fg">
             <PullRequestStatusIcon pullRequest={pullRequest} />
             <span className="tabular-nums">#{pullRequest.pullRequestId}</span>
           </span>
         ) : (
-          <span className="flex min-w-0 items-center gap-1.5">
+          <span className="flex min-w-[8rem] items-center gap-1.5">
             <PullRequestStatusIcon pullRequest={pullRequest} />
             <PullRequestLink
               location={location}

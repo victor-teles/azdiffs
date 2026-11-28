@@ -13,7 +13,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AppFrame, PageMessage, SidebarLayout } from '../../../app/shell.tsx'
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../../components/ui/controls.tsx'
-import { ArrowLeftIcon, CheckIcon, InfoIcon } from '../../../components/ui/icons.tsx'
+import { ArrowLeftIcon, CheckIcon, InfoIcon, SparkIcon } from '../../../components/ui/icons.tsx'
 import { clientFor } from '../../../lib/azure-devops.ts'
 import { ReviewTabs } from '../../pr-files/components/review-sidebar.tsx'
 import { ShortcutHelp } from '../../pr-files/components/shortcut-help.tsx'
@@ -29,8 +29,9 @@ import { useCurrentUser } from '../../session/queries.ts'
 import { credentialMethod } from '../../session/session.ts'
 import { SessionProblem } from '../../session/sign-in-state.tsx'
 import { createConflictDraftStore, localStorageOrNull } from '../drafts.ts'
-import { conflictKeys, conflictProgress, useConflicts } from '../queries.ts'
-import { runSave, type SaveOutcome } from '../save.ts'
+import { fillAll } from '../fill-all.ts'
+import { blobTextQuery, conflictKeys, conflictProgress, useConflicts } from '../queries.ts'
+import { failureText, runSave, type SaveOutcome } from '../save.ts'
 import { ago, type BranchNames, branchNames, conflictTypeText } from '../wording.ts'
 import { ConflictFile } from './conflict-file.tsx'
 import { fileName, type SaveControl } from './file-card.tsx'
@@ -104,6 +105,35 @@ export function ConflictsView({
     '?': () => setHelpOpen(true),
   })
 
+  const queryClient = useQueryClient()
+  const [filling, setFilling] = useState(false)
+  const [fillResult, setFillResult] = useState<string | null>(null)
+  const [fillVersion, setFillVersion] = useState(0)
+  const fillable = conflicts.filter(
+    (conflict) => conflict.kind === 'content' && conflict.resolutionStatus !== 'resolved',
+  ).length
+  const runFillAll = async () => {
+    if (filling) return
+    setFilling(true)
+    try {
+      const outcome = await fillAll(
+        conflicts,
+        (objectId) => queryClient.fetchQuery(blobTextQuery(filesScope, objectId)),
+        save.store,
+      )
+      setFillResult(
+        outcome.filled === 0
+          ? 'Nothing safe to fill: every remaining conflict needs your choice.'
+          : `Filled ${outcome.filled} ${outcome.filled === 1 ? 'block' : 'blocks'} in ${outcome.files} ${outcome.files === 1 ? 'file' : 'files'}. ${outcome.left === 0 ? 'Review them, then Mark resolved.' : `${outcome.left} ${outcome.left === 1 ? 'block is' : 'blocks are'} left to you.`}`,
+      )
+      // The open file reads its draft again.
+      setFillVersion((version) => version + 1)
+    } catch {
+      setFillResult('Some file versions could not be loaded; nothing was filled for them.')
+    } finally {
+      setFilling(false)
+    }
+  }
   const save = useSave(filesScope, pullRequest, names, {
     onSaved: (saved) => {
       const left = (query.data ?? []).filter(
@@ -206,6 +236,24 @@ export function ConflictsView({
             changed, so the same conflict can come back if it merges anywhere else.
           </span>
         </p>
+        {!progress.done && fillable > 0 && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+            <button
+              type="button"
+              onClick={() => void runFillAll()}
+              disabled={filling}
+              className={SECONDARY_BUTTON}
+              data-testid="fill-safe-all"
+            >
+              <SparkIcon className="size-3.5" />
+              {filling ? 'Filling…' : 'Fill safe choices in all files'}
+            </button>
+            <span className="text-xs text-muted" data-testid="fill-safe-all-result" role="status">
+              {fillResult ??
+                'Pre-fills only blocks one rule can decide. You review each file before saving.'}
+            </span>
+          </div>
+        )}
         {notice !== null && (
           <p
             role="status"
@@ -220,7 +268,7 @@ export function ConflictsView({
         ) : (
           current !== null && (
             <ConflictFile
-              key={`${current.conflictId}:${current.mergeSourceCommit}:${current.mergeTargetCommit}`}
+              key={`${current.conflictId}:${current.mergeSourceCommit}:${current.mergeTargetCommit}:${fillVersion}`}
               conflict={current}
               scope={filesScope}
               location={location}
@@ -329,7 +377,7 @@ function ConflictList({
                           <span className="truncate text-xs text-muted">{folder}</span>
                         )}
                       </span>
-                      <span className="block truncate text-xs text-muted">
+                      <span className="line-clamp-2 text-xs text-muted">
                         {group === 'resolved'
                           ? resolvedLine(conflict)
                           : conflictTypeText(conflict, names)}
@@ -391,7 +439,7 @@ function ResolvedRing({ resolved, total }: { resolved: number; total: number }) 
   const done = total > 0 && resolved === total
   return (
     <span
-      className="flex h-8 shrink-0 items-center gap-2 rounded-[7px] px-2 text-[13px] text-muted"
+      className="ml-1 flex h-8 shrink-0 items-center gap-2 rounded-[7px] px-2 text-[13px] text-muted"
       data-testid="resolved-count"
       title={`${resolved} of ${total} conflicted files resolved`}
     >
@@ -404,17 +452,20 @@ function ResolvedRing({ resolved, total }: { resolved: number; total: number }) 
           stroke="var(--azd-border-strong)"
           strokeWidth="2"
         />
-        <circle
-          cx="8"
-          cy="8"
-          r={radius}
-          fill="none"
-          stroke={done ? 'var(--azd-added)' : 'var(--azd-fg)'}
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeDasharray={`${fraction * circumference} ${circumference}`}
-          className="transition-[stroke-dasharray] duration-300 motion-reduce:transition-none"
-        />
+        {/* Nothing at zero (a round cap would draw a dot), a closed ring when done. */}
+        {resolved > 0 && (
+          <circle
+            cx="8"
+            cy="8"
+            r={radius}
+            fill="none"
+            stroke={done ? 'var(--azd-added)' : 'var(--azd-fg)'}
+            strokeWidth="2"
+            strokeLinecap={done ? 'butt' : 'round'}
+            {...(done ? {} : { strokeDasharray: `${fraction * circumference} ${circumference}` })}
+            className="transition-[stroke-dasharray] duration-300 motion-reduce:transition-none"
+          />
+        )}
       </svg>
       <span className="tabular-nums">
         <span className="font-medium text-fg">{resolved}</span> / {total}
@@ -495,7 +546,7 @@ function FinishCard({
         />
       )}
       <h2 id="azd-finish-title" className="text-[16px] font-semibold text-fg-strong">
-        All {total} {total === 1 ? 'conflict' : 'conflicts'} resolved
+        {total === 1 ? 'The conflict is resolved' : `All ${total} conflicts resolved`}
       </h2>
       <p role="status" className="text-[13px] text-muted">
         {state === 'ready' && (
@@ -600,18 +651,14 @@ function useSave(
     pullRequest.lastMergeTargetCommit,
   )
 
-  const explain = (error: unknown, sent: boolean): string => {
+  const describe = (error: unknown): string => {
     const described = describeWriteError(error, {
       repository: pullRequest.repository.name,
       method: credentialMethod(scope.organization),
     })
-    const text =
-      described.kind === 'sign-in'
-        ? 'Azure DevOps did not accept the sign-in. Reload to sign in again; your choices are kept.'
-        : described.message
-    return sent && described.kind === 'message' && !/permission|refused/i.test(text)
-      ? `${text} The resolution may have been saved; the list was reloaded.`
-      : text
+    return described.kind === 'sign-in'
+      ? 'Azure DevOps did not accept the sign-in. Reload to sign in again; your choices are kept.'
+      : described.message
   }
 
   const run = async (
@@ -636,8 +683,10 @@ function useSave(
               repositoryId: scope.repositoryId,
               pullRequestId: scope.pullRequestId,
             }),
+          // A token that can read but not write gets 401 here: that says nothing about the
+          // sign-in, so the session keeps its credential (the guard reads just succeeded).
           resolve: (chosen) =>
-            resolveConflict(client, {
+            resolveConflict(clientFor(scope.organization, { keepSessionOnUnauthorized: true }), {
               project: scope.project,
               repositoryId: scope.repositoryId,
               pullRequestId: scope.pullRequestId,
@@ -681,7 +730,10 @@ function useSave(
         void queryClient.invalidateQueries({ queryKey: conflictKeys.all(scope) })
         return
       case 'failed':
-        setProblem({ conflictId: conflict.conflictId, text: explain(outcome.error, outcome.sent) })
+        setProblem({
+          conflictId: conflict.conflictId,
+          text: failureText(outcome, { method: credentialMethod(scope.organization), describe }),
+        })
         if (outcome.sent) void queryClient.invalidateQueries({ queryKey: conflictKeys.all(scope) })
         return
     }

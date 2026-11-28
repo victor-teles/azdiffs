@@ -48,19 +48,25 @@ export function Letter({ side, names }: { side: Side; names: BranchNames }) {
   return (
     <span
       aria-hidden="true"
-      className={`inline-grid size-4 shrink-0 place-items-center rounded-full text-[10px] font-semibold text-[var(--azd-canvas)] ${DOT[side]}`}
+      className={`inline-grid size-4 shrink-0 place-items-center rounded-full font-sans text-[10px] leading-none font-semibold text-[var(--azd-canvas)] ${DOT[side]}`}
     >
       {names.letters[side]}
     </span>
   )
 }
 
-/** Where a result line comes from: a branch letter, a pencil (edited), or nothing (base). */
+/**
+ * Where a result line comes from, in the gutter like a diff's +/−: the branch's letter in its
+ * color (spoken as "from {branch}"), a pencil when edited by hand, nothing for the original.
+ */
 export function OriginTag({ origin, names }: { origin: ResultLine['origin']; names: BranchNames }) {
   if (origin === 'source' || origin === 'target') {
     return (
-      <span className="inline-flex" title={`From ${names[origin]}`}>
-        <Letter side={origin} names={names} />
+      <span
+        className={`inline-flex w-4 justify-center font-sans text-[11px] font-semibold ${origin === 'source' ? 'text-side-source' : 'text-side-target'}`}
+        title={`From ${names[origin]}`}
+      >
+        <span aria-hidden="true">{names.letters[origin]}</span>
         <span className="sr-only">from {names[origin]}: </span>
       </span>
     )
@@ -95,6 +101,7 @@ export function CodeRow({
   children,
   dim = false,
   struck = false,
+  tagless = false,
 }: {
   number?: ReactNode
   tag?: ReactNode
@@ -102,17 +109,19 @@ export function CodeRow({
   children: ReactNode
   dim?: boolean
   struck?: boolean
+  /** No origin column (the side columns: their header names the branch). */
+  tagless?: boolean
 }) {
   return (
     <div
-      className={`grid min-h-6 grid-cols-[2.75rem_1.5rem_minmax(0,1fr)] items-start font-mono text-xs leading-6 ${tone ?? ''} ${dim ? 'text-muted' : 'text-fg'}`}
+      className={`grid min-h-6 ${tagless ? 'grid-cols-[2.75rem_minmax(0,1fr)]' : 'grid-cols-[2.75rem_1.5rem_minmax(0,1fr)]'} items-start font-mono text-xs leading-6 ${tone ?? ''} ${dim ? 'text-muted' : 'text-fg'}`}
     >
       <span className="pr-2.5 text-right text-[11px] text-muted tabular-nums select-none">
         {number}
       </span>
-      <span className="flex h-6 items-center">{tag}</span>
+      {!tagless && <span className="flex h-6 items-center">{tag}</span>}
       <span
-        className={`pr-3 break-words whitespace-pre-wrap ${struck ? 'line-through decoration-[var(--azd-border-strong)]' : ''}`}
+        className={`pr-3 break-words whitespace-pre-wrap ${struck ? 'line-through decoration-[var(--azd-muted)] opacity-70' : ''}`}
       >
         {children}
       </span>

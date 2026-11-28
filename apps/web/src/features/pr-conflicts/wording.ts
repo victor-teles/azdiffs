@@ -2,6 +2,7 @@
 // alone (Plan 013, principle 1).
 import type { Conflict } from '@azdiffs/azure-devops'
 import type { Side } from './merge3.ts'
+import type { AutoMark } from './safe.ts'
 
 export interface BranchNames {
   /** Full branch names, e.g. `scratch/feature`. */
@@ -111,6 +112,21 @@ export function resolutionText(conflict: Conflict, names: BranchNames): string |
     return 'Deleted the file'
   }
   return null
+}
+
+/** Why "Fill safe choices" decided a block, in branch names. */
+export function autoText(mark: AutoMark, names: BranchNames): string {
+  switch (mark.reason) {
+    case 'different-lines':
+      return 'The branches changed different lines: combined'
+    case 'same-change':
+      return `Same change on both; kept ${names.short.target}'s formatting`
+    case 'formatting-only': {
+      const dropped = mark.dropped ?? 'source'
+      const kept = dropped === 'source' ? 'target' : 'source'
+      return `${names.short[dropped]} only changed whitespace here; used ${names.short[kept]}`
+    }
+  }
 }
 
 /** "2 min ago", "3 h ago", "Nov 26". */

@@ -9,6 +9,7 @@ import {
   type ResultLine,
   type Side,
 } from './merge3.ts'
+import type { AutoMark, SafeFill } from './safe.ts'
 
 export type Decision =
   | { kind: 'combine' }
@@ -26,6 +27,8 @@ export interface FileChoices {
   wholeFile: Side | null
   /** The whole merged file edited by hand (lines), replacing every region decision. */
   fileEdit: string[] | null
+  /** Regions filled by "Fill safe choices", until the user changes them. */
+  auto?: Readonly<Record<number, AutoMark>>
 }
 
 export interface ChoicesState {
@@ -39,6 +42,7 @@ export type ChoiceAction =
   | { type: 'toggle-line'; region: number; side: Side; index: number }
   | { type: 'whole-file'; side: Side | null }
   | { type: 'edit-file'; lines: string[] | null }
+  | { type: 'fill'; fills: readonly SafeFill[] }
   | { type: 'reset' }
   | { type: 'undo' }
 
@@ -50,7 +54,10 @@ export function initialChoices(current: FileChoices = EMPTY_CHOICES): ChoicesSta
 }
 
 function step(state: ChoicesState, next: FileChoices): ChoicesState {
-  return { current: next, history: [...state.history, state.current].slice(-HISTORY_LIMIT) }
+  // No marks, no key: a state without auto-filled regions is the same as one never filled.
+  const { auto, ...rest } = next
+  const current = auto !== undefined && Object.keys(auto).length > 0 ? next : rest
+  return { current, history: [...state.history, state.current].slice(-HISTORY_LIMIT) }
 }
 
 export function reduce(state: ChoicesState, action: ChoiceAction): ChoicesState {
@@ -61,7 +68,18 @@ export function reduce(state: ChoicesState, action: ChoiceAction): ChoicesState 
         decisions: { ...current.decisions, [action.region]: action.decision },
         wholeFile: null,
         fileEdit: null,
+        auto: without(current.auto, action.region),
       })
+    case 'fill': {
+      if (action.fills.length === 0) return state
+      const decisions = { ...current.decisions }
+      const auto = { ...current.auto }
+      for (const fill of action.fills) {
+        decisions[fill.region] = fill.decision
+        auto[fill.region] = { reason: fill.reason, dropped: fill.dropped }
+      }
+      return step(state, { decisions, wholeFile: null, fileEdit: null, auto })
+    }
     case 'toggle-line': {
       const previous = current.decisions[action.region]
       const picks =
@@ -76,12 +94,17 @@ export function reduce(state: ChoicesState, action: ChoiceAction): ChoicesState 
       const decisions = { ...current.decisions }
       if (next.source.length === 0 && next.target.length === 0) delete decisions[action.region]
       else decisions[action.region] = { kind: 'lines', ...next }
-      return step(state, { decisions, wholeFile: null, fileEdit: null })
+      return step(state, {
+        decisions,
+        wholeFile: null,
+        fileEdit: null,
+        auto: without(current.auto, action.region),
+      })
     }
     case 'whole-file':
-      return step(state, { ...current, wholeFile: action.side, fileEdit: null })
+      return step(state, { ...current, wholeFile: action.side, fileEdit: null, auto: {} })
     case 'edit-file':
-      return step(state, { ...current, wholeFile: null, fileEdit: action.lines })
+      return step(state, { ...current, wholeFile: null, fileEdit: action.lines, auto: {} })
     case 'reset':
       return step(state, EMPTY_CHOICES)
     case 'undo': {
@@ -90,6 +113,29 @@ export function reduce(state: ChoicesState, action: ChoiceAction): ChoicesState 
       return { current: previous, history: state.history.slice(0, -1) }
     }
   }
+}
+
+function without(
+  auto: Readonly<Record<number, AutoMark>> | undefined,
+  region: number,
+): Record<number, AutoMark> {
+  const copy = { ...auto }
+  delete copy[region]
+  return copy
+}
+
+/** The first region whose decision differs between two states (what an undo touches). */
+export function changedRegion(before: FileChoices, after: FileChoices): number | null {
+  const regions = new Set([
+    ...Object.keys(before.decisions).map(Number),
+    ...Object.keys(after.decisions).map(Number),
+  ])
+  for (const region of [...regions].sort((a, b) => a - b)) {
+    if (JSON.stringify(before.decisions[region]) !== JSON.stringify(after.decisions[region])) {
+      return region
+    }
+  }
+  return null
 }
 
 /** The region's result for a decision, or null when the decision cannot apply. */

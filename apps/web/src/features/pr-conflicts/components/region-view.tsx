@@ -2,8 +2,7 @@
 // principles 3–8). The card owns the decisions; this renders one region and reports intents.
 import { type KeyboardEvent, type ReactNode, type RefObject, useId, useRef, useState } from 'react'
 import { GHOST_BUTTON, SMALL_BUTTON } from '../../../components/ui/controls.tsx'
-import { CheckIcon, ChevronDownIcon, PencilIcon, UndoIcon } from '../../../components/ui/icons.tsx'
-import { MenuButton } from '../../../components/ui/menu.tsx'
+import { CheckIcon, PencilIcon, SwapIcon, UndoIcon } from '../../../components/ui/icons.tsx'
 import { type Decision, describeDecision, firstMarkerLine, regionResult } from '../choices.ts'
 import {
   type ConflictRegion,
@@ -48,6 +47,7 @@ export function RegionView({
   onExpand,
   onEdit,
   onEditDone,
+  auto,
 }: {
   region: ConflictRegion
   /** Conflict regions in the file. */
@@ -67,6 +67,8 @@ export function RegionView({
   onExpand(): void
   onEdit(): void
   onEditDone(): void
+  /** Decided by "Fill safe choices": shown with its reason until the user changes it. */
+  auto?: string | undefined
 }) {
   const headingId = useId()
   const result = decision === undefined ? null : regionResult(region, decision)
@@ -117,7 +119,9 @@ export function RegionView({
   return (
     <fieldset
       aria-labelledby={headingId}
-      className={`min-w-0 border-b border-border ${active ? 'shadow-[inset_0_0_0_2px_var(--azd-accent)]' : ''}`}
+      // Where the keys act, only when there is a choice of block. An outline is painted over the
+      // block's rows (an inset shadow would be covered by their backgrounds).
+      className={`min-w-0 border-b border-border ${active && count > 1 ? 'outline-2 -outline-offset-2 outline-[var(--azd-accent)]' : ''}`}
       data-testid={`conflict-region-${region.index}`}
       data-state={decided ? 'decided' : 'open'}
       onFocusCapture={intents.focus}
@@ -140,7 +144,16 @@ export function RegionView({
             {decided ? ', resolved' : ''}
           </span>
         </h3>
-        <span className="text-xs text-muted">
+        {auto !== undefined && (
+          <span
+            className="rounded-full border border-border bg-raised px-2 py-px text-xs text-fg"
+            data-testid="auto-filled"
+          >
+            Auto-filled
+            <span className="text-muted"> · {auto}</span>
+          </span>
+        )}
+        <span className={`text-xs text-muted ${auto === undefined ? '' : 'sr-only'}`}>
           {region.hasBase ? (
             topic === null ? (
               'Both branches changed these lines'
@@ -291,7 +304,7 @@ function SideColumn({
       ? new Set(side === 'source' ? decision.source : decision.target)
       : decision?.kind === side
         ? new Set(lines.filter((line) => line.changed).map((line) => line.index))
-        : decision?.kind === 'both'
+        : decision?.kind === 'both' || decision?.kind === 'combine'
           ? new Set(lines.filter((line) => line.changed).map((line) => line.index))
           : new Set<number>()
   return (
@@ -308,7 +321,7 @@ function SideColumn({
             line.changed ? (
               <label
                 key={line.index}
-                className={`grid min-h-6 cursor-pointer grid-cols-[2.75rem_1.5rem_minmax(0,1fr)] items-start font-mono text-xs leading-6 text-fg ${ROW[side]}`}
+                className={`grid min-h-6 cursor-pointer grid-cols-[2.75rem_minmax(0,1fr)] items-start font-mono text-xs leading-6 text-fg ${ROW[side]}`}
               >
                 <span className="flex h-6 items-center justify-end pr-2.5">
                   <input
@@ -316,11 +329,8 @@ function SideColumn({
                     checked={picked.has(line.index)}
                     onChange={() => onToggle(line.index)}
                     aria-label={`Pick from ${names[side]}: ${line.text.trim() || 'empty line'}`}
-                    className="size-3.5"
+                    className={`size-3.5 ${side === 'source' ? 'accent-[var(--azd-side-source)]' : 'accent-[var(--azd-side-target)]'}`}
                   />
-                </span>
-                <span className="flex h-6 items-center">
-                  <OriginTag origin={side} names={names} />
                 </span>
                 <span className="pr-3 break-words whitespace-pre-wrap">
                   {line.text.length === 0 ? (
@@ -331,7 +341,7 @@ function SideColumn({
                 </span>
               </label>
             ) : (
-              <CodeRow key={line.index} dim={true}>
+              <CodeRow key={line.index} dim={true} tagless={true}>
                 {lineText(line.text)}
                 <span className="ml-2 font-sans text-[11px]">unchanged</span>
               </CodeRow>
@@ -391,14 +401,14 @@ function Choices({
     {
       key: 'source',
       label: `Use ${names.short.source}`,
-      name: `Use ${names.source}`,
+      name: `Use ${names.short.source} (${names.source})`,
       hint: '1',
       decision: { kind: 'source' },
     },
     {
       key: 'target',
       label: `Use ${names.short.target}`,
-      name: `Use ${names.target}`,
+      name: `Use ${names.short.target} (${names.target})`,
       hint: '2',
       decision: { kind: 'target' },
     },
@@ -409,6 +419,17 @@ function Choices({
       hint: '3',
       decision: { kind: 'both', first: bothFirst },
     },
+    // Reached by ticking lines, never chosen directly: shown checked while it applies.
+    ...(checked === 'lines' && decision !== undefined
+      ? [
+          {
+            key: 'lines' as const,
+            label: `Picked lines · ${picks}`,
+            name: `Picked lines · ${picks}`,
+            decision,
+          },
+        ]
+      : []),
   ]
   const buttons = useRef<(HTMLButtonElement | null)[]>([])
   const focusable = Math.max(
@@ -446,7 +467,9 @@ function Choices({
             aria-checked={checked === option.key}
             aria-label={option.name}
             tabIndex={index === focusable ? 0 : -1}
-            onClick={() => onDecide(option.decision)}
+            onClick={() => {
+              if (option.key !== 'lines') onDecide(option.decision)
+            }}
             className={`${SMALL_BUTTON} h-7 gap-1.5 bg-surface px-2.5 text-[12.5px] aria-checked:border-border-strong aria-checked:bg-[var(--azd-selected)] aria-checked:text-fg-strong`}
             data-testid={`choice-${option.key}`}
           >
@@ -456,37 +479,19 @@ function Choices({
           </button>
         ))}
       </div>
-      {checked === 'lines' && (
-        <span
-          className={`${SMALL_BUTTON} h-7 border-border-strong bg-[var(--azd-selected)] px-2.5 text-[12.5px] text-fg-strong`}
-          data-testid="choice-lines"
+      {decision?.kind === 'both' && (
+        <button
+          type="button"
+          onClick={() =>
+            onDecide({ kind: 'both', first: decision.first === 'source' ? 'target' : 'source' })
+          }
+          className={`${GHOST_BUTTON} h-7`}
+          data-testid="swap-order"
         >
-          <CheckIcon className="size-3" />
-          Picked lines · {picks}
-        </span>
+          <SwapIcon className="size-3.5" />
+          {names.short[decision.first === 'source' ? 'target' : 'source']} first
+        </button>
       )}
-      <MenuButton
-        label="Use both, order"
-        align="start"
-        entries={(['source', 'target'] as const).map((first) => ({
-          kind: 'radio' as const,
-          label: `${names.short[first]} first`,
-          checked: decision?.kind === 'both' && decision.first === first,
-          onSelect: () => onDecide({ kind: 'both', first }),
-        }))}
-        trigger={(props) => (
-          <button
-            type="button"
-            {...props}
-            ref={props.ref}
-            aria-label="Order of Use both"
-            title="Order of Use both"
-            className={`${GHOST_BUTTON} -ml-1.5 h-7 px-1`}
-          >
-            <ChevronDownIcon className="size-3.5" />
-          </button>
-        )}
-      />
       <span aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
       <button type="button" onClick={onEdit} className={`${GHOST_BUTTON} h-7`}>
         <PencilIcon className="size-3.5" />

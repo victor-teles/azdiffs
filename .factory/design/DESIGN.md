@@ -47,6 +47,7 @@ colors such as `bg-surface`, `text-muted`, `text-added`). Shared controls live i
 | `added` / `deleted` | `#7ee2b8` / `#ff8a8a` | `#13784f` / `#c23434` | `+n −m`, status |
 | `modified` / `renamed` | `#e7c36c` / `#c3a6ff` | `#8a5d00` / `#6d45c2` | file status |
 | `accent` | `#4c8dff` | `#2563eb` | focus ring, selection, links in text, running |
+| `side-source` / `side-target` | `#6cb6ff` / `#d2a8ff` | `#0a5cc2` / `#7c3aed` | the two branches of a merge conflict (never red/green: neither side is "removed"); rows at 10% tint, word marks at 28%, chips at 12% |
 | `primary` | `#ededed` on `#111` | `#18181b` on `#fff` | the one strong action |
 
 All text pairs meet 4.5:1 on their surfaces. Color never carries meaning alone: file
@@ -117,6 +118,29 @@ Inter Variable (bundled, `@fontsource-variable/inter`, served from the page's or
 - **Commit suggestion dialog**: the merge dialog's `Modal` (focus-trapped, Esc closes unless
   committing): a `raised` summary list (File, Lines, Branch in mono), the commit message
   (mono textarea), "Resolve thread", and one primary "Commit suggestion".
+
+- **Conflicts tab** (`pr-conflicts/components/`, mock `.factory/design/mocks/013-conflicts.html`):
+  review-mode frame with the sidebar's `Files | Commits | Conflicts n` switcher and the
+  conflicted files grouped *To resolve* (warning ring), *Resolved* (filled `added` check),
+  *Resolve in Azure DevOps* (dashed ring); a "n / m resolved" ring in the top bar; an info
+  note (accent `i` icon, hairline card) saying where resolutions go. One file card at a time
+  (the file card's 44px header: name + dim folder, the kind as a `warning` pill, progress,
+  ghost tools, primary **Mark resolved** with its reason written next to it when disabled).
+  Branches are chips: a filled letter circle on the side color plus the mono name. A conflict
+  block: header (status glyph, "Lines a–b", topic), the two sides side by side (stacked in a
+  container narrower than 48rem) with per-line checkboxes and word marks, a radio row of
+  choices with `kbd` hints (Combine first and tagged "recommended" when possible), and a
+  Result pane on `code` with each line's branch letter in the gutter, plain text in the side's
+  color like a diff's +/− (pencil when edited); the side columns and one-sided clean rows
+  carry no per-line badge (their header or caption names the branch). The focused
+  block (when a file has several) has a full 2px `accent` outline inside its edge (an outline,
+  so the rows' backgrounds cannot cover it), never a one-sided stripe. Decided blocks collapse
+  to their header and result. Pick-one conflicts are two radio cards worded by consequence.
+  "Fill safe choices (n)" is a ghost button with a spark icon in the file header (and a
+  secondary "in all files" button under the banner); filled blocks stay expanded with an
+  "Auto-filled · {reason}" pill in their header.
+  Measured contrast of the side colors: dark 8.4:1 / 9.3:1 on `surface`; light 6.3:1 /
+  5.7:1 on white; chip text on its 12% tint ≥ 4.75:1 in both themes.
 
 ## Motion
 

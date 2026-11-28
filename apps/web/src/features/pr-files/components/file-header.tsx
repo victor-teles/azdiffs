@@ -5,7 +5,7 @@
 //
 // The header's height is fixed (FILE_HEADER_HEIGHT, also given to CodeView as the item
 // header height): the virtualized diff computes positions from it.
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { LineCounts } from '../../../components/ui/controls.tsx'
 import {
   ChangeGlyph,
@@ -72,6 +72,8 @@ export interface FileCardHeaderProps {
   onCommentOnFile?: () => void
   /** The file in Azure DevOps. */
   webUrl: string
+  /** A link to this file in the Conflicts tab, when it conflicts with the target (Plan 013). */
+  conflict?: ReactNode
 }
 
 export function FileCardHeader({
@@ -83,6 +85,7 @@ export function FileCardHeader({
   onViewedChange,
   onCommentOnFile,
   webUrl,
+  conflict,
 }: FileCardHeaderProps) {
   const { file } = summary
   const { name, directory } = splitPath(file.path)
@@ -163,6 +166,7 @@ export function FileCardHeader({
           <CopyIcon className="size-3.5" />
         )}
       </button>
+      {conflict}
       {generated && (
         <span className="shrink-0 rounded-md px-1.5 text-xs leading-5 text-muted shadow-[0_0_0_1px_var(--azd-border)]">
           Generated file

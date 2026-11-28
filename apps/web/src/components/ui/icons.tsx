@@ -229,6 +229,20 @@ export const UndoIcon = (props: IconProps) => (
   </Icon>
 )
 
+/** Two arrows in opposite directions: swap an order. */
+export const SwapIcon = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M4.5 2.75v10M2.25 5L4.5 2.75 6.75 5M11.5 13.25v-10M9.25 11l2.25 2.25L13.75 11" />
+  </Icon>
+)
+
+/** A small four-point spark: something azdiffs can do for you (always reviewed). */
+export const SparkIcon = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M8 2.25c.4 2.9 1.85 4.35 4.75 4.75-2.9.4-4.35 1.85-4.75 4.75-.4-2.9-1.85-4.35-4.75-4.75C6.15 6.6 7.6 5.15 8 2.25z" />
+  </Icon>
+)
+
 export const InfoIcon = (props: IconProps) => (
   <Icon {...props}>
     <circle cx="8" cy="8" r="6.25" />

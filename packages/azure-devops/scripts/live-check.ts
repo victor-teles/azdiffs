@@ -57,6 +57,10 @@
 // if accepted it prints STOP and exits 1). Every write is sent once. It prints ids, line
 // numbers, lengths and status codes; never tokens, and no file content.
 
+// Conflict modes (Plan 013): AZDO_ONLY=conflicts reads; AZDO_ONLY=resolve AZDO_ALLOW_WRITES=1
+// AZDO_ALLOW_RESOLVE=1 saves one resolution on a scratch/ pull request. See
+// live-check-conflicts.ts.
+
 import { getAzCliAccessToken, isAzCliError } from '../src/az-cli/index.ts'
 import {
   type AzureDevOpsClient,
@@ -112,6 +116,7 @@ import {
   VOTES,
   type Vote,
 } from '../src/index.ts'
+import { conflictsReadSection, resolveSection } from './live-check-conflicts.ts'
 
 const prUrl = process.env.AZDO_PR_URL
 if (prUrl === undefined || prUrl.length === 0) {
@@ -155,7 +160,22 @@ if (suggestMode || process.env.AZDO_ALLOW_PUSH === '1') {
     process.exit(2)
   }
 }
-const writeMode = process.env.AZDO_ALLOW_WRITES === '1' && !completeMode && !suggestMode
+const onlyConflicts = process.env.AZDO_ONLY === 'conflicts'
+const resolveMode = process.env.AZDO_ONLY === 'resolve'
+if (resolveMode || process.env.AZDO_ALLOW_RESOLVE === '1') {
+  if (
+    !resolveMode ||
+    process.env.AZDO_ALLOW_WRITES !== '1' ||
+    process.env.AZDO_ALLOW_RESOLVE !== '1'
+  ) {
+    console.error(
+      'Refusing to resolve: resolve mode SAVES A CONFLICT RESOLUTION on the pull request. It needs AZDO_ONLY=resolve, AZDO_ALLOW_WRITES=1 and AZDO_ALLOW_RESOLVE=1, and only on a pull request between scratch/ branches.',
+    )
+    process.exit(2)
+  }
+}
+const writeMode =
+  process.env.AZDO_ALLOW_WRITES === '1' && !completeMode && !suggestMode && !resolveMode
 if (process.env.AZDO_ONLY === 'write' && !writeMode) {
   console.error(
     'Refusing to write: write mode changes the pull request. Set AZDO_ALLOW_WRITES=1, and only on an approved scratch pull request.',
@@ -207,6 +227,25 @@ function client(authorization: string, organization: string | null): AzureDevOps
 }
 
 const org = client(valid, ref.organization)
+const conflictContext = {
+  org,
+  ref,
+  authorization: valid,
+  answers,
+  section,
+  shape: (value: unknown) => shape(value),
+  describeError,
+}
+if (onlyConflicts) {
+  await conflictsReadSection(conflictContext)
+  printAnswers()
+  process.exit(0)
+}
+if (resolveMode) {
+  const code = await resolveSection(conflictContext)
+  printAnswers()
+  process.exit(code)
+}
 if (suggestMode) {
   const code = await suggestSection()
   printAnswers()

@@ -2,7 +2,13 @@
 // and its conflicts are read again: nothing is written when new commits were pushed (the
 // conflict's merge commits are not the pull request's any more), and replacing a resolution
 // someone else saved meanwhile needs the user's confirmation.
-import type { Conflict, ConflictResolution, IdentityRef, PullRequest } from '@azdiffs/azure-devops'
+import {
+  type Conflict,
+  type ConflictResolution,
+  type IdentityRef,
+  isAzureDevOpsError,
+  type PullRequest,
+} from '@azdiffs/azure-devops'
 
 /** The calls the flow makes; injected so the guards can be tested without a network. */
 export interface SaveCalls {
@@ -28,8 +34,11 @@ export type SaveOutcome =
   | { kind: 'confirm-replace'; by: IdentityRef; date: string | null }
   /** The conflict is gone (resolved by a new push, or the pull request changed). */
   | { kind: 'gone' }
-  /** `sent`: the request left, so the resolution may have been saved. */
-  | { kind: 'failed'; error: unknown; sent: boolean }
+  /**
+   * `sent`: the request left. `saved`: what reading the conflicts again showed afterwards
+   * (false: verified not saved; null: could not tell).
+   */
+  | { kind: 'failed'; error: unknown; sent: boolean; saved: boolean | null }
 
 const same = (a: string | null, b: string | null) =>
   a !== null && b !== null && a.toLowerCase() === b.toLowerCase()
@@ -41,7 +50,7 @@ export async function runSave(calls: SaveCalls, input: SaveInput): Promise<SaveO
   try {
     ;[pullRequest, current] = await Promise.all([calls.pullRequest(), calls.conflicts()])
   } catch (error) {
-    return { kind: 'failed', error, sent: false }
+    return { kind: 'failed', error, sent: false, saved: false }
   }
   if (!same(pullRequest.lastMergeSourceCommit, conflict.mergeSourceCommit)) {
     return { kind: 'stale', pullRequest, branch: pullRequest.sourceBranch }
@@ -63,6 +72,45 @@ export async function runSave(calls: SaveCalls, input: SaveInput): Promise<SaveO
   try {
     return { kind: 'saved', conflict: await calls.resolve(input.resolution) }
   } catch (error) {
-    return { kind: 'failed', error, sent: true }
+    // The answer may be unreadable (Azure DevOps sends some refusals without CORS headers):
+    // read the conflict again to know whether the resolution landed.
+    try {
+      const after = (await calls.conflicts()).find(
+        (entry) => entry.conflictId === conflict.conflictId,
+      )
+      if (after === undefined) return { kind: 'failed', error, sent: true, saved: null }
+      if (latest.resolutionStatus !== 'resolved' && after.resolutionStatus === 'resolved') {
+        return { kind: 'saved', conflict: after }
+      }
+      return {
+        kind: 'failed',
+        error,
+        sent: true,
+        saved: after.resolutionStatus === latest.resolutionStatus ? false : null,
+      }
+    } catch {
+      return { kind: 'failed', error, sent: true, saved: null }
+    }
   }
+}
+
+/** What a failed save tells the user. Their choices are always kept. */
+export function failureText(
+  outcome: Extract<SaveOutcome, { kind: 'failed' }>,
+  context: { method: 'pat' | 'azure-cli' | null; describe(error: unknown): string },
+): string {
+  const kept = 'Your choices are kept.'
+  // A write refused while reads work: Azure DevOps answers 401, often without CORS headers
+  // (the browser then reports a network error). Either way the sign-in itself is fine.
+  const refused = isAzureDevOpsError(outcome.error, 'unauthorized')
+  if (refused || isAzureDevOpsError(outcome.error, 'network')) {
+    if (!outcome.sent) return `Could not reach Azure DevOps; nothing was saved. ${kept}`
+    if (outcome.saved === false || refused) {
+      return context.method === 'pat'
+        ? `Azure DevOps refused the save without saying why, and nothing was saved. Your token can read this pull request but probably cannot write: a Personal Access Token needs Code (Read & write). ${kept}`
+        : `Azure DevOps refused the save without saying why, and nothing was saved. Your account may not be allowed to contribute to this pull request. ${kept}`
+    }
+    return `Could not reach Azure DevOps. The resolution may have been saved; the list was reloaded. ${kept}`
+  }
+  return context.describe(outcome.error).replace('Your text is kept', 'Your choices are kept')
 }

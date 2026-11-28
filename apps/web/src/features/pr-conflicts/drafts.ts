@@ -5,6 +5,7 @@
 import type { KeyValueStorage } from '../pr-files/viewed-store.ts'
 import type { Decision, FileChoices } from './choices.ts'
 import type { ConflictRegion, Side } from './merge3.ts'
+import type { AutoMark, SafeReason } from './safe.ts'
 
 export interface ConflictDraftScope {
   organization: string
@@ -16,6 +17,8 @@ export interface StoredDraft {
   /** The file's three blob ids: whole-file choices and edits apply only to these versions. */
   fileKey: string
   regions: Record<string, Decision>
+  /** Decisions "Fill safe choices" made, by region fingerprint, until changed. */
+  auto?: Record<string, AutoMark>
   wholeFile: Side | null
   fileEdit: string[] | null
 }
@@ -45,14 +48,25 @@ export function toDraft(
   choices: FileChoices,
 ): StoredDraft | null {
   const stored: Record<string, Decision> = {}
+  const auto: Record<string, AutoMark> = {}
   for (const region of regions) {
     const decision = choices.decisions[region.index]
-    if (decision !== undefined) stored[regionFingerprint(region)] = decision
+    if (decision === undefined) continue
+    const fingerprint = regionFingerprint(region)
+    stored[fingerprint] = decision
+    const mark = choices.auto?.[region.index]
+    if (mark !== undefined) auto[fingerprint] = mark
   }
   if (Object.keys(stored).length === 0 && choices.wholeFile === null && choices.fileEdit === null) {
     return null
   }
-  return { fileKey, regions: stored, wholeFile: choices.wholeFile, fileEdit: choices.fileEdit }
+  return {
+    fileKey,
+    regions: stored,
+    ...(Object.keys(auto).length === 0 ? {} : { auto }),
+    wholeFile: choices.wholeFile,
+    fileEdit: choices.fileEdit,
+  }
 }
 
 export function fromDraft(
@@ -61,6 +75,7 @@ export function fromDraft(
   regions: readonly ConflictRegion[],
 ): RestoredChoices {
   const decisions: Record<number, Decision> = {}
+  const auto: Record<number, AutoMark> = {}
   const used = new Set<string>()
   for (const region of regions) {
     const fingerprint = regionFingerprint(region)
@@ -68,6 +83,8 @@ export function fromDraft(
     if (decision !== undefined) {
       decisions[region.index] = decision
       used.add(fingerprint)
+      const mark = draft.auto?.[fingerprint]
+      if (mark !== undefined) auto[region.index] = mark
     }
   }
   const sameFile = draft.fileKey === fileKey
@@ -79,6 +96,7 @@ export function fromDraft(
       decisions,
       wholeFile: sameFile ? draft.wholeFile : null,
       fileEdit: sameFile ? draft.fileEdit : null,
+      ...(Object.keys(auto).length === 0 ? {} : { auto }),
     },
     dropped,
   }
@@ -150,6 +168,8 @@ export function localStorageOrNull(): KeyValueStorage | null {
   }
 }
 
+const SAFE_REASONS = new Set<string>(['different-lines', 'same-change', 'formatting-only'])
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -189,9 +209,20 @@ function asDraft(value: unknown): StoredDraft | null {
     const parsed = asDecision(decision)
     if (parsed !== null) regions[fingerprint] = parsed
   }
+  const auto: Record<string, AutoMark> = {}
+  if (isRecord(value.auto)) {
+    for (const [fingerprint, mark] of Object.entries(value.auto)) {
+      if (!isRecord(mark) || !SAFE_REASONS.has(String(mark.reason))) continue
+      auto[fingerprint] = {
+        reason: mark.reason as SafeReason,
+        dropped: isSide(mark.dropped) ? mark.dropped : null,
+      }
+    }
+  }
   return {
     fileKey: value.fileKey,
     regions,
+    ...(Object.keys(auto).length === 0 ? {} : { auto }),
     wholeFile: isSide(value.wholeFile) ? value.wholeFile : null,
     fileEdit: isStrings(value.fileEdit) ? value.fileEdit : null,
   }

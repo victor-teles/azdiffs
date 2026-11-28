@@ -366,7 +366,7 @@ test('a refreshed commit while the dialog is open disables confirm', async ({
   expect(problems.list).toEqual([])
 })
 
-test('conflicts: no Complete, an explanation, Abandon still offered', async ({
+test('conflicts: no Complete, Resolve conflicts instead, Abandon still offered', async ({
   page,
   problems,
   azureDevOps,
@@ -374,10 +374,15 @@ test('conflicts: no Complete, an explanation, Abandon still offered', async ({
   allChecksPass(azureDevOps)
   azureDevOps.scenario.mergeStatus = 'conflicts'
   const merge = await openMerge(page)
+  // The conflicts list is empty in this scenario: the explanation names the target only.
   await expect(merge.getByTestId('merge-explanation')).toHaveText(
-    `Resolve the conflicts with ${FIXTURE.targetBranch} in the source branch, then complete.`,
+    `This pull request conflicts with ${FIXTURE.targetBranch}.`,
   )
   await expect(page.getByTestId('merge-action-complete')).toHaveCount(0)
+  await expect(page.getByTestId('merge-action-resolve-conflicts')).toHaveAttribute(
+    'data-kind',
+    'primary',
+  )
   await openMergeMenu(page)
   await expect(page.getByTestId('merge-action-set-auto-complete')).toHaveCount(0)
   await expect(page.getByTestId('merge-action-abandon')).toBeVisible()
