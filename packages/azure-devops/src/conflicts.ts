@@ -315,25 +315,31 @@ export function resolveConflictBody(
   resolution: ConflictResolution,
   encoding: UserMergedEncoding = USER_MERGED_ENCODING,
 ) {
+  // Without `resolutionStatus` Azure DevOps stores the choice but leaves the conflict unresolved.
+  return {
+    conflictId,
+    conflictType,
+    resolutionStatus: 'resolved' as const,
+    resolution: resolutionBody(resolution, encoding),
+  }
+}
+
+function resolutionBody(resolution: ConflictResolution, encoding: UserMergedEncoding) {
   switch (resolution.kind) {
     case 'takeSource':
-      return { conflictId, conflictType, resolution: { mergeType: 'takeSourceContent' } }
+      return { mergeType: 'takeSourceContent' }
     case 'takeTarget':
-      return { conflictId, conflictType, resolution: { mergeType: 'takeTargetContent' } }
+      return { mergeType: 'takeTargetContent' }
     case 'userMerged':
       return {
-        conflictId,
-        conflictType,
-        resolution: {
-          mergeType: 'userMerged',
-          userMergedContent:
-            encoding === 'base64' ? base64Of(resolution.content) : Array.from(resolution.content),
-        },
+        mergeType: 'userMerged',
+        userMergedContent:
+          encoding === 'base64' ? base64Of(resolution.content) : Array.from(resolution.content),
       }
     case 'pickSource':
-      return { conflictId, conflictType, resolution: { action: 'pickSourceAction' } }
+      return { action: 'pickSourceAction' }
     case 'pickTarget':
-      return { conflictId, conflictType, resolution: { action: 'pickTargetAction' } }
+      return { action: 'pickTargetAction' }
   }
 }
 

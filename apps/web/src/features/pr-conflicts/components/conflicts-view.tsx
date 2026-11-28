@@ -693,6 +693,8 @@ function useSave(
             entry.conflictId === conflict.conflictId ? outcome.conflict : entry,
           ),
         )
+        // Read the list again: the sidebar shows what Azure DevOps stored, not only the answer.
+        void queryClient.invalidateQueries({ queryKey: listKey, exact: true })
         void queryClient.invalidateQueries({
           queryKey: pullRequestKeys.detail(location),
           exact: true,

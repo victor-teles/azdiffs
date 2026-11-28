@@ -11,6 +11,7 @@ export function LanguageMenu() {
     <MenuButton
       label={t.language.label}
       align="end"
+      side="top"
       entries={LOCALES.map((candidate) => ({
         kind: 'radio' as const,
         label: <span lang={candidate}>{LOCALE_NAMES[candidate]}</span>,

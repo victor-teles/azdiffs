@@ -72,6 +72,7 @@ export function MenuButton({
   label,
   entries,
   align = 'end',
+  side = 'bottom',
   trigger,
   onOpenChange,
 }: {
@@ -79,6 +80,8 @@ export function MenuButton({
   label: string
   entries: readonly MenuEntry[]
   align?: 'start' | 'end'
+  /** `top` opens the menu above its trigger (a trigger at the bottom of the screen). */
+  side?: 'top' | 'bottom'
   trigger(props: {
     ref: RefObject<HTMLButtonElement | null>
     'aria-haspopup': 'menu'
@@ -160,7 +163,7 @@ export function MenuButton({
           aria-label={label}
           tabIndex={-1}
           onKeyDown={onMenuKeyDown}
-          className={`absolute top-[calc(100%+6px)] ${align === 'end' ? 'right-0' : 'left-0'} ${MENU_SURFACE}`}
+          className={`absolute ${side === 'top' ? 'bottom-[calc(100%+6px)]' : 'top-[calc(100%+6px)]'} ${align === 'end' ? 'right-0' : 'left-0'} ${MENU_SURFACE}`}
         >
           {entries.map((entry, index) => {
             const key = `${index}`

@@ -235,6 +235,7 @@ describe('resolveConflictBody', () => {
     expect(resolveConflictBody(2, 'editEdit', { kind: 'takeSource' })).toEqual({
       conflictId: 2,
       conflictType: 'editEdit',
+      resolutionStatus: 'resolved',
       resolution: { mergeType: 'takeSourceContent' },
     })
     expect(resolveConflictBody(2, 'editEdit', { kind: 'takeTarget' }).resolution).toEqual({
@@ -283,6 +284,7 @@ describe('resolveConflict', () => {
     expect(calls[0]?.body).toEqual({
       conflictId: 2,
       conflictType: 'editEdit',
+      resolutionStatus: 'resolved',
       resolution: { mergeType: 'takeTargetContent' },
     })
   })

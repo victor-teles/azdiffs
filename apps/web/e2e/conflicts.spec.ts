@@ -297,6 +297,7 @@ test("Take whole file sends no content; one side everywhere keeps the other side
   expect(resolutions(azureDevOps)[1]?.body).toEqual({
     conflictId: 3,
     conflictType: 'editEdit',
+    resolutionStatus: 'resolved',
     resolution: { mergeType: 'takeSourceContent' },
   })
 })
@@ -330,6 +331,7 @@ test('pick-one and not-text conflicts: choice cards worded by consequence', asyn
   expect(resolutions(azureDevOps)[0]?.body).toEqual({
     conflictId: 4,
     conflictType: 'editDelete',
+    resolutionStatus: 'resolved',
     resolution: { action: 'pickSourceAction' },
   })
 

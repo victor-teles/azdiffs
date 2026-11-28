@@ -945,6 +945,8 @@ function resolveConflictAnswer(
         typeof resolution.userMergedContent === 'string')) ||
       (pick && PICK_ACTIONS.has(String(resolution.action))))
   if (!valid) return json({ message: 'Fixture: malformed resolution' }, 400)
+  // Like the service: without `resolutionStatus: 'resolved'` the choice is stored, unresolved.
+  if (input.resolutionStatus !== 'resolved') return json({ ...conflict, resolution })
   Object.assign(conflict, {
     resolution,
     resolutionStatus: 'resolved',

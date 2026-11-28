@@ -52,7 +52,7 @@ Do these first. A visitor who arrives from a post decides in about 30 seconds.
 
 - [x] Commit and push the new README, `docs/`, `LICENSE`, `CONTRIBUTING.md`, and
       `.github/assets/`. GitHub detects the license only from the root `LICENSE`.
-- [ ] Description, homepage and topics:
+- [x] Description, homepage and topics:
       ```sh
       gh repo edit victor-teles/azdiffs \
         --description "Fast pull request review for Azure DevOps. Run npx azdiffs." \
@@ -60,25 +60,26 @@ Do these first. A visitor who arrives from a post decides in about 30 seconds.
         --add-topic azure-devops --add-topic azure-repos --add-topic pull-requests \
         --add-topic code-review --add-topic diff --add-topic cli --add-topic developer-tools
       ```
-- [ ] Social preview: Settings → General → Social preview → upload
+- [x] Social preview: Settings → General → Social preview → upload
       `.github/assets/social-preview.png`. This image is the card on X, LinkedIn, Slack
       and Teams. It can only be set by hand.
-- [ ] Turn on Discussions. Add issue templates (bug, feature request) and `SECURITY.md`
+- [x] Turn on Discussions. Add issue templates (bug, feature request) and `SECURITY.md`
       with a contact for reports. Enterprise developers look for it.
-- [ ] Create GitHub Releases for the published versions, with short notes.
-- [ ] Open three to five issues labelled `good first issue`, and one pinned "Roadmap"
+- [x] Create GitHub Releases for the published versions, with short notes.
+- [x] Open three to five issues labelled `good first issue`, and one pinned "Roadmap"
       issue. People star projects that look alive.
 
 **The demo (the most important asset)**
 
-- [ ] A 30 to 45 second screen recording, no voice, with captions:
-      terminal `npx azdiffs` → pick a pull request → the diff opens → comment with
-      `Cmd+Enter` → approve. End on the repository URL.
-- [ ] A second clip of 20 seconds: resolve a conflict with **Combine changes**.
-- [ ] Export each as MP4 (X, LinkedIn) and as GIF under 10 MB (README, Reddit).
-      Put the first GIF at the top of the README, above the static screenshot.
-- [ ] Record against a demo organization with made-up data. Never show a real
-      company's code.
+- [x] `.github/assets/demo.mp4` (25 s, 1920×1080, no voice, captions): terminal
+      `npx azdiffs` → pick a pull request → the diff opens → comment with `Cmd+Enter` →
+      approve. Ends on the repository URL.
+- [x] `.github/assets/demo-conflicts.mp4` (17 s): resolve a conflict with
+      **Combine changes**.
+- [x] Each one also as a GIF (`demo.gif`, `demo-conflicts.gif`, under 2 MB) for the
+      README and Reddit. `demo.gif` is at the top of the README.
+- [x] Recorded on made-up data: the real CLI and the real web app on the e2e fixtures.
+      To record again after the interface changes, see `.factory/marketing/demo/README.md`.
 
 **Distribution surfaces**
 

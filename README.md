@@ -21,7 +21,7 @@ You install nothing in your organization and you create no account.
 npx azdiffs
 ```
 
-![The Files tab of a pull request in azdiffs: file tree, split diff, and comment threads](.github/assets/screenshot-files.png)
+![Demo: npx azdiffs lists the review queue in the terminal, then the pull request opens in the browser, where the reviewer comments on a line and approves](.github/assets/demo.gif)
 
 ## Quick start
 
@@ -63,6 +63,8 @@ All arguments and options: [Command line](docs/cli.md).
 ## What you can do
 
 ### Review
+
+![The Files tab of a pull request in azdiffs: file tree, split diff, and comment threads](.github/assets/screenshot-files.png)
 
 - **Review queue.** The terminal list and the browser inbox show the pull requests that
   wait for your review, and the pull requests you created. `Cmd+K` (`Ctrl+K` on Windows

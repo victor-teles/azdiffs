@@ -1,0 +1,36 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="./node_modules/@xterm/xterm/css/xterm.css">
+<style>
+  @font-face { font-family: Inter; src: url("../../../apps/web/node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; }
+  html, body { margin: 0; height: 100%; background: #101010; font-family: Inter, system-ui, sans-serif; }
+  body { display: grid; place-items: center; }
+  .window { width: 1040px; border: 1px solid #ffffff26; border-radius: 12px; background: #131313; overflow: hidden; box-shadow: 0 24px 60px #0009; margin-top: -40px; }
+  .bar { height: 38px; display: flex; align-items: center; gap: 8px; padding: 0 14px; background: #1b1b1b; border-bottom: 1px solid #ffffff17; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: #3a3a3a; }
+  .title { flex: 1; text-align: center; color: #a3a3a3; font-size: 13px; margin-right: 52px; }
+  #term { padding: 18px 20px 22px; }
+  .xterm .xterm-viewport { overflow: hidden !important; }
+</style></head>
+<body>
+<div class="window"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="title">zsh</span></div><div id="term"></div></div>
+<script src="./node_modules/@xterm/xterm/lib/xterm.js"></script>
+<script>
+  const term = new Terminal({ cols: 96, rows: 12, fontFamily: 'Menlo, monospace', fontSize: 17, lineHeight: 1.25, cursorBlink: false, cursorStyle: 'bar',
+    theme: { background: '#131313', foreground: '#ededed', cursor: '#ededed', green: '#7ee2b8', red: '#ff8a8a', yellow: '#e7c36c', blue: '#4c8dff', brightBlack: '#a3a3a3' } })
+  term.open(document.getElementById('term'))
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+  window.play = async (events) => {
+    term.write('\x1b[38;2;76;141;255m$\x1b[0m ')
+    await sleep(700)
+    for (const ch of 'npx azdiffs') { term.write(ch); await sleep(55 + Math.random() * 50) }
+    await sleep(450)
+    term.write('\r\n')
+    const start = performance.now()
+    for (const [t, data] of events) {
+      const wait = t * 1000 - (performance.now() - start)
+      if (wait > 0) await sleep(wait)
+      term.write(data)
+    }
+  }
+</script></body></html>
