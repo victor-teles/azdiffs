@@ -38,6 +38,15 @@ test('a PAT organization sends Basic to dev.azure.com only and says "via PAT"', 
 
   await page.getByLabel('Sign-in help').click()
   await expect(page.getByText(`npx azdiffs config --remove ${PAT_ORGANIZATION}`)).toBeVisible()
+  // The help stays inside the sidebar (it once ran past the window's left edge).
+  const help = await page.getByTestId('sign-in-help').boundingBox()
+  const sidebar = await page.getByRole('complementary').first().boundingBox()
+  expect(help).not.toBeNull()
+  expect(sidebar).not.toBeNull()
+  if (help !== null && sidebar !== null) {
+    expect(help.x).toBeGreaterThanOrEqual(sidebar.x)
+    expect(help.x + help.width).toBeLessThanOrEqual(sidebar.x + sidebar.width)
+  }
 
   expect(azureDevOps.requests.length).toBeGreaterThan(0)
   expect(azureDevOps.requests.every((r) => r.includes(' https://dev.azure.com/'))).toBe(true)

@@ -553,8 +553,18 @@ that references to the old path may need updating. Body: `resolutionStatus: 'res
 `resolution: { action: keepSourcePath | keepTargetPath | keepBothFiles, mergeType:
 takeSourceContent | takeTargetContent }` (the content follows the kept name; it is the same
 either way). Renames whose contents differ, and the other rename and file/folder types, stay
-with Azure DevOps. The body's acceptance by the service is NOT yet confirmed live.
+with Azure DevOps.
 
-**Known gaps**: L2–L7 unconfirmed (see Live). Path conflicts other than the read-only row
+**Confirmed live (2026-11-28, owner resolving skox00 PR 33 in azdiffs)**: all six conflicts
+saved with the bodies azdiffs sends (`userMerged` base64 content, `pickSourceAction`, and the
+rename's `keepSourcePath` + `takeSourceContent`, each with `resolutionStatus: 'resolved'`).
+Azure DevOps stored the edited content as `userMergedBlob`, then merged again by itself:
+`mergeStatus` went from `conflicts` to `succeeded` with a new merge commit (5adeb39). That
+commit holds exactly the choices (the merged `app.config`, `legacy.txt` kept, `old-notes.txt`
+deleted, only `notes/feature-notes.txt`), and `scratch/feature` and `scratch/dev` did not move.
+So L2–L5 are answered; L6 (merge types at completion) and L7 (a new push after resolving) are
+still not run.
+
+**Known gaps**: L6 and L7 unconfirmed (see Live). Path conflicts other than the read-only row
 (renames, file/folder) are left to Azure DevOps. The Conflicts tab shows one file at a time.
 The tree's decoration lane does not mark conflicted files (the file header's pill does).

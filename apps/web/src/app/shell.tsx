@@ -57,7 +57,8 @@ export function SidebarLayout({ top, children }: { top?: ReactNode; children: Re
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-[52px] shrink-0 items-center gap-2 px-3">{top ?? <Brand />}</div>
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>
-      <div className="flex shrink-0 items-center gap-2 border-t border-border px-3 py-2.5">
+      {/* Positioned: the sign-in help opens over this whole row, inside the sidebar. */}
+      <div className="relative flex shrink-0 items-center gap-2 border-t border-border px-3 py-2.5">
         <div className="min-w-0 flex-1">
           <SessionIndicator />
         </div>

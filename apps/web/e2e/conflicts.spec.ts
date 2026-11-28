@@ -591,3 +591,26 @@ test('screenshots', async ({ page, azureDevOps }) => {
     azureDevOps.state.pullRequest = {}
   }
 })
+
+for (const locale of ['en-US', 'pt-BR', 'es-ES']) {
+  test.describe(`review tabs in ${locale}`, () => {
+    test.use({ locale })
+    test('Files | Commits | Conflicts fits the sidebar on both pages', async ({
+      page,
+      azureDevOps,
+    }) => {
+      withConflicts(azureDevOps)
+      for (const path of [CONFLICTS_PATH, `${PR_PATH}/files`]) {
+        await page.goto('about:blank')
+        await page.goto(withKey(path))
+        const tabs = page.getByRole('radiogroup').first()
+        await expect(page.getByTestId('sidebar-conflicts')).toBeVisible()
+        await expect(page.getByTestId('sidebar-commits')).toBeVisible()
+        const fits = await tabs.evaluate((element) => element.scrollWidth <= element.clientWidth)
+        expect(fits).toBe(true)
+        // Icon-only tabs still have a name and a tooltip.
+        await expect(page.getByTestId('sidebar-commits')).toHaveAttribute('title', /.+/)
+      }
+    })
+  })
+}

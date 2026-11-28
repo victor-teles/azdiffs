@@ -145,15 +145,22 @@ export function ReviewTabs({
   const { location, shortForm, counts } = usePullRequestPage()
   const go = usePullRequestNavigate(location, shortForm)
   const conflicts = counts.conflicts
+  // Three tabs do not fit with their words in every language: then only the open tab shows
+  // its word; the others show icon and count, named by their tooltip and accessible name.
+  const compact = conflicts !== null
+  const word = (tab: ReviewTab, text: string) => (
+    <span className={compact && value !== tab ? 'sr-only' : ''}>{text}</span>
+  )
   const choices: SegmentedChoice<ReviewTab>[] = [
     {
       value: 'files',
       name: words.filesName(filesCount),
+      title: words.filesName(filesCount),
       testId: 'sidebar-files',
       label: (
         <span className="flex items-center gap-1.5">
           <FilesIcon className="size-3.5" />
-          {words.files}
+          {word('files', words.files)}
           {filesCount !== null && (
             <span className="font-normal tabular-nums text-muted">{filesCount}</span>
           )}
@@ -163,12 +170,12 @@ export function ReviewTabs({
     {
       value: 'commits',
       name: words.commitsName(counts.commits),
+      title: words.commitsName(counts.commits),
       testId: 'sidebar-commits',
       label: (
         <span className="flex items-center gap-1.5">
           <CommitIcon className="size-3.5" />
-          {/* Three tabs leave no room for the word next to the icon. */}
-          <span className={conflicts === null ? '' : 'sr-only'}>{words.commits}</span>
+          {word('commits', words.commits)}
           {counts.commits !== null && (
             <span className="font-normal tabular-nums text-muted">{counts.commits}</span>
           )}
@@ -177,17 +184,19 @@ export function ReviewTabs({
     },
   ]
   if (conflicts !== null) {
+    const name =
+      conflicts.unresolved === 0
+        ? words.conflictsResolved
+        : words.conflictsName(conflicts.unresolved)
     choices.push({
       value: 'conflicts',
-      name:
-        conflicts.unresolved === 0
-          ? words.conflictsResolved
-          : words.conflictsName(conflicts.unresolved),
+      name,
+      title: name,
       testId: 'sidebar-conflicts',
       label: (
         <span className="flex items-center gap-1.5">
           <ConflictIcon className="size-3.5" />
-          {words.conflicts}
+          {word('conflicts', words.conflicts)}
           {conflicts.unresolved === 0 ? (
             <CheckIcon className="size-3 text-added" />
           ) : (
@@ -206,7 +215,7 @@ export function ReviewTabs({
         else onChange(next)
       }}
       size="lg"
-      stretch={true}
+      stretch={compact ? 'content' : true}
       choices={choices}
     />
   )

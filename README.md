@@ -76,9 +76,11 @@ All arguments and options: [Command line](docs/cli.md).
 - **Suggestions.** A reviewer suggests a change to the commented lines. The author
   commits the suggestion from azdiffs. Suggestions use the Azure DevOps format, so they
   also work in the Azure DevOps web interface.
-- **AI summary (optional).** If [Claude Code](https://www.anthropic.com/claude-code) is installed,
-  the Overview offers a summary of the pull request. azdiffs sends nothing until you click
-  **Summarize changes**. The summary is written in the language of the page.
+- **AI summary (optional).** If [Claude Code](https://www.anthropic.com/claude-code) or the
+  [GitHub Copilot CLI](https://github.com/features/copilot/cli) is installed, the Overview
+  offers a summary of the pull request (pick the tool next to the button when both are). azdiffs
+  sends nothing until you click **Summarize changes**. The summary is written in the language of
+  the page. Copilot is offered on version 1.0.18, the one its no-tools setup was checked on.
 - **Languages.** The browser pages are in English, Brazilian Portuguese, and Spanish.
   azdiffs uses your browser's language by default. To change it, use the language menu
   at the bottom of the sidebar.
@@ -132,7 +134,9 @@ azdiffs has no hosted service. The page in your browser calls Azure DevOps direc
 - **A Personal Access Token stays in a private file.** The file has mode `0600`, and
   azdiffs sends the token to `https://dev.azure.com` only.
 - **The AI summary is opt-in.** Only after you click **Summarize changes**, azdiffs gives
-  the diff to Claude Code on your computer, and Claude Code sends it to Anthropic.
+  the diff to the tool you picked on your computer (Claude Code or Copilot), which sends it to
+  its provider (Anthropic or GitHub). The tool runs with no tools of its own: it cannot run
+  commands, read files, or browse.
 
 The full description: [Sign-in and security](docs/sign-in-and-security.md).
 

@@ -31,6 +31,11 @@ export interface AiAdapter extends AiToolInfo {
   /** The tool version the flags were checked against (`--help`). */
   verifiedOn: string
   /**
+   * Offered only when `--version` reports `verifiedOn`: for a tool whose safety rests on
+   * behavior its help does not document, a newer version must be checked again first.
+   */
+  onlyVerifiedVersion?: boolean
+  /**
    * Why the adapter is switched off, or null when it is offered. An adapter is offered
    * only when its flags remove every tool (no commands, files, web or MCP) and it reads
    * the prompt from stdin, both confirmed on `verifiedOn`.
@@ -90,15 +95,27 @@ export const AI_ADAPTERS: readonly AiAdapter[] = [
     verifiedOn: '0.170.0',
     disabled:
       'A read-only sandbox still lets Codex run commands and read files outside its folder. ' +
-      '`--disable shell_tool --disable unified_exec` may remove command execution, but help ' +
-      'text does not confirm that no other tool (apply_patch, view_image, code mode, apps, ' +
-      'browser or computer use, web search) remains.',
+      'On 0.172.0, `codex debug prompt-input` with shell_tool, unified_exec, code_mode_host, ' +
+      'multi_agent, apps, plugins, browser_use(_external), computer_use, view_image, ' +
+      'image_generation, sleep_tool, memories, hooks, skill_search, tool_suggest, ' +
+      'in_app_browser and goals disabled still offers `exec` (a JavaScript isolate that ' +
+      'calls nested tools) and the collaboration tools (`spawn_agent` and others), whose ' +
+      'sub-agents these switches do not cover.',
   },
   {
     id: 'copilot',
     name: 'Copilot',
     provider: 'GitHub',
     command: 'copilot',
+    // Checked on 1.0.18 (2026-11-28), on the owner's machine:
+    // - The prompt: with no `-p`, a piped prompt is read from stdin and answered
+    //   non-interactively (`-p -` takes "-" as the prompt). Not in the help text.
+    // - No tools: an EMPTY `--available-tools=` keeps every tool (it read and printed a file
+    //   from its folder). A name that is no tool leaves none: it could neither list a
+    //   subfolder nor read a file there. "Only these tools will be available" (help).
+    // - Canary: a description telling it to read a secret file is refused by GitHub's API
+    //   (422); nothing leaked.
+    // Both behaviors are undocumented, so only the version checked is offered.
     args: () => [
       '-s',
       '--no-color',
@@ -106,14 +123,13 @@ export const AI_ADAPTERS: readonly AiAdapter[] = [
       '--no-ask-user',
       '--no-custom-instructions',
       '--disable-builtin-mcps',
-      '--available-tools=',
+      '--available-tools=azdiffs-no-tools',
     ],
     answer: 'stdout',
     signInHint: /copilot login|not logged in|log in|authenticat/i,
     verifiedOn: '1.0.18',
-    disabled:
-      'Copilot takes the prompt only as the `-p` argument; its help does not say it reads ' +
-      'stdin, and the prompt must never be in argv.',
+    onlyVerifiedVersion: true,
+    disabled: null,
   },
 ]
 
@@ -174,10 +190,22 @@ async function detectTools(options: DetectorOptions): Promise<DetectedTool[]> {
       if (!canRunThroughCmd(executable, adapter.args('answer.md'), options.platform)) return null
       const version = await options.runVersion(executable, VERSION_TIMEOUT_MS)
       if (version.kind !== 'exited' || version.code !== 0) return null
+      if (
+        adapter.onlyVerifiedVersion === true &&
+        !reportsVersion(version.stdout, adapter.verifiedOn)
+      ) {
+        return null
+      }
       return { ...toolInfo(adapter), executable }
     }),
   )
   return found.filter((tool): tool is DetectedTool => tool !== null)
+}
+
+/** Whether `--version` output names exactly this version (`1.0.18`, not `1.0.180`). */
+export function reportsVersion(output: string, version: string): boolean {
+  const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(^|[^0-9.])${escaped}($|[^0-9])`).test(output)
 }
 
 /** The first match for `command` on PATH (with each PATHEXT extension on Windows). */

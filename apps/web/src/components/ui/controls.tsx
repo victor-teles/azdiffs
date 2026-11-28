@@ -106,6 +106,8 @@ export interface SegmentedChoice<T extends string> {
   label: ReactNode
   /** Accessible name when the label is not plain text. */
   name?: string
+  /** Tooltip (an icon-only label). */
+  title?: string
   testId?: string
 }
 
@@ -127,7 +129,8 @@ export function Segmented<T extends string>({
   choices: readonly SegmentedChoice<T>[]
   onChange(value: T): void
   size?: 'sm' | 'lg'
-  stretch?: boolean
+  /** Fill the width: equal parts, or (`'content'`) parts that follow their labels. */
+  stretch?: boolean | 'content'
   className?: string
 }) {
   const buttons = useRef<(HTMLButtonElement | null)[]>([])
@@ -166,9 +169,10 @@ export function Segmented<T extends string>({
             role="radio"
             aria-checked={checked}
             {...(choice.name === undefined ? {} : { 'aria-label': choice.name })}
+            {...(choice.title === undefined ? {} : { title: choice.title })}
             tabIndex={checked ? 0 : -1}
             onClick={() => onChange(choice.value)}
-            className={`inline-flex ${height} items-center justify-center rounded-[6px] px-2.5 font-medium whitespace-nowrap text-muted transition-colors hover:text-fg aria-checked:bg-[var(--azd-selected)] aria-checked:text-fg aria-checked:shadow-[0_0_0_1px_var(--azd-border)] ${stretch ? 'flex-1' : ''}`}
+            className={`inline-flex ${height} items-center justify-center rounded-[6px] px-2.5 font-medium whitespace-nowrap text-muted transition-colors hover:text-fg aria-checked:bg-[var(--azd-selected)] aria-checked:text-fg aria-checked:shadow-[0_0_0_1px_var(--azd-border)] ${stretch === 'content' ? 'flex-auto' : stretch ? 'flex-1' : ''}`}
             {...(choice.testId === undefined ? {} : { 'data-testid': choice.testId })}
           >
             {choice.label}

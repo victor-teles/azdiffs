@@ -77,7 +77,7 @@ function SignInHelp({
   return (
     <details
       ref={details}
-      className="relative"
+      className="static"
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
       onKeyDown={(event) => {
@@ -95,7 +95,11 @@ function SignInHelp({
       >
         ?
       </summary>
-      <div className="absolute right-0 bottom-8 z-30 w-72 space-y-2 rounded-[10px] border border-border bg-surface p-3 text-[13px] leading-relaxed text-muted shadow-[var(--azd-shadow)]">
+      {/* Spans the sidebar's footer row (its positioned ancestor), so it never leaves the sidebar. */}
+      <div
+        className="absolute inset-x-2 bottom-full z-30 mb-1.5 space-y-2 rounded-[10px] border border-border bg-surface p-3 text-[13px] leading-relaxed break-words text-muted shadow-[var(--azd-shadow)]"
+        data-testid="sign-in-help"
+      >
         {method === 'pat' ? (
           <>
             <p>{t.session.indicator.patStored(organization)}</p>

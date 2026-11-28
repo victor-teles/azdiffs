@@ -82,7 +82,7 @@ describe('createToolDetector', () => {
     const detect = createToolDetector({
       env: { PATH: '/bin' },
       platform: 'linux',
-      isExecutable: fileSystem(['/bin/codex', '/bin/copilot']),
+      isExecutable: fileSystem(['/bin/codex']),
       runVersion: async (executable) => {
         versions.push(executable)
         return OK
@@ -90,9 +90,33 @@ describe('createToolDetector', () => {
     })
     expect(await detect()).toEqual([])
     expect(versions).toEqual([])
-    for (const id of ['codex', 'copilot']) {
-      expect(AI_ADAPTERS.find((adapter) => adapter.id === id)?.disabled).toEqual(expect.any(String))
-    }
+    expect(AI_ADAPTERS.find((adapter) => adapter.id === 'codex')?.disabled).toEqual(
+      expect.any(String),
+    )
+  })
+
+  test('Copilot is offered only on the version its flags were checked on', async () => {
+    const detectWith = (stdout: string) =>
+      createToolDetector({
+        env: { PATH: '/bin' },
+        platform: 'linux',
+        isExecutable: fileSystem(['/bin/copilot']),
+        runVersion: async () => ({ kind: 'exited', code: 0, stdout, stderr: '' }),
+      })()
+    expect((await detectWith('GitHub Copilot CLI 1.0.18.\n')).map((tool) => tool.id)).toEqual([
+      'copilot',
+    ])
+    expect(await detectWith('GitHub Copilot CLI 1.0.19.\n')).toEqual([])
+    expect(await detectWith('GitHub Copilot CLI 1.0.180\n')).toEqual([])
+  })
+
+  test('Copilot gets no tools: a tool name that exists nowhere, never an empty list', () => {
+    const copilot = AI_ADAPTERS.find((adapter) => adapter.id === 'copilot')
+    const args = copilot?.args('answer.md') ?? []
+    const allow = args.filter((arg) => arg.startsWith('--available-tools'))
+    expect(allow).toEqual(['--available-tools=azdiffs-no-tools'])
+    // The prompt goes through stdin: no `-p`.
+    expect(args).not.toContain('-p')
   })
 
   test('a Windows batch shim is unavailable when its fixed arguments cannot pass cmd.exe', async () => {
