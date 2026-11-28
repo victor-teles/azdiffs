@@ -1,0 +1,19 @@
+{
+  "name": "@azdiffs/azure-devops",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./az-cli": "./src/az-cli/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.az-cli.json && tsc --noEmit -p tsconfig.test.json",
+    "lint": "biome check .",
+    "test": "bun test",
+    "live-check": "bun scripts/live-check.ts"
+  },
+  "dependencies": {
+    "valibot": "^1.5.0"
+  }
+}

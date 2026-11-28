@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+// A stand-in for the Azure CLI, used through AZDIFFS_AZ_PATH. It behaves according to the
+// JSON state file named by AZDIFFS_FAKE_AZ_STATE: { "mode": "ok" | "not-logged-in" |
+// "failed", "expiresInSeconds": number }. The token it prints is obviously fake.
+import { readFileSync } from 'node:fs'
+
+const EXPECTED = 'account get-access-token --resource 499b84ac-1321-427f-aa17-267ca6975798 --output json'
+const args = process.argv.slice(2).join(' ')
+if (args !== EXPECTED && !args.startsWith(`${EXPECTED} --tenant `)) {
+  process.stderr.write(`ERROR: fake az got unexpected arguments: ${args}\n`)
+  process.exit(2)
+}
+
+let state = { mode: 'ok', expiresInSeconds: 3600 }
+const file = process.env.AZDIFFS_FAKE_AZ_STATE
+if (file) state = { ...state, ...JSON.parse(readFileSync(file, 'utf8')) }
+
+switch (state.mode) {
+  case 'ok':
+    process.stdout.write(
+      JSON.stringify({
+        accessToken: 'fake-e2e-access-token',
+        expiresOn: '2099-01-01 00:00:00.000000',
+        expires_on: Math.floor(Date.now() / 1000) + state.expiresInSeconds,
+        subscription: 'fake-subscription',
+        tenant: 'fake-e2e-tenant',
+        tokenType: 'Bearer',
+      }),
+    )
+    process.exit(0)
+    break
+  case 'not-logged-in':
+    process.stderr.write("ERROR: Please run 'az login' to setup account.\n")
+    process.exit(1)
+    break
+  default:
+    process.stderr.write('ERROR: fake az failure\n')
+    process.exit(1)
+}

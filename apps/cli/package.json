@@ -1,0 +1,43 @@
+{
+  "name": "azdiffs",
+  "version": "0.1.0",
+  "description": "Fast pull request review for Azure DevOps, served from your terminal",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/victor-teles/azdiffs.git",
+    "directory": "apps/cli"
+  },
+  "homepage": "https://github.com/victor-teles/azdiffs#readme",
+  "bugs": "https://github.com/victor-teles/azdiffs/issues",
+  "keywords": [
+    "azure-devops",
+    "pull-request",
+    "code-review",
+    "diff",
+    "cli"
+  ],
+  "type": "module",
+  "bin": {
+    "azdiffs": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "bun --watch src/dev.ts",
+    "build": "bun scripts/build.ts",
+    "build:e2e": "bun scripts/build.ts --e2e",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
+    "lint": "biome check .",
+    "test": "bun test",
+    "pack:check": "bun scripts/pack-check.ts"
+  },
+  "devDependencies": {
+    "@azdiffs/azure-devops": "workspace:*"
+  }
+}

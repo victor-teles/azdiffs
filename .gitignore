@@ -1,0 +1,11 @@
+node_modules
+dist
+dist-e2e
+.turbo
+.tanstack
+playwright-report
+test-results
+blob-report
+*.tgz
+*.local
+.DS_Store

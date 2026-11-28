@@ -1,0 +1,54 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "ui": "stream",
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "env": ["VITE_E2E"],
+      "outputs": ["dist/**"]
+    },
+    "azdiffs#build": {
+      "dependsOn": ["^build", "@azdiffs/web#build"],
+      "env": ["VITE_E2E"],
+      "outputs": ["dist/**"]
+    },
+    "build:e2e": {
+      "dependsOn": ["^build:e2e"],
+      "outputs": ["dist-e2e/**"]
+    },
+    "azdiffs#build:e2e": {
+      "dependsOn": ["^build:e2e", "@azdiffs/web#build:e2e"],
+      "outputs": ["dist-e2e/**"]
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true
+    },
+    "typecheck": {
+      "dependsOn": ["^typecheck"],
+      "outputs": []
+    },
+    "lint": {
+      "outputs": []
+    },
+    "//#lint:root": {
+      "inputs": ["*.json"],
+      "outputs": []
+    },
+    "test": {
+      "outputs": []
+    },
+    "e2e": {
+      "dependsOn": ["build:e2e"],
+      "cache": false
+    },
+    "@azdiffs/web#e2e": {
+      "dependsOn": ["build:e2e", "azdiffs#build:e2e"],
+      "cache": false
+    },
+    "pack:check": {
+      "dependsOn": ["build"],
+      "cache": false
+    }
+  }
+}

@@ -1,0 +1,222 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Conflicts tab mock</title>
+<style>
+  .stage{width:100%;overflow:hidden}
+  .app{
+    --canvas:#101010;--surface:#161616;--raised:#1c1c1c;--header:#1b1b1b;--code:#131313;
+    --hover:rgb(255 255 255/.05);--selected:rgb(255 255 255/.08);--border:rgb(255 255 255/.09);--border-strong:rgb(255 255 255/.15);
+    --fg:#ededed;--fg-strong:#fff;--muted:#a3a3a3;--accent:#4c8dff;--primary:#ededed;--primary-fg:#111;
+    --added:#7ee2b8;--deleted:#ff8a8a;--warning:#e7c36c;
+    --src:#6cb6ff;--src-bg:rgb(108 182 255/.10);--src-mark:rgb(108 182 255/.28);
+    --tgt:#d2a8ff;--tgt-bg:rgb(210 168 255/.10);--tgt-mark:rgb(210 168 255/.28);
+    width:1240px;transform-origin:0 0;background:var(--canvas);color:var(--fg);
+    font:13px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;border-radius:var(--radius,10px);overflow:hidden;
+    display:grid;grid-template-columns:272px 1fr;
+  }
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+  .muted{color:var(--muted)} .num{font-variant-numeric:tabular-nums}
+  /* sidebar */
+  .side{border-right:1px solid var(--border);display:flex;flex-direction:column}
+  .side-top{height:52px;display:flex;align-items:center;padding:0 14px;border-bottom:1px solid var(--border);gap:8px;color:var(--muted)}
+  .seg{margin:12px 12px 8px;background:var(--raised);border-radius:8px;padding:3px;display:flex;gap:2px}
+  .seg span{flex:1;text-align:center;padding:4px 0;border-radius:6px;color:var(--muted)}
+  .seg .on{background:var(--selected);color:var(--fg);box-shadow:0 0 0 1px var(--border-strong)}
+  .group{padding:10px 14px 4px;font-size:12px;color:var(--muted);display:flex;justify-content:space-between}
+  .row{display:grid;grid-template-columns:18px 1fr;gap:8px;padding:6px 14px;align-items:start}
+  .row.cur{background:var(--selected)}
+  .row b{font-weight:500;color:var(--fg)} .row small{display:block;color:var(--muted);font-size:12px}
+  .ic{width:14px;height:14px;border-radius:50%;margin-top:2px}
+  .ic.open{border:1.5px solid var(--warning)}
+  .ic.done{background:var(--added);position:relative}
+  .ic.done:after{content:"";position:absolute;left:4px;top:2px;width:4px;height:7px;border:solid #101010;border-width:0 2px 2px 0;transform:rotate(45deg)}
+  .ic.na{border:1.5px dashed var(--muted)}
+  /* main */
+  .main{display:flex;flex-direction:column;min-width:0}
+  .top{height:52px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px;padding:0 16px}
+  .crumb b{color:var(--fg-strong);font-weight:600}
+  .ring{display:flex;align-items:center;gap:8px;margin-left:auto;color:var(--fg)}
+  .btn{height:32px;padding:0 12px;border-radius:7px;display:inline-flex;align-items:center;gap:6px;background:var(--raised);border:1px solid var(--border);color:var(--fg);font-weight:500;white-space:nowrap}
+  .btn.ghost{background:transparent;border-color:transparent;color:var(--muted)}
+  .btn.primary{background:var(--primary);color:var(--primary-fg);border-color:transparent}
+  .btn.primary[disabled]{opacity:.45}
+  .btn.sm{height:28px;padding:0 10px;font-size:12.5px}
+  .btn.pick{background:var(--surface)}
+  .btn.pick.src.on{background:var(--src-bg);border-color:var(--src);color:var(--fg-strong)}
+  .btn.pick.on{background:var(--selected);border-color:var(--border-strong);color:var(--fg-strong)}
+  kbd{font:11px ui-monospace,Menlo,monospace;color:var(--muted);border:1px solid var(--border-strong);border-radius:4px;padding:0 4px;line-height:16px}
+  .chip{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:1px 8px 1px 6px;font:12px ui-monospace,Menlo,monospace}
+  .chip i{font-style:normal;font:600 10px Inter,sans-serif;width:16px;height:16px;border-radius:50%;display:grid;place-items:center;color:#101010}
+  .chip.src{background:var(--src-bg);color:var(--src)} .chip.src i{background:var(--src)}
+  .chip.tgt{background:var(--tgt-bg);color:var(--tgt)} .chip.tgt i{background:var(--tgt)}
+  .tag{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;font:600 10px Inter,sans-serif;color:#101010;flex:none}
+  .tag.src{background:var(--src)} .tag.tgt{background:var(--tgt)}
+  .content{padding:16px 20px 24px;display:flex;flex-direction:column;gap:12px}
+  .note{display:flex;gap:10px;align-items:flex-start;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+  .note .i{width:16px;height:16px;border-radius:50%;border:1.5px solid var(--accent);color:var(--accent);display:grid;place-items:center;font:700 10px Inter,system-ui,sans-serif;flex:none;margin-top:1px}
+  .card{background:var(--surface);border-radius:10px;box-shadow:0 0 0 1px var(--border);overflow:hidden}
+  .fh{height:44px;background:var(--header);display:flex;align-items:center;gap:10px;padding:0 10px 0 14px;border-bottom:1px solid var(--border)}
+  .fh b{font-weight:600;color:var(--fg-strong)}
+  .pill{border-radius:999px;padding:1px 8px;font-size:12px;background:var(--raised);color:var(--muted);border:1px solid var(--border)}
+  .pill.warn{color:var(--warning)}
+  .region{border-bottom:1px solid var(--border)}
+  .rh{display:flex;align-items:center;gap:10px;padding:8px 14px;color:var(--muted);font-size:12px}
+  .rh b{color:var(--fg);font-weight:500;font-size:13px}
+  .region.active{box-shadow:inset 0 0 0 2px var(--accent);border-radius:0}
+  .lines{background:var(--code)}
+  .ln{display:grid;grid-template-columns:44px 22px 1fr;align-items:center;min-height:24px}
+  .ln .n{color:var(--muted);text-align:right;padding-right:10px;font:11px ui-monospace,Menlo,monospace;opacity:.7}
+  .ln.src{background:var(--src-bg)} .ln.tgt{background:var(--tgt-bg)}
+  .ln.base{opacity:.55;text-decoration:line-through;text-decoration-color:rgb(255 255 255/.35)}
+  mark.s{background:var(--src-mark);color:inherit;border-radius:3px;padding:0 1px}
+  mark.t{background:var(--tgt-mark);color:inherit;border-radius:3px;padding:0 1px}
+  .cols{display:grid;grid-template-columns:1fr 1fr}
+  .cols>div+div{border-left:1px solid var(--border)}
+  .colh{display:flex;align-items:center;justify-content:space-between;padding:7px 12px;background:var(--surface);border-bottom:1px solid var(--border);font-size:12px;color:var(--muted)}
+  .cb{width:14px;height:14px;border-radius:4px;border:1.5px solid var(--border-strong);display:inline-grid;place-items:center}
+  .cb.on{border-color:transparent;position:relative}
+  .cb.on.s{background:var(--src)} .cb.on.t{background:var(--tgt)}
+  .cb.on:after{content:"";width:3px;height:7px;border:solid #101010;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg)}
+  .unch{color:var(--muted);font:11px Inter,system-ui,sans-serif;margin-left:8px}
+  .acts{display:flex;align-items:center;gap:8px;padding:10px 14px;flex-wrap:wrap}
+  .acts .sep{width:1px;height:20px;background:var(--border);margin:0 4px}
+  .res{margin:0 14px 14px;border-radius:8px;box-shadow:0 0 0 1px var(--border-strong);overflow:hidden}
+  .resh{display:flex;align-items:center;gap:8px;padding:6px 12px;background:var(--header);font-size:12px;color:var(--muted)}
+  .resh b{color:var(--fg);font-weight:600}
+  .ok{color:var(--added)}
+  .clean{display:flex;gap:8px;align-items:center;padding:8px 14px;color:var(--muted);font-size:12px;background:var(--canvas)}
+  .ff{display:flex;align-items:center;gap:12px;padding:10px 14px;background:var(--header);border-top:1px solid var(--border)}
+  .keys{display:flex;gap:14px;color:var(--muted);font-size:12px;flex-wrap:wrap}
+  .lower{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .choice{display:grid;grid-template-columns:18px 1fr;gap:10px;padding:12px;border-radius:8px;border:1px solid var(--border);background:var(--canvas)}
+  .choice.on{border-color:var(--border-strong);background:var(--selected)}
+  .radio{width:16px;height:16px;border-radius:50%;border:1.5px solid var(--border-strong);margin-top:1px}
+  .radio.on{border:5px solid var(--fg-strong)}
+  .done-box{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:18px}
+  .big{font-size:16px;font-weight:600;color:var(--fg-strong)}
+  .caption{font:600 11px Inter,system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:2px 0 -4px}
+</style></head>
+<body>
+<div class="stage" id="stage"><div class="app" id="app">
+  <!-- Sidebar -->
+  <aside class="side">
+    <div class="side-top">← <span>Back</span></div>
+    <div class="seg"><span>Files 6</span><span>Commits 1</span><span class="on">Conflicts 5</span></div>
+    <div class="group"><span>To resolve</span><span class="num">4</span></div>
+    <div class="row cur"><span class="ic open"></span><div><b>app.config</b><small>Both changed · 1 of 2 left</small></div></div>
+    <div class="row"><span class="ic open"></span><div><b>windows.txt</b><small>Both changed · 1 conflict</small></div></div>
+    <div class="row"><span class="ic open"></span><div><b>CHANGELOG.md</b><small>Added on both</small></div></div>
+    <div class="row"><span class="ic open"></span><div><b>old-notes.txt</b><small>Deleted in feature, changed in dev</small></div></div>
+    <div class="group"><span>Resolved</span><span class="num">1</span></div>
+    <div class="row"><span class="ic done"></span><div><b>legacy.txt</b><small>Kept feature's version · you</small></div></div>
+    <div class="group"><span>Resolve in Azure DevOps</span><span class="num">1</span></div>
+    <div class="row"><span class="ic na"></span><div><b>notes/a.txt</b><small>Renamed differently on each side</small></div></div>
+  </aside>
+
+  <!-- Main -->
+  <section class="main">
+    <div class="top">
+      <span class="crumb muted">teste / <b>Scratch: conflict scenarios</b> <span class="num">#33</span></span>
+      <span class="chip tgt"><i>D</i>scratch/dev</span><span class="muted">←</span><span class="chip src"><i>F</i>scratch/feature</span>
+      <span class="ring">
+        <svg width="18" height="18" viewBox="0 0 18 18"><circle cx="9" cy="9" r="7" fill="none" stroke="rgb(255 255 255/.15)" stroke-width="2.5"/><circle cx="9" cy="9" r="7" fill="none" stroke="#7ee2b8" stroke-width="2.5" stroke-dasharray="8.8 44" transform="rotate(-90 9 9)" stroke-linecap="round"/></svg>
+        <span class="num">1 / 5 resolved</span></span>
+      <span class="btn sm">Complete ▾</span>
+    </div>
+
+    <div class="content">
+      <div class="note"><span class="i">i</span><div>Your resolutions go into the merge into <span class="mono">scratch/dev</span> when this pull request completes. <span class="mono">scratch/feature</span> isn't changed, so the same conflict can come back if it merges anywhere else.</div></div>
+
+      <div class="card">
+        <div class="fh">
+          <span class="muted">⌄</span><b>app.config</b><span class="pill warn">Both changed</span>
+          <span class="muted num">Conflict 2 of 2 · 1 resolved</span>
+          <span style="margin-left:auto" class="btn ghost sm">Take whole file ▾</span>
+          <span class="btn ghost sm">Edit file</span>
+          <span class="btn primary sm" disabled title="1 conflict left">Mark resolved <kbd style="color:#555;border-color:#bbb">⌘↵</kbd></span>
+        </div>
+
+        <!-- region 1, resolved -->
+        <div class="region">
+          <div class="rh"><span class="ok">✓</span><b>Lines 2–3</b><span>Combined both changes</span><span style="margin-left:auto" class="btn ghost sm">Change</span></div>
+          <div class="lines mono">
+            <div class="ln src"><span class="n">2</span><span class="tag src">F</span><span>name=teste<mark class="s">-app</mark></span></div>
+            <div class="ln tgt"><span class="n">3</span><span class="tag tgt">D</span><span>log_level=<mark class="t">debug</mark></span></div>
+          </div>
+        </div>
+
+        <div class="clean"><span>⋯</span><span>1 line unchanged</span></div>
+
+        <!-- region 2, active -->
+        <div class="region active">
+          <div class="rh"><span style="color:var(--warning)">●</span><b>Lines 5–6</b><span>Both branches changed <span class="mono">api_url</span></span><span style="margin-left:auto" class="btn ghost sm">Show original <kbd>o</kbd></span></div>
+          <div class="cols">
+            <div>
+              <div class="colh"><span class="chip src"><i>F</i>scratch/feature</span><span>this pull request</span></div>
+              <div class="lines mono">
+                <div class="ln src"><span class="n"><span class="cb"></span></span><span class="tag src">F</span><span>api_url=https://api.example.com<mark class="s">/v2</mark></span></div>
+                <div class="ln src"><span class="n"><span class="cb on s"></span></span><span class="tag src">F</span><span>retries=<mark class="s">5</mark></span></div>
+              </div>
+            </div>
+            <div>
+              <div class="colh"><span class="chip tgt"><i>D</i>scratch/dev</span><span>target</span></div>
+              <div class="lines mono">
+                <div class="ln tgt"><span class="n"><span class="cb on t"></span></span><span class="tag tgt">D</span><span>api_url=https://<mark class="t">dev-</mark>api.example.com</span></div>
+                <div class="ln"><span class="n"></span><span></span><span class="muted">retries=3<span class="unch">unchanged</span></span></div>
+              </div>
+            </div>
+          </div>
+          <div class="acts">
+            <span class="btn sm pick">Use feature <kbd>1</kbd></span>
+            <span class="btn sm pick">Use dev <kbd>2</kbd></span>
+            <span class="btn sm pick">Use both <kbd>3</kbd></span>
+            <span class="btn sm pick on">Picked lines · 2</span>
+            <span class="sep"></span>
+            <span class="btn sm ghost">Edit result <kbd>e</kbd></span>
+            <span style="margin-left:auto" class="muted">Can't combine: both changed line 5</span>
+          </div>
+          <div class="res">
+            <div class="resh"><b>Result</b><span>· what scratch/dev gets</span><span style="margin-left:auto" class="btn ghost sm">Undo <kbd>⌘Z</kbd></span></div>
+            <div class="lines mono">
+              <div class="ln tgt"><span class="n">5</span><span class="tag tgt">D</span><span>api_url=https://dev-api.example.com</span></div>
+              <div class="ln src"><span class="n">6</span><span class="tag src">F</span><span>retries=5</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="clean"><span class="ok">✓</span><span>Line 9 merged cleanly from dev:</span><span class="mono">feature_flags=dev-banner</span></div>
+
+        <div class="ff">
+          <div class="keys"><span><kbd>n</kbd> <kbd>p</kbd> next / previous conflict</span><span><kbd>j</kbd> <kbd>k</kbd> files</span><span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> use feature / dev / both</span><span><kbd>space</kbd> pick line</span></div>
+          <span style="margin-left:auto" class="muted">Next: windows.txt →</span>
+        </div>
+      </div>
+
+      <div class="caption">Other states</div>
+      <div class="lower">
+        <div class="card">
+          <div class="fh"><b>old-notes.txt</b><span class="pill warn">Deleted in feature, changed in dev</span></div>
+          <div style="padding:12px;display:flex;flex-direction:column;gap:8px">
+            <div class="choice on"><span class="radio on"></span><div><b style="font-weight:500">Keep the file</b> <span class="chip tgt" style="margin-left:4px"><i>D</i>dev's version</span><div class="muted" style="font-size:12px;margin-top:2px">scratch/dev keeps old-notes.txt with <span class="mono">owner=team-dev</span></div></div></div>
+            <div class="choice"><span class="radio"></span><div><b style="font-weight:500">Delete the file</b> <span class="chip src" style="margin-left:4px"><i>F</i>as feature did</span><div class="muted" style="font-size:12px;margin-top:2px">scratch/dev loses dev's change to it</div></div></div>
+            <div style="display:flex;justify-content:flex-end"><span class="btn primary sm">Mark resolved</span></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="done-box">
+            <svg width="28" height="28" viewBox="0 0 28 28"><circle cx="14" cy="14" r="12" fill="none" stroke="#7ee2b8" stroke-width="2.5"/><path d="M8.5 14.5l3.8 3.8 7.5-8" fill="none" stroke="#7ee2b8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <div class="big">All 5 conflicts resolved</div>
+            <div class="muted">Azure DevOps merged again with your resolutions. No conflicts with <span class="mono">scratch/dev</span>.</div>
+            <div style="display:flex;gap:8px;margin-top:4px"><span class="btn primary">Complete</span><span class="btn">Review what dev gets</span></div>
+            <div class="muted" style="font-size:12px">Merge commit or squash only: rebase can't keep resolutions.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div></div>
+<script>
+  const s=document.getElementById('stage'),a=document.getElementById('app');
+  function fit(){const k=Math.min(1,s.clientWidth/1240);a.style.transform=`scale(${k})`;s.style.height=(a.offsetHeight*k)+'px'}
+  addEventListener('resize',fit);fit();
+</script>
+</body></html>

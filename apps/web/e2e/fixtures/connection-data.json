@@ -1,0 +1,17 @@
+{
+  "authenticatedUser": {
+    "id": "00000000-0000-4000-8000-00000000a11c",
+    "descriptor": "Microsoft.IdentityModel.Claims.ClaimsIdentity;fixture-tenant\\fixture.user@example.test",
+    "subjectDescriptor": "aad.fixture-subject",
+    "providerDisplayName": "Fixture User",
+    "isActive": true,
+    "properties": {
+      "Account": { "$type": "System.String", "$value": "fixture.user@example.test" }
+    },
+    "resourceVersion": 2,
+    "metaTypeId": 0
+  },
+  "instanceId": "00000000-0000-4000-8000-0000000001a5",
+  "deploymentId": "00000000-0000-4000-8000-0000000001a6",
+  "deploymentType": "hosted"
+}

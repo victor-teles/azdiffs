@@ -1,0 +1,17 @@
+{
+  "count": 2,
+  "value": [
+    {
+      "accountId": "00000000-0000-4000-8000-0000000000b1",
+      "accountUri": "https://vssps.dev.azure.com/fixture-org/",
+      "accountName": "fixture-org",
+      "properties": {}
+    },
+    {
+      "accountId": "00000000-0000-4000-8000-0000000000b2",
+      "accountUri": "https://vssps.dev.azure.com/second-fixture-org/",
+      "accountName": "second-fixture-org",
+      "properties": {}
+    }
+  ]
+}

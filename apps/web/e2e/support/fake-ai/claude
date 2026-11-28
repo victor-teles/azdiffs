@@ -1,0 +1,62 @@
+#!/usr/bin/env node
+// A stand-in for Claude Code, found on the PATH of an e2e server started with AI tools.
+// It refuses anything but the exact no-tools invocation azdiffs promises: the fixed
+// arguments, the prompt on stdin, an empty working directory and no AZDIFFS_* variable.
+// FAKE_CLAUDE_STATE names a JSON file: { "mode": "ok" | "slow", "runs": file counting
+// runs (one line each), "prompt": file receiving the last prompt, "pid": file receiving
+// the process id of a slow run }.
+import { appendFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+
+const args = process.argv.slice(2)
+if (args.length === 1 && args[0] === '--version') {
+  process.stdout.write('2.1.332 (Claude Code)\n')
+  process.exit(0)
+}
+
+const EXPECTED = [
+  '-p',
+  '--output-format',
+  'text',
+  '--tools',
+  '',
+  '--strict-mcp-config',
+  '--disable-slash-commands',
+  '--no-session-persistence',
+]
+const refuse = (message) => {
+  process.stderr.write(`fake claude: ${message}\n`)
+  process.exit(2)
+}
+if (JSON.stringify(args) !== JSON.stringify(EXPECTED)) refuse(`unexpected arguments ${JSON.stringify(args)}`)
+const leaked = Object.keys(process.env).filter((name) => /^AZDIFFS_/i.test(name))
+if (leaked.length > 0) refuse(`azdiffs variables reached the tool: ${leaked.join(', ')}`)
+if (readdirSync(process.cwd()).length > 0) refuse('the working directory is not empty')
+
+const state = JSON.parse(readFileSync(process.env.FAKE_CLAUDE_STATE ?? '', 'utf8'))
+let prompt = ''
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (chunk) => {
+  prompt += chunk
+})
+process.stdin.on('end', () => {
+  if (!prompt.includes('<pull_request>')) refuse('no prompt on stdin')
+  appendFileSync(state.runs, 'run\n')
+  writeFileSync(state.prompt, prompt)
+  const answer = [
+    '**In short:** Adds retry with backoff to the fixture client so brief network failures no longer fail a request.',
+    '',
+    '### What changed',
+    '- Failed requests are tried again, waiting longer each time.',
+    '- The retry count is configurable.',
+    '',
+    '### Worth a closer look',
+    '- **Possible bug** · `src/client/retry.ts:12`: a request that always fails might be retried forever when the count is 0.',
+    '',
+  ].join('\n')
+  if (state.mode === 'slow') {
+    writeFileSync(state.pid, String(process.pid))
+    setTimeout(() => process.stdout.write(answer), 60_000)
+    return
+  }
+  process.stdout.write(answer)
+})

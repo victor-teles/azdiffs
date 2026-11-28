@@ -1,0 +1,41 @@
+{
+  "name": "@azdiffs/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:e2e": "VITE_E2E=1 vite build --outDir dist-e2e",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.test.json",
+    "lint": "biome check .",
+    "e2e": "playwright test",
+    "test": "bun test src"
+  },
+  "dependencies": {
+    "@azdiffs/azure-devops": "workspace:*",
+    "@fontsource-variable/inter": "^5.3.0",
+    "@pierre/diffs": "^1.7.2",
+    "@pierre/theme": "^2.1.0",
+    "@pierre/trees": "^1.0.0",
+    "@shikijs/langs": "^4.6.0",
+    "@tanstack/react-query": "^5.108.4",
+    "@tanstack/react-router": "^1.170.46",
+    "diff": "^9.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "valibot": "^1.5.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/router-plugin": "^1.169.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.0"
+  }
+}

@@ -1,0 +1,380 @@
+// `POST /api/ai/tools` and `POST /api/ai/summary`: which AI tools are installed, and a
+// summary of a pull request update made by one of them. Both are guarded exactly like
+// `POST /api/token`: without the guard any website could spend the user's AI
+// subscription and send code to a provider. Results are kept in memory per update.
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { ApiRoute } from '../server.ts'
+import { isTokenRequestAllowed } from '../token-guard.ts'
+import { buildSummaryPrompt, type SkippedFile, type SkipReason } from './prompt.ts'
+import type { Summarizer } from './run-tool.ts'
+import { type AiToolId, type AiToolInfo, type DetectedTool, toolInfo } from './tools.ts'
+
+export const AI_TOOLS_PATH = '/api/ai/tools'
+export const AI_SUMMARY_PATH = '/api/ai/summary'
+
+export const MAX_SUMMARY_BODY_BYTES = 1024 * 1024
+/** The page trims the diff to this; the server refuses anything larger. */
+export const MAX_PATCH_BYTES = 300 * 1024
+const CACHE_LIMIT = 50
+
+const SKIP_REASONS: readonly SkipReason[] = [
+  'generated',
+  'binary',
+  'too-large',
+  'over-budget',
+  'unavailable',
+]
+
+export type SummaryErrorKind =
+  | 'invalid-request'
+  | 'tool-missing'
+  | 'too-large'
+  | 'busy'
+  | 'failed'
+  | 'not-signed-in'
+  | 'timeout'
+
+const ERROR_STATUS: Readonly<Record<SummaryErrorKind, number>> = {
+  'invalid-request': 400,
+  'tool-missing': 404,
+  'too-large': 413,
+  busy: 429,
+  failed: 502,
+  'not-signed-in': 502,
+  timeout: 504,
+}
+
+export interface AiToolsResponse {
+  tools: AiToolInfo[]
+}
+
+export interface SummaryCoverage {
+  included: number
+  total: number
+  skipped: Record<SkipReason, number>
+}
+
+/** A summary, as cached and as answered. */
+export interface SummaryResponse {
+  summary: string
+  tool: AiToolId
+  /** ISO 8601. */
+  generatedAt: string
+  iterationId: number
+  sourceCommit: string
+  coverage: SummaryCoverage
+}
+
+export interface SummaryRequest {
+  tool: string
+  pullRequest: { organization: string; project: string; repository: string; pullRequestId: number }
+  iterationId: number
+  sourceCommit: string
+  title: string
+  description: string
+  targetBranch: string
+  sourceBranch: string
+  patch: string
+  /** Files in the diff. */
+  includedFiles: number
+  skipped: SkippedFile[]
+  /** Answer from the cache only; never runs a tool. */
+  cachedOnly: boolean
+  /** Run again even when a summary of this update is cached. */
+  regenerate: boolean
+}
+
+export interface AiRoutesOptions {
+  launchKey: string
+  /** Installed tools (detected once, on first use). */
+  detectTools(): Promise<readonly DetectedTool[]>
+  summarize: Summarizer
+  now?: () => number
+}
+
+export function createAiRoutes(options: AiRoutesOptions): ApiRoute[] {
+  const cache = createSummaryCache(CACHE_LIMIT)
+  // One run at a time per server.
+  let running = false
+
+  const tools: ApiRoute = {
+    method: '*',
+    path: AI_TOOLS_PATH,
+    handle: async (request, response) => {
+      if (!guard(options.launchKey, request, response)) return
+      if ((await readBody(request, 1024)) === null) {
+        return send(response, 400, { error: 'invalid-request' })
+      }
+      const body: AiToolsResponse = { tools: (await options.detectTools()).map(toolInfo) }
+      return send(response, 200, body)
+    },
+  }
+
+  const summary: ApiRoute = {
+    method: '*',
+    path: AI_SUMMARY_PATH,
+    handle: async (request, response) => {
+      if (!guard(options.launchKey, request, response)) return
+      if (!/^application\/json\b/i.test(request.headers['content-type'] ?? '')) {
+        return fail(response, 'invalid-request')
+      }
+      const text = await readBody(request, MAX_SUMMARY_BODY_BYTES)
+      if (text === null) return fail(response, 'too-large')
+      const parsed = parseSummaryRequest(text)
+      if (parsed === 'invalid') return fail(response, 'invalid-request')
+      if (parsed === 'too-large') return fail(response, 'too-large')
+
+      const tool = (await options.detectTools()).find((candidate) => candidate.id === parsed.tool)
+      if (tool === undefined) return fail(response, 'tool-missing')
+
+      if (parsed.cachedOnly) {
+        return send(response, 200, cache.latest(parsed, tool.id) ?? { summary: null })
+      }
+      if (!parsed.regenerate) {
+        const cached = cache.exact(parsed, tool.id)
+        if (cached !== undefined) return send(response, 200, cached)
+      }
+      if (parsed.patch.length === 0) return fail(response, 'invalid-request')
+      if (running) return fail(response, 'busy')
+
+      running = true
+      // The page cancelled or went away: stop the tool.
+      const controller = new AbortController()
+      const onClose = (): void => {
+        if (!response.writableFinished) controller.abort()
+      }
+      response.once('close', onClose)
+      try {
+        const outcome = await options.summarize(tool, promptFor(parsed), controller.signal)
+        if (outcome.kind === 'error') {
+          if (outcome.error === 'aborted' || controller.signal.aborted) return
+          return fail(response, outcome.error)
+        }
+        const result: SummaryResponse = {
+          summary: outcome.text,
+          tool: tool.id,
+          generatedAt: new Date((options.now ?? Date.now)()).toISOString(),
+          iterationId: parsed.iterationId,
+          sourceCommit: parsed.sourceCommit,
+          coverage: coverageOf(parsed),
+        }
+        cache.set(parsed, tool.id, result)
+        if (controller.signal.aborted) return
+        return send(response, 200, result)
+      } finally {
+        running = false
+        response.off('close', onClose)
+      }
+    },
+  }
+
+  return [tools, summary]
+}
+
+function promptFor(request: SummaryRequest): string {
+  const { organization, project, repository } = request.pullRequest
+  return buildSummaryPrompt({
+    title: request.title,
+    description: request.description,
+    repository: `${organization}/${project}/${repository}`,
+    targetBranch: request.targetBranch,
+    sourceBranch: request.sourceBranch,
+    skipped: request.skipped,
+    patch: request.patch,
+  })
+}
+
+function coverageOf(request: SummaryRequest): SummaryCoverage {
+  const skipped = Object.fromEntries(SKIP_REASONS.map((reason) => [reason, 0])) as Record<
+    SkipReason,
+    number
+  >
+  for (const file of request.skipped) skipped[file.reason]++
+  return {
+    included: request.includedFiles,
+    total: request.includedFiles + request.skipped.length,
+    skipped,
+  }
+}
+
+// --- cache ----------------------------------------------------------------------
+
+interface SummaryCache {
+  exact(request: SummaryRequest, tool: AiToolId): SummaryResponse | undefined
+  /** This update's summary, else the newest of an earlier update (the page says it is stale). */
+  latest(request: SummaryRequest, tool: AiToolId): SummaryResponse | undefined
+  set(request: SummaryRequest, tool: AiToolId, value: SummaryResponse): void
+}
+
+function pullRequestKey(request: SummaryRequest, tool: AiToolId): string {
+  const { organization, project, repository, pullRequestId } = request.pullRequest
+  return JSON.stringify([tool, organization.toLowerCase(), project, repository, pullRequestId])
+}
+
+/** An update's content never changes, so the diff itself is not part of the key. */
+function updateKey(request: SummaryRequest, tool: AiToolId): string {
+  return `${pullRequestKey(request, tool)}:${request.iterationId}:${request.sourceCommit.toLowerCase()}`
+}
+
+function createSummaryCache(limit: number): SummaryCache {
+  const entries = new Map<string, { pullRequest: string; value: SummaryResponse }>()
+  return {
+    exact: (request, tool) => entries.get(updateKey(request, tool))?.value,
+    latest(request, tool) {
+      const exact = entries.get(updateKey(request, tool))
+      if (exact !== undefined) return exact.value
+      const pullRequest = pullRequestKey(request, tool)
+      let newest: SummaryResponse | undefined
+      for (const entry of entries.values()) {
+        if (entry.pullRequest !== pullRequest) continue
+        if (entry.value.iterationId > request.iterationId) continue
+        if (newest === undefined || entry.value.iterationId > newest.iterationId) {
+          newest = entry.value
+        }
+      }
+      return newest
+    },
+    set(request, tool, value) {
+      const key = updateKey(request, tool)
+      entries.delete(key)
+      entries.set(key, { pullRequest: pullRequestKey(request, tool), value })
+      while (entries.size > limit) {
+        const oldest = entries.keys().next().value
+        if (oldest === undefined) break
+        entries.delete(oldest)
+      }
+    },
+  }
+}
+
+// --- request parsing --------------------------------------------------------------
+
+const MAX_NAME = 256
+const MAX_TITLE = 1024
+const MAX_DESCRIPTION = 64 * 1024
+const MAX_BRANCH = 1024
+const MAX_PATH = 4096
+const MAX_SKIPPED = 20_000
+const COMMIT = /^[0-9a-f]{40}$/i
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function text(value: unknown, max: number, min = 0): value is string {
+  return typeof value === 'string' && value.length >= min && value.length <= max
+}
+
+function count(value: unknown, min: number): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= min
+}
+
+function flag(value: unknown): boolean | null {
+  if (value === undefined) return false
+  return typeof value === 'boolean' ? value : null
+}
+
+/** The request, or why it is refused. Types and lengths are checked field by field. */
+export function parseSummaryRequest(raw: string): SummaryRequest | 'invalid' | 'too-large' {
+  let body: unknown
+  try {
+    body = JSON.parse(raw)
+  } catch {
+    return 'invalid'
+  }
+  if (!isRecord(body) || !isRecord(body.pullRequest)) return 'invalid'
+  const pr = body.pullRequest
+  const cachedOnly = flag(body.cachedOnly)
+  const regenerate = flag(body.regenerate)
+  if (
+    !text(body.tool, 32, 1) ||
+    !text(pr.organization, MAX_NAME, 1) ||
+    !text(pr.project, MAX_NAME, 1) ||
+    !text(pr.repository, MAX_NAME, 1) ||
+    !count(pr.pullRequestId, 1) ||
+    !count(body.iterationId, 1) ||
+    typeof body.sourceCommit !== 'string' ||
+    !COMMIT.test(body.sourceCommit) ||
+    !text(body.title, MAX_TITLE) ||
+    !text(body.description, MAX_DESCRIPTION) ||
+    !text(body.targetBranch, MAX_BRANCH) ||
+    !text(body.sourceBranch, MAX_BRANCH) ||
+    typeof body.patch !== 'string' ||
+    !count(body.includedFiles, 0) ||
+    !Array.isArray(body.skipped) ||
+    body.skipped.length > MAX_SKIPPED ||
+    cachedOnly === null ||
+    regenerate === null
+  ) {
+    return 'invalid'
+  }
+  const skipped: SkippedFile[] = []
+  for (const entry of body.skipped as unknown[]) {
+    if (!isRecord(entry) || !text(entry.path, MAX_PATH, 1)) return 'invalid'
+    const reason = SKIP_REASONS.find((candidate) => candidate === entry.reason)
+    if (reason === undefined) return 'invalid'
+    skipped.push({ path: entry.path, reason })
+  }
+  if (Buffer.byteLength(body.patch, 'utf8') > MAX_PATCH_BYTES) return 'too-large'
+  return {
+    tool: body.tool,
+    pullRequest: {
+      organization: pr.organization,
+      project: pr.project,
+      repository: pr.repository,
+      pullRequestId: pr.pullRequestId,
+    },
+    iterationId: body.iterationId,
+    sourceCommit: body.sourceCommit,
+    title: body.title,
+    description: body.description,
+    targetBranch: body.targetBranch,
+    sourceBranch: body.sourceBranch,
+    patch: body.patch,
+    includedFiles: body.includedFiles,
+    skipped,
+    cachedOnly,
+    regenerate,
+  }
+}
+
+// --- transport ----------------------------------------------------------------------
+
+/** The same empty `403` as `/api/token` for anything failing the guard. */
+function guard(launchKey: string, request: IncomingMessage, response: ServerResponse): boolean {
+  if (isTokenRequestAllowed(request.method, request.headers, launchKey)) return true
+  response.writeHead(403, { 'Cache-Control': 'no-store', 'Content-Length': 0 })
+  response.end()
+  request.resume()
+  return false
+}
+
+/** The body as text, or null when it is larger than `maxBytes` (read to the end either way). */
+function readBody(request: IncomingMessage, maxBytes: number): Promise<string | null> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = []
+    let size = 0
+    request.on('data', (chunk: Buffer) => {
+      size += chunk.length
+      if (size <= maxBytes) chunks.push(chunk)
+    })
+    request.once('end', () =>
+      resolve(size > maxBytes ? null : Buffer.concat(chunks).toString('utf8')),
+    )
+    request.once('error', reject)
+  })
+}
+
+function fail(response: ServerResponse, error: SummaryErrorKind): void {
+  send(response, ERROR_STATUS[error], { error })
+}
+
+function send(response: ServerResponse, status: number, body: unknown): void {
+  const payload = JSON.stringify(body)
+  response.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(payload),
+    'Cache-Control': 'no-store',
+  })
+  response.end(payload)
+}

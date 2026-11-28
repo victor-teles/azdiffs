@@ -1,0 +1,29 @@
+{
+  "name": "azdiffs-monorepo",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.4",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "start": "node apps/cli/dist/cli.js",
+    "typecheck": "turbo run typecheck",
+    "lint": "turbo run lint lint:root",
+    "lint:fix": "biome check --write .",
+    "test": "turbo run test",
+    "e2e": "turbo run e2e",
+    "pack:check": "turbo run pack:check",
+    "lint:root": "biome check biome.json package.json turbo.json tsconfig.base.json"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "@types/bun": "^1.4.5",
+    "@types/node": "^20",
+    "turbo": "^2.11.13",
+    "typescript": "^7.0.2"
+  }
+}

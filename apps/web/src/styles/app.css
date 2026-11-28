@@ -1,0 +1,242 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens (see .factory/design/DESIGN.md). Dark is the default look; light follows
+ * prefers-color-scheme. A quiet, dense developer tool in the spirit of Million Review,
+ * DiffsHub and pulls.review: near-black canvas, hairline borders, neutral surfaces, one
+ * blue accent for focus and selection only, mint/red for additions/deletions.
+ */
+:root {
+  color-scheme: dark;
+  --azd-canvas: #101010;
+  --azd-sidebar: #101010;
+  --azd-surface: #161616;
+  --azd-raised: #1c1c1c;
+  --azd-header: #1b1b1b;
+  --azd-code: #131313;
+  --azd-hover: rgb(255 255 255 / 0.05);
+  --azd-selected: rgb(255 255 255 / 0.08);
+  --azd-border: rgb(255 255 255 / 0.09);
+  --azd-border-strong: rgb(255 255 255 / 0.15);
+  --azd-fg: #ededed;
+  --azd-fg-strong: #ffffff;
+  --azd-muted: #a3a3a3;
+  --azd-accent: #4c8dff;
+  --azd-accent-fg: #ffffff;
+  --azd-focus: #4c8dff;
+  --azd-primary: #ededed;
+  --azd-primary-fg: #111111;
+  --azd-danger: #ff8a8a;
+  --azd-added: #7ee2b8;
+  --azd-deleted: #ff8a8a;
+  --azd-modified: #e7c36c;
+  --azd-renamed: #c3a6ff;
+  --azd-warning: #e7c36c;
+  --azd-shadow: 0 8px 24px rgb(0 0 0 / 0.45), 0 0 0 1px rgb(255 255 255 / 0.08);
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --azd-canvas: #ffffff;
+    --azd-sidebar: #fafafa;
+    --azd-surface: #ffffff;
+    --azd-raised: #f4f4f5;
+    --azd-header: #f7f7f8;
+    --azd-code: #ffffff;
+    --azd-hover: rgb(0 0 0 / 0.04);
+    --azd-selected: rgb(0 0 0 / 0.06);
+    --azd-border: rgb(0 0 0 / 0.1);
+    --azd-border-strong: rgb(0 0 0 / 0.16);
+    --azd-fg: #18181b;
+    --azd-fg-strong: #09090b;
+    --azd-muted: #5f5f66;
+    --azd-accent: #2563eb;
+    --azd-accent-fg: #ffffff;
+    --azd-focus: #2563eb;
+    --azd-primary: #18181b;
+    --azd-primary-fg: #ffffff;
+    --azd-danger: #c0392b;
+    --azd-added: #13784f;
+    --azd-deleted: #c23434;
+    --azd-modified: #8a5d00;
+    --azd-renamed: #6d45c2;
+    --azd-warning: #8a5d00;
+    --azd-shadow: 0 8px 24px rgb(0 0 0 / 0.12), 0 0 0 1px rgb(0 0 0 / 0.08);
+  }
+}
+
+@theme inline {
+  --color-canvas: var(--azd-canvas);
+  --color-sidebar: var(--azd-sidebar);
+  --color-surface: var(--azd-surface);
+  --color-raised: var(--azd-raised);
+  --color-header: var(--azd-header);
+  --color-hover: var(--azd-hover);
+  --color-selected: var(--azd-selected);
+  --color-border: var(--azd-border);
+  --color-border-strong: var(--azd-border-strong);
+  --color-fg: var(--azd-fg);
+  --color-fg-strong: var(--azd-fg-strong);
+  --color-muted: var(--azd-muted);
+  --color-accent: var(--azd-accent);
+  --color-accent-fg: var(--azd-accent-fg);
+  --color-primary: var(--azd-primary);
+  --color-primary-fg: var(--azd-primary-fg);
+  --color-danger: var(--azd-danger);
+  --color-added: var(--azd-added);
+  --color-deleted: var(--azd-deleted);
+  --color-modified: var(--azd-modified);
+  --color-renamed: var(--azd-renamed);
+  --color-warning: var(--azd-warning);
+  --font-sans:
+    "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono:
+    ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --radius-card: 10px;
+  --radius-control: 7px;
+}
+
+@layer base {
+  html,
+  body,
+  #app {
+    height: 100%;
+  }
+
+  body {
+    background: var(--color-canvas);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    font-feature-settings: "cv11", "ss03";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--azd-focus);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--azd-accent) 35%, transparent);
+  }
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--azd-accent);
+  }
+}
+
+@layer components {
+  /* Markdown from Azure DevOps: spacing that Tailwind's reset removes. */
+  .azd-markdown {
+    overflow-wrap: anywhere;
+  }
+  .azd-markdown > * + * {
+    margin-top: 0.6em;
+  }
+  .azd-markdown ul {
+    list-style: disc;
+    padding-left: 1.4rem;
+  }
+  .azd-markdown ol {
+    list-style: decimal;
+    padding-left: 1.4rem;
+  }
+  .azd-markdown li + li {
+    margin-top: 0.25em;
+  }
+  .azd-markdown blockquote {
+    border-left: 2px solid var(--color-border-strong);
+    padding-left: 0.75rem;
+    color: var(--color-muted);
+  }
+  .azd-markdown h1,
+  .azd-markdown h2,
+  .azd-markdown h3,
+  .azd-markdown h4 {
+    font-weight: 600;
+    color: var(--color-fg-strong);
+    line-height: 1.3;
+  }
+  .azd-markdown h1 {
+    font-size: 1.25em;
+  }
+  .azd-markdown h2 {
+    font-size: 1.125em;
+  }
+  .azd-markdown > :is(h1, h2, h3, h4):not(:first-child) {
+    margin-top: 1.1em;
+  }
+  .azd-markdown hr {
+    border-color: var(--color-border);
+  }
+  .azd-markdown code {
+    font-family: var(--font-mono);
+    font-size: 0.86em;
+    border-radius: 4px;
+    background: var(--color-raised);
+    padding: 0.1em 0.35em;
+  }
+  .azd-markdown pre {
+    overflow-x: auto;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: var(--color-raised);
+    padding: 0.6rem 0.75rem;
+  }
+  .azd-markdown pre code {
+    background: none;
+    padding: 0;
+  }
+  .azd-markdown a {
+    color: var(--color-accent);
+  }
+  .azd-markdown a:hover {
+    text-decoration: underline;
+  }
+
+  /* Annotations render inside the diff, which sets a monospace font. */
+  .azd-annotation {
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.5;
+    white-space: normal;
+  }
+
+  /*
+   * Each file of the diff is a card. Outline and shadow only: a border would change the
+   * item's height, which the virtualized diff computes itself.
+   */
+  .azd-code-view diffs-container {
+    border-radius: var(--radius-card);
+    box-shadow: 0 0 0 1px var(--azd-border);
+    overflow: clip;
+    --diffs-header-font-family: var(--font-sans);
+  }
+
+  .azd-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: var(--azd-border-strong) transparent;
+  }
+
+  .azd-pulse {
+    animation: azd-pulse 1.4s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .azd-pulse {
+      animation: none;
+    }
+  }
+
+  @keyframes azd-pulse {
+    50% {
+      opacity: 0.45;
+    }
+  }
+}

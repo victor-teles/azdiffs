@@ -1,0 +1,23 @@
+import { createFileRoute } from '@tanstack/react-router'
+import { FilesView } from '../features/pr-files/components/files-view.tsx'
+import { validateFilesSearch } from '../features/pr-files/files-search.ts'
+
+export const Route = createFileRoute(
+  '/$organization/_git/$repository/pullrequest/$pullRequestId/files',
+)({
+  validateSearch: validateFilesSearch,
+  component: FilesRoute,
+})
+
+function FilesRoute() {
+  const { organization, repository, pullRequestId } = Route.useParams()
+  const { since } = Route.useSearch()
+  const navigate = Route.useNavigate()
+  return (
+    <FilesView
+      location={{ organization, project: repository, repository, pullRequestId }}
+      since={since ?? null}
+      onSinceChange={(next) => void navigate({ search: next === null ? {} : { since: next } })}
+    />
+  )
+}

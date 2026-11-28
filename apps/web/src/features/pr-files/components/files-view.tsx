@@ -1,0 +1,959 @@
+// Review mode (the Files page): the review sidebar with the file tree on the left, every
+// changed file as a card in one virtualized diff on the right, comment threads in place, and
+// composers for new ones (gutter `+`, a line selection and `c`, or "Comment on file"). The
+// same workspace shows a single commit's diff read-only: no threads, composers, viewed state
+// or comparison picker.
+import { isAzureDevOpsError, type PullRequest, pullRequestWebUrl } from '@azdiffs/azure-devops'
+import {
+  CodeView,
+  type CodeViewHandle,
+  type CodeViewReactOptions,
+  type SelectedLineRange,
+} from '@pierre/diffs/react'
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  type PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
+import { AppFrame, PageMessage } from '../../../app/shell.tsx'
+import { IconButton, LineCounts } from '../../../components/ui/controls.tsx'
+import { SearchIcon, SidebarIcon } from '../../../components/ui/icons.tsx'
+import { DIFF_THEME, DIFF_UNSAFE_CSS } from '../../../lib/diffs/worker-pool.tsx'
+import type { ComposerAnchor } from '../../pr-review/anchors.ts'
+import {
+  type ReviewComparison,
+  ReviewProvider,
+  useReviewController,
+} from '../../pr-review/review-controller.tsx'
+import { useReviewUi } from '../../pr-review/review-store.ts'
+import {
+  SuggestionProvider,
+  useSuggestionEnvironment,
+} from '../../pr-review/suggestion-context.tsx'
+import {
+  PullRequestInboxSidebar,
+  PullRequestTopBar,
+  usePullRequestPage,
+} from '../../pull-request/pull-request-layout.tsx'
+import type { PullRequestLocation } from '../../pull-request/queries.ts'
+import { isSessionError } from '../../session/session-error.ts'
+import { SessionProblem } from '../../session/sign-in-state.tsx'
+import { installAnnotationResizeFix } from '../annotation-resize-fix.ts'
+import type { ChangedFile, ChangeSet } from '../change-set.ts'
+import {
+  COLLAPSED_CONTEXT_THRESHOLD,
+  type DiffAnnotation,
+  type DiffItem,
+  firstChangedLine,
+  lineTextOf,
+} from '../diff-items.ts'
+import { rememberTotals, totalsKey } from '../diff-totals-cache.ts'
+import { isGeneratedFile } from '../generated-files.ts'
+import { useShortcuts } from '../keyboard.ts'
+import {
+  type Comparison,
+  type FilesScope,
+  useChangeSet,
+  useIterations,
+  useThreads,
+} from '../queries.ts'
+import { type DiffSide, normalizeSelection, type SelectedLines } from '../thread-anchors.ts'
+import { useDiffItems } from '../use-diff-items.ts'
+import { useFileContents } from '../use-file-contents.ts'
+import { PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, updateViewState, useViewState } from '../view-state.ts'
+import { createViewedStore, type KeyValueStorage } from '../viewed-store.ts'
+import { AnnotationView } from './annotations.tsx'
+import { FILE_HEADER_HEIGHT, FileCardHeader } from './file-header.tsx'
+import { FileTreePanel, type TreeStats } from './file-tree-panel.tsx'
+import { ReviewSidebar, type SidebarPanel } from './review-sidebar.tsx'
+import { ShortcutHelp } from './shortcut-help.tsx'
+import { ViewOptions } from './view-options.tsx'
+import { ViewedProgress } from './viewed-progress.tsx'
+
+installAnnotationResizeFix()
+
+export interface FilesViewProps {
+  location: PullRequestLocation
+  /** `?since=k`: compare with update k instead of the merge base. */
+  since: number | null
+  onSinceChange(since: number | null): void
+}
+
+/** Where the workspace's files come from. */
+export type DiffSource =
+  | {
+      kind: 'pull-request'
+      since: number | null
+      onSinceChange(since: number | null): void
+    }
+  | {
+      /** One commit against its first parent: read-only. */
+      kind: 'commit'
+      commitId: string
+      changeSet: ChangeSet | undefined
+      error: unknown
+      retry(): void
+      /** Shown above the toolbar (which commit this is, a way back). */
+      banner: ReactNode
+    }
+
+export function FilesView({ since, onSinceChange, location }: FilesViewProps) {
+  const { pullRequest } = usePullRequestPage()
+  if (!pullRequest.supportsIterations) {
+    return (
+      <AppFrame
+        sidebarLabel="Inbox"
+        sidebar={<PullRequestInboxSidebar location={location} />}
+        topBar={<PullRequestTopBar mode="review" />}
+      >
+        <PageMessage title="This pull request has no updates to compare">
+          <p>
+            Azure DevOps reports that this pull request does not support iterations, so its changed
+            files cannot be listed. Open it in Azure DevOps instead.
+          </p>
+        </PageMessage>
+      </AppFrame>
+    )
+  }
+  return (
+    <FilesWorkspace
+      key={`${pullRequest.repository.id}:${pullRequest.pullRequestId}`}
+      location={location}
+      pullRequest={pullRequest}
+      source={{ kind: 'pull-request', since, onSinceChange }}
+    />
+  )
+}
+
+function localStorageOrNull(): KeyValueStorage | null {
+  try {
+    return globalThis.localStorage ?? null
+  } catch {
+    return null
+  }
+}
+
+/** Whether an error means "sign in again" rather than "this request failed". */
+function isSignInProblem(error: unknown): boolean {
+  return isSessionError(error) || isAzureDevOpsError(error, 'unauthorized')
+}
+
+/** Files ahead of the one on screen whose contents load first. */
+const LOOKAHEAD = 6
+
+export interface FilesWorkspaceProps {
+  location: PullRequestLocation
+  pullRequest: PullRequest
+  source: DiffSource
+}
+
+/** The diff surface: a pull request comparison (Files tab) or one commit (read-only). */
+export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspaceProps) {
+  const readOnly = source.kind === 'commit'
+  const since = source.kind === 'pull-request' ? source.since : null
+  const scope = useMemo<FilesScope>(
+    () => ({
+      organization: location.organization,
+      project: location.project,
+      repositoryId: pullRequest.repository.id,
+      pullRequestId: location.pullRequestId,
+    }),
+    [location.organization, location.project, location.pullRequestId, pullRequest.repository.id],
+  )
+  // A commit's diff needs no iterations, comparison or threads.
+  const prScope = readOnly ? null : scope
+  const iterations = useIterations(prScope)
+  const comparison = useMemo<Comparison | null>(() => {
+    const list = iterations.data
+    const latest = list?.at(-1)
+    if (list === undefined || latest === undefined) return null
+    const earlier =
+      since !== null && since < latest.id
+        ? (list.find((entry) => entry.id === since) ?? null)
+        : null
+    return { iteration: latest, since: earlier }
+  }, [iterations.data, since])
+  const changeSet = useChangeSet(prScope, comparison)
+  const threads = useThreads(prScope, comparison)
+  const changeSetData = source.kind === 'commit' ? source.changeSet : changeSet.data
+  const contents = useFileContents(scope, changeSetData ?? null)
+  const view = useViewState()
+
+  const viewedStore = useMemo(
+    () =>
+      createViewedStore(localStorageOrNull(), {
+        organization: scope.organization,
+        repositoryId: scope.repositoryId,
+        pullRequestId: scope.pullRequestId,
+      }),
+    [scope],
+  )
+  const viewedRevision = useSyncExternalStore(viewedStore.subscribe, viewedStore.revision)
+  const files = useMemo(() => changeSetData?.files ?? [], [changeSetData])
+
+  const itemsRef = useRef<DiffItem[]>([])
+  const reviewComparison = useMemo<ReviewComparison | null>(
+    () =>
+      comparison === null
+        ? null
+        : { iteration: comparison.iteration.id, since: comparison.since?.id ?? 0 },
+    [comparison],
+  )
+  const lineText = useCallback((path: string, side: DiffSide, line: number) => {
+    const item = itemsRef.current.find((entry) => entry.id === path)
+    return item === undefined ? null : lineTextOf(item.fileDiff, side, line)
+  }, [])
+  const review = useReviewController({
+    scope,
+    comparison: reviewComparison,
+    repositoryName: pullRequest.repository.name,
+    files,
+    lineText,
+  })
+  const suggestions = useSuggestionEnvironment({
+    scope,
+    location,
+    pullRequest,
+    latest: comparison?.iteration ?? null,
+    since: comparison?.since?.id ?? null,
+    lineText,
+    review,
+  })
+  const composers = useReviewUi(review.store, (state) => state.composers)
+  // A file with an open composer stays expanded (unless the reviewer collapses it).
+  const composerPaths = useMemo(
+    () => new Set(composers.map((entry) => entry.anchor.path)),
+    [composers],
+  )
+  // biome-ignore lint/correctness/useExhaustiveDependencies: viewedRevision signals a change in the store.
+  const viewed = useMemo(
+    () =>
+      readOnly
+        ? new Set<string>()
+        : new Set(files.filter((file) => viewedStore.isViewed(file)).map((file) => file.path)),
+    [files, viewedStore, viewedRevision, readOnly],
+  )
+  const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(() => new Map())
+  useEffect(() => {
+    if (changeSetData !== undefined) setOverrides(new Map())
+  }, [changeSetData])
+  const isCollapsed = useCallback(
+    (file: ChangedFile) =>
+      overrides.get(file.path) ??
+      (!composerPaths.has(file.path) && (viewed.has(file.path) || isGeneratedFile(file.path))),
+    [overrides, viewed, composerPaths],
+  )
+
+  const [currentPath, setCurrentPath] = useState<string | null>(null)
+  const current = currentPath ?? files[0]?.path ?? null
+  const priority = useMemo(() => {
+    const index = Math.max(
+      0,
+      files.findIndex((file) => file.path === current),
+    )
+    return files.slice(index, index + LOOKAHEAD).map((file) => file.path)
+  }, [files, current])
+  const { prioritize } = contents
+  useEffect(() => prioritize(priority), [prioritize, priority])
+
+  const { items, summaries, ready } = useDiffItems({
+    changeSet: changeSetData ?? null,
+    sides: contents.sides,
+    threads: threads.data,
+    filter: view.commentFilter,
+    collapsed: isCollapsed,
+    priority,
+    composers,
+  })
+
+  const handle = useRef<CodeViewHandle<DiffAnnotation, undefined>>(null)
+  itemsRef.current = items
+  const filterRef = useRef<HTMLInputElement>(null)
+  const [filter, setFilter] = useState('')
+  const [helpOpen, setHelpOpen] = useState(false)
+  const [panel, setPanel] = useState<SidebarPanel>('files')
+
+  // A file the reviewer jumped to stays current while it is on screen, even when it cannot
+  // reach the top (the last files of the diff).
+  const pinned = useRef<string | null>(null)
+  const scroller = useRef<HTMLDivElement | null>(null)
+  const scrollToFile = useCallback(
+    (path: string) => {
+      pinned.current = path
+      setCurrentPath(path)
+      prioritize([path])
+      handle.current?.scrollTo({ type: 'item', id: path, align: 'start' })
+    },
+    [prioritize],
+  )
+
+  // Which file is at the top of the diff: binary search over the item offsets.
+  const scrollFrame = useRef<number | null>(null)
+  const onScroll = useCallback(
+    (scrollTop: number, viewer: { getTopForItem(id: string): number | undefined }) => {
+      if (scrollFrame.current !== null) return
+      scrollFrame.current = requestAnimationFrame(() => {
+        scrollFrame.current = null
+        const list = itemsRef.current
+        if (pinned.current !== null) {
+          const top = viewer.getTopForItem(pinned.current)
+          const height = scroller.current?.clientHeight ?? 0
+          if (top !== undefined && top >= scrollTop - 4 && top < scrollTop + height) return
+          pinned.current = null
+        }
+        let low = 0
+        let high = list.length - 1
+        let found = 0
+        while (low <= high) {
+          const middle = (low + high) >> 1
+          const top = viewer.getTopForItem(list[middle]?.id ?? '')
+          if (top !== undefined && top <= scrollTop + 4) {
+            found = middle
+            low = middle + 1
+          } else {
+            high = middle - 1
+          }
+        }
+        const path = list[found]?.id
+        if (path !== undefined) setCurrentPath((previous) => (previous === path ? previous : path))
+      })
+    },
+    [],
+  )
+  useEffect(
+    () => () => {
+      if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current)
+    },
+    [],
+  )
+
+  const setCollapsed = useCallback((path: string, value: boolean) => {
+    setOverrides((previous) => new Map(previous).set(path, value))
+  }, [])
+
+  /**
+   * Viewed collapses the file to its header in place (unviewed expands it). The scroll stays
+   * anchored to the card: if its header was stuck at the top (the reviewer was inside the
+   * file), the collapsed card is brought to the top, so the next file's header sits right
+   * under it, where the body was. Nothing else scrolls; the next file becomes current.
+   */
+  const setViewed = useCallback(
+    (file: ChangedFile, value: boolean) => {
+      const top = handle.current?.getInstance()?.getTopForItem(file.path)
+      const scrollTop = scroller.current?.scrollTop ?? 0
+      viewedStore.setViewed(file, value)
+      setOverrides((previous) => {
+        const next = new Map(previous)
+        next.delete(file.path)
+        return next
+      })
+      if (!value) return
+      if (top !== undefined && top < scrollTop) {
+        requestAnimationFrame(() =>
+          handle.current?.scrollTo({ type: 'item', id: file.path, align: 'start' }),
+        )
+      }
+      const index = files.findIndex((entry) => entry.path === file.path)
+      const next = files[index + 1]
+      if (next !== undefined) {
+        pinned.current = next.path
+        setCurrentPath(next.path)
+      }
+    },
+    [viewedStore, files],
+  )
+
+  const threadCursor = useRef<number | null>(null)
+  const goToThread = useCallback(
+    (direction: 1 | -1) => {
+      const targets: { id: string; lineNumber: number; side: 'additions' | 'deletions' }[] = []
+      for (const item of itemsRef.current) {
+        const annotations = [...(item.annotations ?? [])].sort(
+          (a, b) => a.lineNumber - b.lineNumber,
+        )
+        for (const annotation of annotations) {
+          const data = annotation.metadata
+          const hasThreads =
+            data.kind === 'threads' ||
+            (data.kind === 'file' && (data.threads.length > 0 || data.offDiff.length > 0))
+          if (hasThreads)
+            targets.push({ id: item.id, lineNumber: annotation.lineNumber, side: annotation.side })
+        }
+      }
+      if (targets.length === 0) return
+      let cursor = threadCursor.current
+      if (cursor === null || targets[cursor]?.id !== current) {
+        const order = itemsRef.current.findIndex((item) => item.id === current)
+        const firstHere = targets.findIndex(
+          (target) => itemsRef.current.findIndex((item) => item.id === target.id) >= order,
+        )
+        cursor =
+          direction === 1
+            ? (firstHere === -1 ? targets.length : firstHere) - 1
+            : firstHere === -1
+              ? targets.length
+              : firstHere
+      }
+      const nextIndex = Math.min(targets.length - 1, Math.max(0, cursor + direction))
+      threadCursor.current = nextIndex
+      const target = targets[nextIndex]
+      if (target === undefined) return
+      pinned.current = target.id
+      setCurrentPath(target.id)
+      const item = itemsRef.current.find((entry) => entry.id === target.id)
+      if (item?.collapsed === true) setCollapsed(target.id, false)
+      requestAnimationFrame(() => {
+        if (target.lineNumber === 0) {
+          handle.current?.scrollTo({ type: 'item', id: target.id, align: 'start' })
+        } else {
+          handle.current?.scrollTo({
+            type: 'line',
+            id: target.id,
+            lineNumber: target.lineNumber,
+            side: target.side,
+            align: 'center',
+          })
+        }
+      })
+    },
+    [current, setCollapsed],
+  )
+
+  const goToFile = useCallback(
+    (direction: 1 | -1) => {
+      const index = files.findIndex((file) => file.path === current)
+      const next = files[Math.min(files.length - 1, Math.max(0, index + direction))]
+      if (next !== undefined) scrollToFile(next.path)
+    },
+    [files, current, scrollToFile],
+  )
+
+  // Composers: focus goes back where it was (or to the diff) when one is cancelled.
+  const opener = useRef<Element | null>(null)
+  const returnFocus = useCallback(() => {
+    const element = opener.current
+    opener.current = null
+    if (element instanceof HTMLElement && element.isConnected && element !== document.body) {
+      element.focus()
+    }
+    // The gutter `+` is hidden once the pointer leaves its line: fall back to the diff.
+    const diff = scroller.current
+    if (diff !== null && (element === null || document.activeElement !== element)) {
+      if (!diff.hasAttribute('tabindex')) diff.tabIndex = -1
+      diff.focus({ preventScroll: true })
+    }
+  }, [])
+  const openComposer = useCallback(
+    (path: string, lines: SelectedLines | null) => {
+      const file = files.find((entry) => entry.path === path)
+      if (file === undefined) return
+      let anchor: ComposerAnchor = { kind: 'file', path }
+      if (lines !== null) {
+        // Added files only have a new version, deleted files only an old one.
+        const side: DiffSide =
+          file.change === 'added'
+            ? 'additions'
+            : file.change === 'deleted'
+              ? 'deletions'
+              : lines.side
+        anchor = { kind: 'line', path, side, startLine: lines.startLine, endLine: lines.endLine }
+      }
+      const active = document.activeElement
+      opener.current = active instanceof HTMLTextAreaElement ? null : active
+      if (isCollapsed(file)) setCollapsed(path, false)
+      pinned.current = path
+      setCurrentPath(path)
+      review.openComposer(anchor)
+      requestAnimationFrame(() => {
+        if (anchor.kind === 'line') {
+          handle.current?.scrollTo({
+            type: 'line',
+            id: path,
+            lineNumber: anchor.endLine,
+            side: anchor.side,
+            align: 'nearest',
+          })
+        } else {
+          handle.current?.scrollTo({ type: 'item', id: path, align: 'start' })
+        }
+      })
+    },
+    [files, isCollapsed, setCollapsed, review],
+  )
+  // The diff options stay stable; selection handlers reach the latest opener through this.
+  const openComposerRef = useRef(openComposer)
+  openComposerRef.current = openComposer
+
+  const commentOnSelection = useCallback(() => {
+    const selection = handle.current?.getSelectedLines() ?? null
+    if (selection !== null) {
+      openComposer(selection.id, normalizeSelection(selection.range))
+      return
+    }
+    const item = itemsRef.current.find((entry) => entry.id === current)
+    if (item === undefined) return
+    const first = firstChangedLine(item.fileDiff)
+    openComposer(
+      item.id,
+      first === null
+        ? null
+        : { side: first.side, startLine: first.lineNumber, endLine: first.lineNumber },
+    )
+  }, [openComposer, current])
+
+  const currentFile = files.find((file) => file.path === current)
+  useShortcuts({
+    c: () => {
+      if (!readOnly) commentOnSelection()
+    },
+    j: () => goToFile(1),
+    k: () => goToFile(-1),
+    n: () => goToThread(1),
+    p: () => goToThread(-1),
+    v: () => {
+      if (!readOnly && currentFile !== undefined)
+        setViewed(currentFile, !viewed.has(currentFile.path))
+    },
+    x: () => {
+      if (currentFile !== undefined) setCollapsed(currentFile.path, !isCollapsed(currentFile))
+    },
+    s: () => updateViewState({ diffStyle: view.diffStyle === 'split' ? 'unified' : 'split' }),
+    w: () => updateViewState({ overflow: view.overflow === 'wrap' ? 'scroll' : 'wrap' }),
+    t: () => {
+      if (view.panelCollapsed) updateViewState({ panelCollapsed: false })
+      setPanel('files')
+      requestAnimationFrame(() => filterRef.current?.focus())
+    },
+    '?': () => setHelpOpen(true),
+  })
+
+  // Cmd/Ctrl+F opens the diff's own search wherever focus is.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'f') {
+        if (handle.current === null) return
+        event.preventDefault()
+        handle.current.openSearch()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  const options = useMemo<CodeViewReactOptions<DiffAnnotation, undefined>>(
+    () => ({
+      diffStyle: view.diffStyle,
+      overflow: view.overflow,
+      theme: DIFF_THEME,
+      themeType: 'system',
+      stickyHeaders: true,
+      itemMetrics: { diffHeaderHeight: FILE_HEADER_HEIGHT },
+      layout: { paddingTop: 16, paddingBottom: 64, gap: 12 },
+      unsafeCSS: DIFF_UNSAFE_CSS,
+      hunkSeparators: 'line-info',
+      collapsedContextThreshold: COLLAPSED_CONTEXT_THRESHOLD,
+      lineDiffType: 'word-alt',
+      searchOptions: { disableShortcuts: true },
+      // Commenting: the gutter `+` on the hovered line, or a drag / shift-click across line
+      // numbers, which opens the comment box for the range as soon as it is finished (as on
+      // GitHub). A single-line click only selects; the `+` or `c` comments on it. Off read-only.
+      enableGutterUtility: !readOnly,
+      enableLineSelection: !readOnly,
+      lineHoverHighlight: 'number',
+      ...(readOnly
+        ? {}
+        : {
+            onLineSelectionEnd: (
+              range: SelectedLineRange | null,
+              context: { item: { id: string } },
+            ) => {
+              if (range === null) return
+              const lines = normalizeSelection(range)
+              if (lines.startLine === lines.endLine) return
+              openComposerRef.current(context.item.id, lines)
+            },
+          }),
+    }),
+    [view.diffStyle, view.overflow, readOnly],
+  )
+
+  const totals = useMemo(() => {
+    let additions = 0
+    let deletions = 0
+    for (const summary of summaries.values()) {
+      additions += summary.stats?.additions ?? 0
+      deletions += summary.stats?.deletions ?? 0
+    }
+    return { additions, deletions, ready, files: files.length }
+  }, [summaries, ready, files.length])
+  // The whole pull request counted: the Overview can show its `+a −d` from now on.
+  const latestIteration = comparison?.iteration.id
+  const comparesEverything = comparison !== null && comparison.since === null
+  useEffect(() => {
+    if (readOnly || !comparesEverything || latestIteration === undefined) return
+    if (totals.files === 0 || totals.ready < totals.files) return
+    rememberTotals(totalsKey({ ...scope, iteration: latestIteration }), {
+      additions: totals.additions,
+      deletions: totals.deletions,
+    })
+  }, [readOnly, comparesEverything, latestIteration, scope, totals])
+  const treeStats = useMemo<TreeStats>(() => {
+    const map = new Map<string, { additions: number; deletions: number } | null>()
+    for (const [path, summary] of summaries) map.set(path, summary.stats)
+    return map
+  }, [summaries])
+  const webUrlFor = useCallback(
+    (path: string) =>
+      source.kind === 'commit'
+        ? `https://dev.azure.com/${[location.organization, location.project, '_git', location.repository, 'commit', source.commitId].map(encodeURIComponent).join('/')}?path=${encodeURIComponent(`/${path}`)}`
+        : `${pullRequestWebUrl(location)}?_a=files&path=${encodeURIComponent(`/${path}`)}`,
+    [location, source],
+  )
+
+  const threadsProblem =
+    threads.error !== null && isSignInProblem(threads.error) ? threads.error : null
+  const sessionProblem = contents.sessionError ?? threadsProblem
+  const retryAfterSignIn = () => {
+    contents.retryFailed()
+    void threads.refetch()
+  }
+
+  const renderGutterUtility = (
+    getHoveredLine: () => { lineNumber: number; side?: string } | undefined,
+    item: { id: string },
+  ) => (
+    <GutterComment
+      onActivate={() => {
+        // With a selection the engine shows the `+` at its last line: comment on it all.
+        const selection = handle.current?.getSelectedLines() ?? null
+        if (selection !== null && selection.id === item.id) {
+          openComposer(item.id, normalizeSelection(selection.range))
+          return
+        }
+        const line = getHoveredLine()
+        if (line === undefined || !('side' in line)) return
+        openComposer(item.id, {
+          side: line.side === 'deletions' ? 'deletions' : 'additions',
+          startLine: line.lineNumber,
+          endLine: line.lineNumber,
+        })
+      }}
+    />
+  )
+
+  const loadError = source.kind === 'commit' ? source.error : (iterations.error ?? changeSet.error)
+  let body: ReactNode
+  if (loadError !== null && loadError !== undefined) {
+    body = (
+      <div className="p-6">
+        <SessionProblem
+          variant="inline"
+          error={loadError}
+          organization={location.organization}
+          onRetry={() => {
+            if (source.kind === 'commit') {
+              source.retry()
+              return
+            }
+            void iterations.refetch()
+            void changeSet.refetch()
+          }}
+        />
+      </div>
+    )
+  } else if (!readOnly && iterations.data !== undefined && iterations.data.length === 0) {
+    body = <EmptyState title="No updates yet" text="This pull request has no pushes to compare." />
+  } else if (changeSetData === undefined) {
+    body = <DiffSkeleton />
+  } else if (files.length === 0) {
+    body = (
+      <EmptyState
+        title={readOnly ? 'No file changes in this commit' : 'No file changes in this comparison'}
+        text={
+          readOnly
+            ? 'This commit changes no files that can be shown (only folders or submodules).'
+            : comparison?.since === null
+              ? 'The source branch has no changes against the target.'
+              : 'Nothing changed between these updates. Choose All changes to see the whole pull request.'
+        }
+      />
+    )
+  } else {
+    body = (
+      <CodeView<DiffAnnotation, undefined>
+        ref={handle}
+        containerRef={scroller}
+        items={items}
+        options={options}
+        onScroll={onScroll}
+        className="azd-code-view azd-scrollbar min-h-0 flex-1 overflow-auto px-5 focus:outline-none"
+        style={{ height: '100%' }}
+        renderCustomHeader={(item) => {
+          const summary = summaries.get(item.id)
+          if (summary === undefined) return null
+          return (
+            <FileCardHeader
+              summary={summary}
+              generated={isGeneratedFile(item.id)}
+              collapsed={item.collapsed === true}
+              onToggleCollapsed={() => setCollapsed(item.id, item.collapsed !== true)}
+              webUrl={webUrlFor(item.id)}
+              {...(readOnly
+                ? {}
+                : {
+                    viewed: viewed.has(item.id),
+                    onViewedChange: (value: boolean) => setViewed(summary.file, value),
+                    onCommentOnFile: () => openComposer(item.id, null),
+                  })}
+            />
+          )
+        }}
+        renderAnnotation={(annotation, _file, item) => (
+          <AnnotationView
+            annotation={annotation.metadata}
+            actions={{
+              retry: () => contents.retry(item.id),
+              loadLarge: () => contents.loadLarge(item.id),
+              load: () => prioritize([item.id]),
+            }}
+            returnFocus={returnFocus}
+          />
+        )}
+        {...(readOnly ? {} : { renderGutterUtility })}
+      />
+    )
+  }
+
+  const sidebar = view.panelCollapsed ? undefined : (
+    <ReviewSidebar
+      filesCount={changeSetData === undefined ? null : files.length}
+      filter={filter}
+      onFilterChange={setFilter}
+      filterRef={filterRef}
+      panel={panel}
+      onPanelChange={setPanel}
+      currentCommit={source.kind === 'commit' ? source.commitId : null}
+      totals={changeSetData === undefined || files.length === 0 ? null : totals}
+      tree={
+        changeSetData === undefined ? (
+          <TreeSkeleton />
+        ) : (
+          <FileTreePanel
+            files={files}
+            viewed={viewed}
+            stats={treeStats}
+            currentPath={current}
+            filter={filter}
+            onSelect={scrollToFile}
+          />
+        )
+      }
+    />
+  )
+  const partial = totals.ready < totals.files
+  const workspace = (
+    <AppFrame
+      sidebarLabel="Review"
+      sidebarId="azd-file-panel"
+      sidebarWidth={view.panelWidth}
+      sidebar={sidebar}
+      afterSidebar={view.panelCollapsed ? null : <PanelResizer width={view.panelWidth} />}
+      topBar={
+        <PullRequestTopBar
+          mode="review"
+          lead={
+            <IconButton
+              label={view.panelCollapsed ? 'Show the sidebar' : 'Hide the sidebar'}
+              aria-expanded={!view.panelCollapsed}
+              aria-controls="azd-file-panel"
+              onClick={() => updateViewState({ panelCollapsed: !view.panelCollapsed })}
+              className="-ml-1.5"
+            >
+              <SidebarIcon />
+            </IconButton>
+          }
+          title={
+            changeSetData !== undefined && files.length > 0 ? (
+              <span
+                className="shrink-0"
+                title={partial ? `${totals.ready} of ${totals.files} files counted` : undefined}
+              >
+                <LineCounts additions={totals.additions} deletions={totals.deletions} />
+                {partial && <span className="sr-only"> (partial)</span>}
+              </span>
+            ) : null
+          }
+          tools={
+            <>
+              {!readOnly && changeSetData !== undefined && (
+                <ViewedProgress viewed={viewed.size} total={files.length} />
+              )}
+              <IconButton
+                label="Search in the diff"
+                title="Search in the diff (⌘F / Ctrl+F)"
+                framed={true}
+                onClick={() => handle.current?.openSearch()}
+                disabled={changeSetData === undefined || files.length === 0}
+              >
+                <SearchIcon />
+              </IconButton>
+              <ViewOptions
+                readOnly={readOnly}
+                diffStyle={view.diffStyle}
+                onDiffStyleChange={(diffStyle) => updateViewState({ diffStyle })}
+                overflow={view.overflow}
+                onOverflowChange={(overflow) => updateViewState({ overflow })}
+                iterations={iterations.data ?? []}
+                since={comparison?.since?.id ?? null}
+                onSinceChange={source.kind === 'pull-request' ? source.onSinceChange : () => {}}
+                commentFilter={view.commentFilter}
+                onCommentFilterChange={(commentFilter) => updateViewState({ commentFilter })}
+                onShowHelp={() => setHelpOpen(true)}
+              />
+            </>
+          }
+        />
+      }
+    >
+      <section aria-label="Diff" className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        {source.kind === 'commit' && source.banner}
+        {sessionProblem !== null && (
+          <div
+            className="absolute inset-x-0 top-0 z-30 p-3 shadow-[var(--azd-shadow)]"
+            data-testid="session-overlay"
+          >
+            <SessionProblem
+              variant="inline"
+              error={sessionProblem}
+              organization={location.organization}
+              onRetry={retryAfterSignIn}
+            />
+          </div>
+        )}
+        <div className="flex min-h-0 flex-1 flex-col">{body}</div>
+      </section>
+      <ShortcutHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
+    </AppFrame>
+  )
+  // Read-only: no review context, so threads (none here) and controls cannot write.
+  return readOnly ? (
+    workspace
+  ) : (
+    <ReviewProvider controller={review}>
+      <SuggestionProvider value={suggestions}>{workspace}</SuggestionProvider>
+    </ReviewProvider>
+  )
+}
+
+/** The gutter `+`, shown by the diff engine on the hovered line or a selection's last line. */
+function GutterComment({ onActivate }: { onActivate(): void }) {
+  return (
+    <button
+      type="button"
+      aria-label="Comment on this line"
+      title="Comment on this line (drag across line numbers to cover several)"
+      data-testid="gutter-comment"
+      onClick={onActivate}
+      className="azd-gutter-comment relative z-10 flex size-[18px] items-center justify-center rounded bg-accent text-accent-fg shadow-sm"
+    >
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 16 16"
+        className="size-3"
+        fill="none"
+        stroke="currentColor"
+      >
+        <path d="M8 3.5v9M3.5 8h9" strokeWidth="1.8" strokeLinecap="round" />
+      </svg>
+    </button>
+  )
+}
+
+/** Drag (or arrow keys) to resize the file tree; the width persists. */
+function PanelResizer({ width }: { width: number }) {
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    const startX = event.clientX
+    const startWidth = width
+    const target = event.currentTarget
+    target.setPointerCapture(event.pointerId)
+    const onMove = (move: PointerEvent) =>
+      updateViewState({ panelWidth: startWidth + move.clientX - startX })
+    const onUp = () => {
+      target.removeEventListener('pointermove', onMove)
+      target.removeEventListener('pointerup', onUp)
+    }
+    target.addEventListener('pointermove', onMove)
+    target.addEventListener('pointerup', onUp)
+  }
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const step = event.shiftKey ? 64 : 16
+    if (event.key === 'ArrowLeft') updateViewState({ panelWidth: width - step })
+    else if (event.key === 'ArrowRight') updateViewState({ panelWidth: width + step })
+    else return
+    event.preventDefault()
+  }
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a focusable splitter has no semantic element.
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize file tree"
+      aria-valuenow={width}
+      aria-valuemin={PANEL_MIN_WIDTH}
+      aria-valuemax={PANEL_MAX_WIDTH}
+      tabIndex={0}
+      onPointerDown={onPointerDown}
+      onKeyDown={onKeyDown}
+      className="-ml-px w-1 shrink-0 cursor-col-resize bg-transparent hover:bg-accent focus-visible:bg-accent"
+    />
+  )
+}
+
+function EmptyState({ title, text }: { title: string; text: string }) {
+  return (
+    <div className="mx-auto max-w-md px-6 py-20 text-center">
+      <h2 className="mb-1.5 text-[15px] font-semibold text-fg-strong">{title}</h2>
+      <p className="text-[13px] text-muted">{text}</p>
+    </div>
+  )
+}
+
+function TreeSkeleton() {
+  return (
+    <div className="space-y-2 p-3" role="status" aria-busy="true" aria-label="Loading files">
+      {[72, 56, 64, 48, 80, 60].map((width, index) => (
+        <div
+          // biome-ignore lint/suspicious/noArrayIndexKey: static placeholder rows.
+          key={index}
+          className="azd-pulse h-3 rounded-full bg-raised"
+          style={{ width: `${width}%`, marginLeft: index % 3 === 0 ? 0 : 12 }}
+        />
+      ))}
+    </div>
+  )
+}
+
+function DiffSkeleton() {
+  return (
+    <div className="space-y-3 px-5 py-4" aria-busy="true" data-testid="files-loading">
+      <p className="sr-only">Loading the changed files…</p>
+      {[0, 1, 2].map((index) => (
+        <div key={index} className="overflow-hidden rounded-[10px] border border-border">
+          <div className="azd-pulse h-11 bg-header" />
+          <div className="space-y-1.5 p-3">
+            <div className="azd-pulse h-2.5 w-3/4 rounded-full bg-raised" />
+            <div className="azd-pulse h-2.5 w-1/2 rounded-full bg-raised" />
+            <div className="azd-pulse h-2.5 w-2/3 rounded-full bg-raised" />
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}

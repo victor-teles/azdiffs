@@ -1,0 +1,115 @@
+{
+  "repository": {
+    "id": "00000000-0000-4000-8000-0000000000c1",
+    "name": "fixture-repo",
+    "url": "https://dev.azure.com/fixture-org/_apis/git/repositories/00000000-0000-4000-8000-0000000000c1",
+    "project": {
+      "id": "00000000-0000-4000-8000-0000000000d1",
+      "name": "Fixture Project",
+      "state": "wellFormed",
+      "visibility": "private"
+    }
+  },
+  "pullRequestId": 1234,
+  "codeReviewId": 1234,
+  "status": "active",
+  "createdBy": {
+    "displayName": "Fixture Author",
+    "id": "00000000-0000-4000-8000-0000000000e1",
+    "uniqueName": "fixture.author@example.test"
+  },
+  "creationDate": "2026-11-20T10:00:00.1234567Z",
+  "title": "Add retry with backoff to the fixture client",
+  "description": "<!-- Pull request template: say why, then what. -->\n<!--\nChecklist for authors,\nkept out of sight.\n-->\n## Why\n\nRequests to the fixture service fail under load. This adds **retry with backoff**.\n\n- Retries up to `5` times\n- Waits `250 ms`, doubling each time\n\nEscaped: <script>window.__azdDescriptionInjected = true</script>\n\nSee [the design notes](https://example.test/design).",
+  "sourceRefName": "refs/heads/feature/fixture-retry",
+  "targetRefName": "refs/heads/main",
+  "mergeStatus": "succeeded",
+  "isDraft": false,
+  "mergeId": "00000000-0000-4000-8000-0000000000f1",
+  "lastMergeSourceCommit": {
+    "commitId": "1111111111111111111111111111111111111111"
+  },
+  "lastMergeTargetCommit": {
+    "commitId": "2222222222222222222222222222222222222222"
+  },
+  "lastMergeCommit": {
+    "commitId": "3333333333333333333333333333333333333333"
+  },
+  "reviewers": [
+    {
+      "reviewerUrl": "https://dev.azure.com/fixture-org/_apis/git/repositories/x/pullRequests/1234/reviewers/y",
+      "vote": 0,
+      "hasDeclined": false,
+      "isRequired": true,
+      "isFlagged": false,
+      "displayName": "Fixture Reviewer",
+      "id": "00000000-0000-4000-8000-0000000000e2",
+      "uniqueName": "fixture.reviewer@example.test"
+    },
+    {
+      "reviewerUrl": "https://dev.azure.com/fixture-org/_apis/git/repositories/x/pullRequests/1234/reviewers/y",
+      "vote": -5,
+      "hasDeclined": false,
+      "isRequired": true,
+      "isFlagged": false,
+      "isContainer": true,
+      "displayName": "[Fixture Project]\\Fixture Team",
+      "id": "00000000-0000-4000-8000-0000000000f1",
+      "uniqueName": "fixture.project.fixture.team@example.test"
+    },
+    {
+      "reviewerUrl": "https://dev.azure.com/fixture-org/_apis/git/repositories/x/pullRequests/1234/reviewers/y",
+      "vote": 10,
+      "hasDeclined": false,
+      "isRequired": false,
+      "isFlagged": false,
+      "displayName": "Ada Reviewer",
+      "id": "00000000-0000-4000-8000-0000000000a1",
+      "uniqueName": "ada.reviewer@example.test"
+    },
+    {
+      "reviewerUrl": "https://dev.azure.com/fixture-org/_apis/git/repositories/x/pullRequests/1234/reviewers/y",
+      "vote": 5,
+      "hasDeclined": false,
+      "isRequired": false,
+      "isFlagged": false,
+      "displayName": "Cam Reviewer",
+      "id": "00000000-0000-4000-8000-0000000000a3",
+      "uniqueName": "cam.reviewer@example.test"
+    },
+    {
+      "reviewerUrl": "https://dev.azure.com/fixture-org/_apis/git/repositories/x/pullRequests/1234/reviewers/y",
+      "vote": -10,
+      "hasDeclined": false,
+      "isRequired": false,
+      "isFlagged": false,
+      "displayName": "Dee Reviewer",
+      "id": "00000000-0000-4000-8000-0000000000a4",
+      "uniqueName": "dee.reviewer@example.test"
+    },
+    {
+      "reviewerUrl": "https://dev.azure.com/fixture-org/_apis/git/repositories/x/pullRequests/1234/reviewers/y",
+      "vote": 0,
+      "hasDeclined": true,
+      "isRequired": false,
+      "isFlagged": false,
+      "displayName": "Eli Reviewer",
+      "id": "00000000-0000-4000-8000-0000000000a5",
+      "uniqueName": "eli.reviewer@example.test"
+    }
+  ],
+  "labels": [
+    {
+      "id": "l1",
+      "name": "retry",
+      "active": true
+    },
+    {
+      "id": "l2",
+      "name": "old-label",
+      "active": false
+    }
+  ],
+  "url": "https://dev.azure.com/fixture-org/_apis/git/repositories/x/pullRequests/1234",
+  "supportsIterations": true
+}
