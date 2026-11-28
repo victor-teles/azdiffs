@@ -4,6 +4,7 @@
 import type { Iteration, PullRequest } from '@azdiffs/azure-devops'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useLocale } from '../../i18n/index.ts'
 import type { ChangeSet } from '../pr-files/change-set.ts'
 import type { FilesScope } from '../pr-files/queries.ts'
 import { fetchContent } from '../pr-files/use-file-contents.ts'
@@ -18,7 +19,6 @@ import {
   type SummaryErrorKind,
   type SummaryTarget,
 } from './api.ts'
-import { useLocale } from '../../i18n/index.ts'
 import { collectPatch } from './collect.ts'
 
 export const summaryKeys = {

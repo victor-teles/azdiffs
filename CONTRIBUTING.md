@@ -117,7 +117,11 @@ The `Release` workflow (`.github/workflows/release.yml`) checks that the tag is 
 writes the tag's version into `apps/cli/package.json` in the runner (the repository keeps
 `0.1.0` as a placeholder), runs lint, typecheck, tests and `pack:check`, and publishes
 `azdiffs` to npm with provenance. A prerelease tag (`v1.2.3-rc.1`) publishes to the `next`
-dist-tag; any other tag publishes to `latest`. The workflow uses npm trusted publishing, so
+dist-tag; any other tag publishes to `latest`. After the npm publish, it builds the browser extension
+with the tag's version and uploads `azdiffs-{chrome,firefox}-<version>.zip` to the tag's
+GitHub release. When there is no release for the tag yet, it creates a draft with generated
+notes, to edit and publish. A prerelease tag's manifests have the numeric `version` (`1.2.3`);
+Chrome also gets `version_name` (`1.2.3-rc.1`). The workflow uses npm trusted publishing, so
 no npm token is stored in GitHub. One-time setup: publish the first version by hand
 (`bun run build`, then `npm publish --access public` from `apps/cli`), then add a trusted
 publisher on npmjs.com (package settings: GitHub Actions, `victor-teles/azdiffs`, workflow

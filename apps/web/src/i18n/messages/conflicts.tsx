@@ -63,7 +63,8 @@ export const en = {
   combine: {
     noBase: 'No common version to combine from',
     sameLine: (line: number) => `Both changed line ${line}`,
-    cannot: (reason: string) => `Can't combine: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}`,
+    cannot: (reason: string) =>
+      `Can't combine: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}`,
   },
   /** "2 min ago", "3 h ago"; older dates are written as dates. */
   ago: {
@@ -130,16 +131,14 @@ export const en = {
     signIn:
       'Azure DevOps did not accept the sign-in. Reload to sign in again; your choices are kept.',
     gone: 'Azure DevOps no longer lists this conflict. The list was reloaded.',
-    unreachable:
-      'Could not reach Azure DevOps; nothing was saved. Your choices are kept.',
+    unreachable: 'Could not reach Azure DevOps; nothing was saved. Your choices are kept.',
     refusedPat:
       'Azure DevOps refused the save without saying why, and nothing was saved. Your token can read this pull request but probably cannot write: a Personal Access Token needs Code (Read & write). Your choices are kept.',
     refused:
       'Azure DevOps refused the save without saying why, and nothing was saved. Your account may not be allowed to contribute to this pull request. Your choices are kept.',
     maybeSaved:
       'Could not reach Azure DevOps. The resolution may have been saved; the list was reloaded. Your choices are kept.',
-    throttled:
-      'Azure DevOps is throttling requests. Your choices are kept; try again in a moment.',
+    throttled: 'Azure DevOps is throttling requests. Your choices are kept; try again in a moment.',
     /** A general write error says the text is kept; here it is the choices. */
     textKept: 'Your text is kept',
     choicesKept: 'Your choices are kept',
@@ -147,8 +146,8 @@ export const en = {
     replaceBody: (name: string, file: string, when: string | null, target: ReactNode) => (
       <>
         {name} resolved {file}
-        {when === null ? '' : ` ${when}`} while you were working on it. Yours replaces theirs in
-        the merge into {target}.
+        {when === null ? '' : ` ${when}`} while you were working on it. Yours replaces theirs in the
+        merge into {target}.
       </>
     ),
     keepTheirs: 'Keep theirs',
@@ -189,7 +188,7 @@ export const en = {
     deleteFileDetail: (deleter: string, keeper: string) =>
       `As ${deleter} did. ${keeper}'s changes to it are lost.`,
     keepOrDelete: 'Keep or delete the file',
-    useFile: (branch: string) => `Use ${branch}'s file`,
+    takeFile: (branch: string) => `Use ${branch}'s file`,
     whichVersion: 'Which version to keep',
   },
   content: {
@@ -226,9 +225,9 @@ export const en = {
     ),
     editorMarker: (line: number) =>
       `Line ${line} is a conflict marker. Remove the markers to keep the edit.`,
-    editorKeys: (enter: ReactNode, escape: ReactNode) => (
+    editorKeys: (enter: ReactNode, esc: ReactNode) => (
       <>
-        {enter} keep · {escape} cancel
+        {enter} keep · {esc} cancel
       </>
     ),
     cancel: 'Cancel',
@@ -271,23 +270,23 @@ export const en = {
     combine: 'Combine changes',
     recommended: 'recommended',
     combineName: 'Combine changes (recommended)',
-    use: (branch: string) => `Use ${branch}`,
-    useName: (branch: string, full: string) => `Use ${branch} (${full})`,
-    useBoth: 'Use both',
-    useBothName: (first: string) => `Use both, ${first} first`,
+    side: (branch: string) => `Use ${branch}`,
+    sideName: (branch: string, full: string) => `Use ${branch} (${full})`,
+    both: 'Use both',
+    bothName: (first: string) => `Use both, ${first} first`,
     picked: (count: number) => `Picked lines · ${count}`,
     first: (branch: string) => `${branch} first`,
     editResult: 'Edit result',
     noLines: 'No lines: these lines are removed.',
     editorLabel: 'Result of this conflict',
     editorMarker: (line: number) => `Line ${line} is a conflict marker. Remove it to save.`,
-    editorKeys: (enter: ReactNode, escape: ReactNode) => (
+    editorKeys: (enter: ReactNode, esc: ReactNode) => (
       <>
-        {enter} save · {escape} cancel
+        {enter} save · {esc} cancel
       </>
     ),
     cancel: 'Cancel',
-    useResult: 'Use this result',
+    applyResult: 'Use this result',
   },
   /** Result-line tags. */
   origin: {
@@ -356,8 +355,7 @@ export const ptBR: Translation<typeof en> = {
   combine: {
     noBase: 'Não há versão em comum para combinar',
     sameLine: (line) => `As duas alteraram a linha ${line}`,
-    cannot: (reason) =>
-      `Não dá para combinar: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}`,
+    cannot: (reason) => `Não dá para combinar: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}`,
   },
   ago: {
     justNow: 'agora mesmo',
@@ -377,20 +375,21 @@ export const ptBR: Translation<typeof en> = {
       `Ele indica conflitos com ${target}, mas ainda não os listou. Isso pode levar um instante depois de um push.`,
     checkAgain: 'Verificar de novo',
     noneTitle: 'Nenhum conflito',
-    none: (source, target) => `${source} entra em ${target} sem conflitos.`,
+    none: (source, target) => `O merge de ${source} em ${target} não tem conflitos.`,
     banner: (target, source) => (
       <>
         Suas resoluções entram no merge para {target} quando este pull request for concluído.{' '}
-        {source} não muda, então o mesmo conflito pode voltar se ele for mesclado em outro lugar.
+        {source} não muda, então o mesmo conflito pode voltar em um merge dela com outra branch.
       </>
     ),
     stale: (branch) => `Chegaram novos commits em ${branch}. Os conflitos foram recalculados.`,
     resolvedCount: 'resolvidos',
-    resolvedTitle: (resolved, total) =>
-      `${resolved} de ${total} arquivos em conflito resolvidos`,
+    resolvedTitle: (resolved, total) => `${resolved} de ${total} arquivos em conflito resolvidos`,
     announceDone: 'Arquivo resolvido. Não há mais conflitos.',
     announceLeft: (count) =>
-      count === 1 ? 'Arquivo resolvido. Falta 1 arquivo.' : `Arquivo resolvido. Faltam ${count} arquivos.`,
+      count === 1
+        ? 'Arquivo resolvido. Falta 1 arquivo.'
+        : `Arquivo resolvido. Faltam ${count} arquivos.`,
   },
   fill: {
     all: 'Preencher escolhas seguras em todos os arquivos',
@@ -448,8 +447,8 @@ export const ptBR: Translation<typeof en> = {
     replaceBody: (name, file, when, target) => (
       <>
         {name} resolveu {file}
-        {when === null ? '' : ` ${when}`} enquanto você trabalhava nele. A sua substitui a
-        existente no merge para {target}.
+        {when === null ? '' : ` ${when}`} enquanto você trabalhava nele. A sua substitui a existente
+        no merge para {target}.
       </>
     ),
     keepTheirs: 'Manter a existente',
@@ -490,7 +489,7 @@ export const ptBR: Translation<typeof en> = {
     deleteFileDetail: (deleter, keeper) =>
       `Como fez ${deleter}. As alterações de ${keeper} nele se perdem.`,
     keepOrDelete: 'Manter ou excluir o arquivo',
-    useFile: (branch) => `Usar o arquivo de ${branch}`,
+    takeFile: (branch) => `Usar o arquivo de ${branch}`,
     whichVersion: 'Qual versão manter',
   },
   content: {
@@ -527,9 +526,9 @@ export const ptBR: Translation<typeof en> = {
     ),
     editorMarker: (line) =>
       `A linha ${line} é um marcador de conflito. Remova os marcadores para manter a edição.`,
-    editorKeys: (enter, escape) => (
+    editorKeys: (enter, esc) => (
       <>
-        {enter} manter · {escape} cancelar
+        {enter} manter · {esc} cancelar
       </>
     ),
     cancel: 'Cancelar',
@@ -546,9 +545,7 @@ export const ptBR: Translation<typeof en> = {
   region: {
     lines: ptLines,
     resolve: (first, count) =>
-      count <= 1
-        ? `Resolver a linha ${first}`
-        : `Resolver as linhas ${first}–${first + count - 1}`,
+      count <= 1 ? `Resolver a linha ${first}` : `Resolver as linhas ${first}–${first + count - 1}`,
     position: (index, count, resolved) =>
       `, conflito ${index} de ${count}${resolved ? ', resolvido' : ''}`,
     change: 'Alterar',
@@ -573,23 +570,23 @@ export const ptBR: Translation<typeof en> = {
     combine: 'Combinar alterações',
     recommended: 'recomendado',
     combineName: 'Combinar alterações (recomendado)',
-    use: (branch) => `Usar ${branch}`,
-    useName: (branch, full) => `Usar ${branch} (${full})`,
-    useBoth: 'Usar as duas',
-    useBothName: (first) => `Usar as duas, ${first} primeiro`,
+    side: (branch) => `Usar ${branch}`,
+    sideName: (branch, full) => `Usar ${branch} (${full})`,
+    both: 'Usar as duas',
+    bothName: (first) => `Usar as duas, ${first} primeiro`,
     picked: (count) => `Linhas escolhidas · ${count}`,
     first: (branch) => `${branch} primeiro`,
     editResult: 'Editar resultado',
     noLines: 'Nenhuma linha: estas linhas são removidas.',
     editorLabel: 'Resultado deste conflito',
     editorMarker: (line) => `A linha ${line} é um marcador de conflito. Remova-o para salvar.`,
-    editorKeys: (enter, escape) => (
+    editorKeys: (enter, esc) => (
       <>
-        {enter} salvar · {escape} cancelar
+        {enter} salvar · {esc} cancelar
       </>
     ),
     cancel: 'Cancelar',
-    useResult: 'Usar este resultado',
+    applyResult: 'Usar este resultado',
   },
   origin: {
     from: (branch) => `De ${branch}`,
@@ -657,8 +654,7 @@ export const es: Translation<typeof en> = {
   combine: {
     noBase: 'No hay una versión común para combinar',
     sameLine: (line) => `Ambas cambiaron la línea ${line}`,
-    cannot: (reason) =>
-      `No se puede combinar: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}`,
+    cannot: (reason) => `No se puede combinar: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}`,
   },
   ago: {
     justNow: 'justo ahora',
@@ -681,17 +677,18 @@ export const es: Translation<typeof en> = {
     none: (source, target) => `${source} se fusiona en ${target} sin conflictos.`,
     banner: (target, source) => (
       <>
-        Tus resoluciones van a la fusión en {target} cuando se complete esta pull request.{' '}
-        {source} no cambia, así que el mismo conflicto puede volver si se fusiona en otro lugar.
+        Tus resoluciones van a la fusión en {target} cuando se complete esta pull request. {source}{' '}
+        no cambia, así que el mismo conflicto puede volver si se fusiona en otro lugar.
       </>
     ),
     stale: (branch) => `Se enviaron nuevos commits a ${branch}. Los conflictos se recalcularon.`,
     resolvedCount: 'resueltos',
-    resolvedTitle: (resolved, total) =>
-      `${resolved} de ${total} archivos en conflicto resueltos`,
+    resolvedTitle: (resolved, total) => `${resolved} de ${total} archivos en conflicto resueltos`,
     announceDone: 'Archivo resuelto. No quedan conflictos.',
     announceLeft: (count) =>
-      count === 1 ? 'Archivo resuelto. Queda 1 archivo.' : `Archivo resuelto. Quedan ${count} archivos.`,
+      count === 1
+        ? 'Archivo resuelto. Queda 1 archivo.'
+        : `Archivo resuelto. Quedan ${count} archivos.`,
   },
   fill: {
     all: 'Completar opciones seguras en todos los archivos',
@@ -733,7 +730,8 @@ export const es: Translation<typeof en> = {
     signIn:
       'Azure DevOps no aceptó el inicio de sesión. Recarga para iniciar sesión de nuevo; tus elecciones se conservan.',
     gone: 'Azure DevOps ya no muestra este conflicto. La lista se recargó.',
-    unreachable: 'No se pudo conectar con Azure DevOps; no se guardó nada. Tus elecciones se conservan.',
+    unreachable:
+      'No se pudo conectar con Azure DevOps; no se guardó nada. Tus elecciones se conservan.',
     refusedPat:
       'Azure DevOps rechazó el guardado sin decir por qué, y no se guardó nada. Tu token puede leer esta pull request, pero probablemente no puede escribir: un token de acceso personal (PAT) necesita Code (Read & write). Tus elecciones se conservan.',
     refused:
@@ -790,7 +788,7 @@ export const es: Translation<typeof en> = {
     deleteFileDetail: (deleter, keeper) =>
       `Como hizo ${deleter}. Se pierden los cambios de ${keeper} en él.`,
     keepOrDelete: 'Conservar o eliminar el archivo',
-    useFile: (branch) => `Usar el archivo de ${branch}`,
+    takeFile: (branch) => `Usar el archivo de ${branch}`,
     whichVersion: 'Qué versión conservar',
   },
   content: {
@@ -827,9 +825,9 @@ export const es: Translation<typeof en> = {
     ),
     editorMarker: (line) =>
       `La línea ${line} es un marcador de conflicto. Quita los marcadores para conservar la edición.`,
-    editorKeys: (enter, escape) => (
+    editorKeys: (enter, esc) => (
       <>
-        {enter} conservar · {escape} cancelar
+        {enter} conservar · {esc} cancelar
       </>
     ),
     cancel: 'Cancelar',
@@ -873,23 +871,23 @@ export const es: Translation<typeof en> = {
     combine: 'Combinar cambios',
     recommended: 'recomendado',
     combineName: 'Combinar cambios (recomendado)',
-    use: (branch) => `Usar ${branch}`,
-    useName: (branch, full) => `Usar ${branch} (${full})`,
-    useBoth: 'Usar ambas',
-    useBothName: (first) => `Usar ambas, ${first} primero`,
+    side: (branch) => `Usar ${branch}`,
+    sideName: (branch, full) => `Usar ${branch} (${full})`,
+    both: 'Usar ambas',
+    bothName: (first) => `Usar ambas, ${first} primero`,
     picked: (count) => `Líneas elegidas · ${count}`,
     first: (branch) => `${branch} primero`,
     editResult: 'Editar resultado',
     noLines: 'Sin líneas: estas líneas se eliminan.',
     editorLabel: 'Resultado de este conflicto',
     editorMarker: (line) => `La línea ${line} es un marcador de conflicto. Quítalo para guardar.`,
-    editorKeys: (enter, escape) => (
+    editorKeys: (enter, esc) => (
       <>
-        {enter} guardar · {escape} cancelar
+        {enter} guardar · {esc} cancelar
       </>
     ),
     cancel: 'Cancelar',
-    useResult: 'Usar este resultado',
+    applyResult: 'Usar este resultado',
   },
   origin: {
     from: (branch) => `De ${branch}`,

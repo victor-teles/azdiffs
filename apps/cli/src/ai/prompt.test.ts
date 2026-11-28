@@ -48,6 +48,37 @@ describe('buildSummaryPrompt', () => {
     }
   })
 
+  test('English asks for no language; another language gets its headings and labels', () => {
+    const english = buildSummaryPrompt(input())
+    expect(english).not.toContain('Write the whole summary in')
+    expect(buildSummaryPrompt(input({ language: 'en' }))).toBe(english)
+
+    const portuguese = buildSummaryPrompt(input({ language: 'pt-BR' }))
+    const before = (part: string) => {
+      expect(portuguese.indexOf(part)).toBeGreaterThan(-1)
+      expect(portuguese.indexOf(part)).toBeLessThan(portuguese.indexOf('<pull_request>\n'))
+    }
+    for (const part of [
+      'Write the whole summary in Brazilian Portuguese (pt-BR)',
+      '**Em resumo:**',
+      '### O que mudou',
+      '### Pontos de atenção',
+      '**Possível bug** · `path/file.ts:42`',
+      '**Segurança**',
+      '**Desempenho**',
+      'Nada chamou atenção.',
+      'mention it under "Pontos de atenção" as a Segurança item',
+    ]) {
+      before(part)
+    }
+    expect(portuguese).not.toContain('### What changed')
+
+    const spanish = buildSummaryPrompt(input({ language: 'es' }))
+    expect(spanish).toContain('Write the whole summary in Spanish (es)')
+    expect(spanish).toContain('### Qué cambió')
+    expect(spanish).toContain('Nada llamó la atención.')
+  })
+
   test('title, description, repository, branches and diff are inside <pull_request>', () => {
     const data = block(buildSummaryPrompt(input()))
     expect(data).toContain('Title: Add retry to the fixture client')

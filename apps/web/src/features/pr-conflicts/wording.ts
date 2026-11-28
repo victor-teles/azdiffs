@@ -84,7 +84,12 @@ export function unsupportedDetail(conflict: Conflict, names: BranchNames): strin
   const source = name(conflict.sourceNewPath)
   const target = name(conflict.targetNewPath)
   if (conflict.type === 'rename1to2' && source !== null && target !== null) {
-    return messages().conflicts.type.renamedApart(names.short.source, source, names.short.target, target)
+    return messages().conflicts.type.renamedApart(
+      names.short.source,
+      source,
+      names.short.target,
+      target,
+    )
   }
   return conflictTypeText(conflict, names)
 }

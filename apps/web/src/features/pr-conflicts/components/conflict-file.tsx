@@ -354,12 +354,7 @@ function PickOneFile({
       onMarkResolved={mark}
       footer={{ ...footer, regionKeys: false }}
     >
-      <ChoiceCards
-        label={words.keepOrDelete}
-        cards={cards}
-        value={choice}
-        onChange={setChoice}
-      />
+      <ChoiceCards label={words.keepOrDelete} cards={cards} value={choice} onChange={setChoice} />
     </FileCard>
   )
 }
@@ -385,7 +380,7 @@ function SideChoiceFile({
   const [choice, setChoice] = useState<Side | null>(null)
   const cards: ChoiceCard[] = (['source', 'target'] as const).map((side) => ({
     value: side,
-    title: words.useFile(names.short[side]),
+    title: words.takeFile(names.short[side]),
     chip: <BranchChip side={side} names={names} short={true} />,
     detail: formatSize(sizes[side], locale),
   }))
@@ -406,12 +401,7 @@ function SideChoiceFile({
       footer={{ ...footer, regionKeys: false }}
     >
       <p className="px-3.5 pt-3 text-xs text-muted">{reason}</p>
-      <ChoiceCards
-        label={words.whichVersion}
-        cards={cards}
-        value={choice}
-        onChange={setChoice}
-      />
+      <ChoiceCards label={words.whichVersion} cards={cards} value={choice} onChange={setChoice} />
     </FileCard>
   )
 }

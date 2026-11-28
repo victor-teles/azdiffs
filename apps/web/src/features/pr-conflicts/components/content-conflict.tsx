@@ -262,7 +262,7 @@ export function ContentConflictEditor({
         { kind: 'heading', label: words.wholeFileHeading },
         ...(['source', 'target'] as const).map((side) => ({
           kind: 'radio' as const,
-          label: t.conflicts.file.useFile(names.short[side]),
+          label: t.conflicts.file.takeFile(names.short[side]),
           checked: choices.wholeFile === side,
           onSelect: () => dispatch({ type: 'whole-file', side }),
           testId: `whole-file-${side}`,

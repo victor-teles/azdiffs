@@ -420,9 +420,7 @@ function Discussion({
     body = (
       <>
         {shown.length === 0 ? (
-          <EmptyNote>
-            {timeline.length === 0 ? words.empty : words.emptyActivityHidden}
-          </EmptyNote>
+          <EmptyNote>{timeline.length === 0 ? words.empty : words.emptyActivityHidden}</EmptyNote>
         ) : (
           <ol
             id="overview-timeline"
@@ -502,7 +500,9 @@ function TimelineItem({ entry }: { entry: TimelineEntry }) {
       data-testid="activity"
       data-activity={entry.activity}
     >
-      <span className="w-20 shrink-0 text-xs text-muted">{t.overview.activity[entry.activity]}</span>
+      <span className="w-20 shrink-0 text-xs text-muted">
+        {t.overview.activity[entry.activity]}
+      </span>
       <span className="min-w-0 flex-1 break-words text-fg/90">{activityText(entry.thread)}</span>
       <time
         className="shrink-0 text-xs tabular-nums"

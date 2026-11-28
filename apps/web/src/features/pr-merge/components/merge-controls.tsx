@@ -534,9 +534,7 @@ function AbandonDialog({
         <h2 id={titleId} className="text-[16px] font-semibold text-fg-strong">
           {words.title(pullRequestId)}
         </h2>
-        <p className="text-[13px] text-muted">
-          {words.note}
-        </p>
+        <p className="text-[13px] text-muted">{words.note}</p>
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} disabled={busy} className={SECONDARY_BUTTON}>
             {words.cancel}

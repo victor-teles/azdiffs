@@ -31,6 +31,10 @@ The redirected page has no `#key=…`, so it uses the launch key that an earlier
 CLI-opened page stored for that origin. If you have never opened azdiffs from the terminal
 on that address, the page asks you to do it once.
 
+Each [GitHub release](https://github.com/victor-teles/azdiffs/releases) has
+`azdiffs-chrome-<version>.zip` and `azdiffs-firefox-<version>.zip`. Unzip one into a folder
+and load that folder as described below, in place of `apps/extension/dist/<browser>`.
+
 To install it from source:
 
 ```sh

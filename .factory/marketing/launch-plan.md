@@ -50,7 +50,7 @@ Do these first. A visitor who arrives from a post decides in about 30 seconds.
 
 **GitHub repository**
 
-- [ ] Commit and push the new README, `docs/`, `LICENSE`, `CONTRIBUTING.md`, and
+- [x] Commit and push the new README, `docs/`, `LICENSE`, `CONTRIBUTING.md`, and
       `.github/assets/`. GitHub detects the license only from the root `LICENSE`.
 - [ ] Description, homepage and topics:
       ```sh

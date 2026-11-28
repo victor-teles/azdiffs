@@ -206,13 +206,7 @@ export function ChecksSection({ result }: { result: ChecksResult }) {
   if (pending) {
     body = <LoadingLines label={words.loading} />
   } else if (bothFailed) {
-    body = (
-      <SectionError
-        what={words.loadFailed}
-        error={evaluationsError}
-        onRetry={result.retry}
-      />
-    )
+    body = <SectionError what={words.loadFailed} error={evaluationsError} onRetry={result.retry} />
   } else {
     body = (
       <div className="space-y-2">
@@ -237,11 +231,7 @@ export function ChecksSection({ result }: { result: ChecksResult }) {
         )}
         {(evaluationsError !== null || statusesError !== null) && (
           <PartialFailure
-            what={
-              evaluationsError !== null
-                ? words.policiesFailed
-                : words.statusesFailed
-            }
+            what={evaluationsError !== null ? words.policiesFailed : words.statusesFailed}
             onRetry={result.retry}
           />
         )}
@@ -403,9 +393,7 @@ export function WorkItemsSection({
         </ul>
         {details === null && (
           <p className="text-xs text-muted" data-testid="work-items-restricted">
-            {detailsProblem === 'access'
-              ? words.titlesNoAccess
-              : words.titlesMissing}
+            {detailsProblem === 'access' ? words.titlesNoAccess : words.titlesMissing}
           </p>
         )}
       </div>

@@ -42,12 +42,10 @@ export function policyName(evaluation: PolicyEvaluation, locale: Locale = getLoc
 }
 
 /** `genre/name`, or the name alone when there is no genre. */
-export function statusName(
-  status: PullRequestStatusEntry,
-  locale: Locale = getLocale(),
-): string {
+export function statusName(status: PullRequestStatusEntry, locale: Locale = getLocale()): string {
   const { genre, name } = status.context
-  const label = name.trim().length > 0 ? name.trim() : messages(locale).overview.checks.statusFallback
+  const label =
+    name.trim().length > 0 ? name.trim() : messages(locale).overview.checks.statusFallback
   return genre.trim().length > 0 ? `${genre.trim()}/${label}` : label
 }
 
@@ -96,7 +94,8 @@ export function checksFromEvaluations(
     }
     const url = buildUrl(evaluation, links)
     if (url !== undefined) check.url = url
-    if (evaluation.context?.isExpired === true) check.detail = messages(locale).overview.checks.expired
+    if (evaluation.context?.isExpired === true)
+      check.detail = messages(locale).overview.checks.expired
     checks.push(check)
   }
   return checks

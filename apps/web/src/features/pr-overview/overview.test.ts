@@ -481,3 +481,49 @@ describe('activity text: real system sentences', () => {
     expect(activityText(thread)).toBe(expected)
   })
 })
+
+describe('in other languages', () => {
+  afterEach(() => setLocale('en'))
+  const check = (name: string, state: Check['state'], blocking: boolean): Check => ({
+    id: name,
+    name,
+    state,
+    blocking,
+    source: 'policy',
+  })
+
+  test('the checks summary agrees with its counts', () => {
+    setLocale('pt-BR')
+    expect(summarizeChecks([check('a', 'running', true)]).text).toBe(
+      '1 de 1 verificação obrigatória não passou',
+    )
+    expect(summarizeChecks([check('a', 'failed', true), check('b', 'failed', true)]).text).toBe(
+      '2 de 2 verificações obrigatórias não passaram',
+    )
+    setLocale('es')
+    expect(summarizeChecks([check('a', 'failed', true), check('b', 'passed', true)]).text).toBe(
+      '1 de 2 comprobaciones obligatorias sin pasar',
+    )
+  })
+
+  test('fallback names and an expired evaluation', () => {
+    setLocale('es')
+    expect(policyName(evaluation('approved', { type: '' }))).toBe('Directiva')
+    const [expired] = checksFromEvaluations(
+      [evaluation('queued', { context: { isExpired: true } })],
+      LINKS,
+    )
+    expect(expired?.detail).toBe('Vencida')
+  })
+
+  test('votes follow the voter in the page language', () => {
+    const vote = (content: string): CommentThread => ({
+      ...system(1, '2026-11-21T09:00:00Z', 'VoteUpdate'),
+      comments: [comment(1, '2026-11-21T09:00:00Z', { commentType: 'system', content })],
+    })
+    setLocale('pt-BR')
+    expect(activityText(vote('Ada Example voted 5'))).toBe('Ada Example aprovou com sugestões')
+    setLocale('es')
+    expect(activityText(vote('Ada Example voted -10'))).toBe('Ada Example rechazó')
+  })
+})

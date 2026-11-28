@@ -50,8 +50,8 @@ export const en = {
     /** `3 file comments, none active · <link>` */
     fileComments: (total: number, active: number, link: ReactNode) => (
       <>
-        {total} file {total === 1 ? 'comment' : 'comments'}, {active === 0 ? 'none' : active}{' '}
-        active · {link}
+        {total} file {total === 1 ? 'comment' : 'comments'}, {active === 0 ? 'none' : active} active
+        · {link}
       </>
     ),
     showActiveInFiles: 'Show active comments in Files',
@@ -233,8 +233,7 @@ export const ptBR: Translation<typeof en> = {
   },
   changedFiles: {
     heading: 'Arquivos alterados',
-    count: (count) =>
-      count === 1 ? '1 arquivo alterado' : `${count} arquivos alterados`,
+    count: (count) => (count === 1 ? '1 arquivo alterado' : `${count} arquivos alterados`),
     review: 'Revisar alterações',
     more: (count) => `e mais ${count}`,
   },
@@ -353,8 +352,7 @@ export const es: Translation<typeof en> = {
     fileComments: (total, active, link) => (
       <>
         {total} {total === 1 ? 'comentario' : 'comentarios'} en archivos,{' '}
-        {active === 0 ? 'ninguno activo' : active === 1 ? '1 activo' : `${active} activos`} ·{' '}
-        {link}
+        {active === 0 ? 'ninguno activo' : active === 1 ? '1 activo' : `${active} activos`} · {link}
       </>
     ),
     showActiveInFiles: 'Ver los comentarios activos en Archivos',
@@ -451,8 +449,7 @@ export const es: Translation<typeof en> = {
     none: 'No hay elementos de trabajo vinculados.',
     list: 'Elementos de trabajo vinculados',
     untitled: '(sin título)',
-    titlesNoAccess:
-      'Títulos no disponibles: puede que tu sesión no tenga acceso Work Items: Read.',
+    titlesNoAccess: 'Títulos no disponibles: puede que tu sesión no tenga acceso Work Items: Read.',
     titlesMissing: 'Títulos no disponibles: Azure DevOps no los devolvió.',
   },
   labels: {

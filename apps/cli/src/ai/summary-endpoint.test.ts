@@ -163,6 +163,7 @@ describe('AI routes', () => {
       generatedAt: '2026-11-28T10:00:00.000Z',
       iterationId: 2,
       sourceCommit: 'a'.repeat(40),
+      language: 'en',
       coverage: {
         included: 1,
         total: 2,
@@ -220,6 +221,31 @@ describe('AI routes', () => {
     expect(prompts).toHaveLength(1)
   })
 
+  test('the summary is written and cached in the language the page asks for', async () => {
+    const body = summaryBody({ sourceCommit: 'b'.repeat(40), language: 'pt-BR' })
+    const portuguese = await post('/api/ai/summary', body)
+    expect(portuguese.status).toBe(200)
+    expect(json(portuguese)).toMatchObject({ language: 'pt-BR' })
+    expect(prompts).toHaveLength(1)
+    expect(prompts[0]).toContain('Brazilian Portuguese (pt-BR)')
+    expect(prompts[0]).toContain('### O que mudou')
+
+    // Another language is another summary: not served from the pt-BR one.
+    const spanishLookup = await post('/api/ai/summary', {
+      ...body,
+      language: 'es',
+      cachedOnly: true,
+    })
+    expect(json(spanishLookup)).toEqual({ summary: null })
+    await post('/api/ai/summary', { ...body, language: 'es' })
+    expect(prompts).toHaveLength(2)
+    expect(prompts[1]).toContain('### Qué cambió')
+
+    // The same language again: from the cache.
+    expect(json(await post('/api/ai/summary', body))).toEqual(json(portuguese))
+    expect(prompts).toHaveLength(2)
+  })
+
   test('invalid requests are 400; an unknown or missing tool is 404', async () => {
     for (const body of [
       'not json',
@@ -231,6 +257,8 @@ describe('AI routes', () => {
       { ...summaryBody(), skipped: [{ path: 'a', reason: 'because' }] },
       { ...summaryBody(), regenerate: 'yes' },
       { ...summaryBody(), patch: '' },
+      { ...summaryBody(), language: 'fr' },
+      { ...summaryBody(), language: 'pt' },
     ]) {
       const response = await post('/api/ai/summary', body)
       expect(response.status).toBe(400)

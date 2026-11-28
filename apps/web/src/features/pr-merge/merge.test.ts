@@ -1,5 +1,6 @@
-import { describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, test } from 'bun:test'
 import type { PolicyEvaluation, PullRequest } from '@azdiffs/azure-devops'
+import { setLocale } from '../../i18n/locale.ts'
 import type { Check } from '../pr-overview/checks.ts'
 import { completionOutcome } from './completion-state.ts'
 import { mergeActions } from './merge-actions.ts'
@@ -263,5 +264,48 @@ describe('strategiesWithResolutions', () => {
     expect(strategiesWithResolutions(all, true)).toEqual(['noFastForward', 'squash'])
     expect(strategiesWithResolutions(['squash', 'rebase'], true)).toEqual(['squash'])
     expect(strategiesWithResolutions(['rebase'], true)).toEqual([])
+  })
+})
+
+describe('in other languages', () => {
+  afterEach(() => setLocale('en'))
+
+  test('explanations count files and checks in the page language', () => {
+    const conflicts = (conflictCount: number) =>
+      mergeActions({
+        pullRequest: pr({ mergeStatus: 'conflicts' }),
+        checks: [],
+        currentUserId: ME,
+        conflictCount,
+      }).explanation
+    setLocale('pt-BR')
+    expect(conflicts(1)).toBe('1 arquivo tem conflito com main.')
+    expect(conflicts(3)).toBe('3 arquivos têm conflitos com main.')
+    expect(
+      mergeActions({
+        pullRequest: pr({ autoCompleteSetBy: { id: ME, displayName: 'Me' } }),
+        checks: [],
+        currentUserId: ME,
+      }).explanation,
+    ).toContain('ativada por você')
+    setLocale('es')
+    expect(
+      mergeActions({
+        pullRequest: pr(),
+        checks: [check('failed'), check('running'), check('pending')],
+        currentUserId: ME,
+      }).explanation,
+    ).toBe(
+      'Comprobaciones obligatorias: 1 fallida, 2 pendientes. El completado automático fusiona en cuanto pasen.',
+    )
+  })
+
+  test('a failed completion in Portuguese keeps the Azure DevOps message', () => {
+    setLocale('pt-BR')
+    expect(
+      completionOutcome(
+        pr({ mergeStatus: 'rejectedByPolicy', mergeFailureMessage: 'Build failed.' }),
+      ),
+    ).toEqual({ kind: 'failed', reason: 'Uma política de branch rejeitou o merge. Build failed.' })
   })
 })

@@ -76,7 +76,10 @@ All arguments and options: [Command line](docs/cli.md).
   also work in the Azure DevOps web interface.
 - **AI summary (optional).** If [Claude Code](https://www.anthropic.com/claude-code) is installed,
   the Overview offers a summary of the pull request. azdiffs sends nothing until you click
-  **Summarize changes**.
+  **Summarize changes**. The summary is written in the language of the page.
+- **Languages.** The browser pages are in English, Brazilian Portuguese, and Spanish.
+  azdiffs uses your browser's language by default. To change it, use the language menu
+  at the bottom of the sidebar.
 
 ![The Overview of a pull request in azdiffs: description, changed files, reviewers, and checks](.github/assets/screenshot-overview.png)
 
@@ -111,7 +114,7 @@ Details of every screen: [Reviewing pull requests](docs/reviewing.md).
 A browser extension for Chrome, Edge, and Firefox sends the pull request links that you
 click (in Azure DevOps, Slack, or email) to azdiffs. When azdiffs is not running, the
 links open in Azure DevOps as usual. The extension is not in the browser stores yet. To
-build it and load it, see [Browser extension](docs/extension.md).
+download it from a GitHub release or build it, see [Browser extension](docs/extension.md).
 
 ## Security
 

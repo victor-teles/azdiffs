@@ -94,6 +94,8 @@ export const en = {
     shortcuts: 'Keyboard shortcuts',
   },
   /** A file's change, for the icon's title and assistive technology. */
+  /** A folder's title in the tree when files inside it changed. */
+  containsChanges: 'Contains changed files',
   change: {
     added: 'Added',
     modified: 'Modified',
@@ -145,16 +147,7 @@ export const en = {
     loadFailed: 'Could not load this file',
     diffFailed: 'Could not compute the diff',
   },
-  /** A comment thread's status. */
-  threadStatus: {
-    active: 'Active',
-    pending: 'Pending',
-    fixed: 'Resolved',
-    wontFix: "Won't fix",
-    closed: 'Closed',
-    byDesign: 'By design',
-    unknown: 'Unknown',
-  },
+
   tree: {
     label: 'Changed files',
     viewed: 'Viewed',
@@ -271,6 +264,7 @@ export const ptBR: Translation<typeof en> = {
     hidden: 'Ocultos',
     shortcuts: 'Atalhos de teclado',
   },
+  containsChanges: 'Contém arquivos alterados',
   change: {
     added: 'Adicionado',
     modified: 'Modificado',
@@ -320,15 +314,7 @@ export const ptBR: Translation<typeof en> = {
     loadFailed: 'Não foi possível carregar este arquivo',
     diffFailed: 'Não foi possível calcular o diff',
   },
-  threadStatus: {
-    active: 'Ativo',
-    pending: 'Pendente',
-    fixed: 'Resolvido',
-    wontFix: 'Não será corrigido',
-    closed: 'Fechado',
-    byDesign: 'Por design',
-    unknown: 'Desconhecido',
-  },
+
   tree: {
     label: 'Arquivos alterados',
     viewed: 'Visto',
@@ -444,6 +430,7 @@ export const es: Translation<typeof en> = {
     hidden: 'Ocultos',
     shortcuts: 'Atajos de teclado',
   },
+  containsChanges: 'Contiene archivos modificados',
   change: {
     added: 'Agregado',
     modified: 'Modificado',
@@ -493,15 +480,7 @@ export const es: Translation<typeof en> = {
     loadFailed: 'No se pudo cargar este archivo',
     diffFailed: 'No se pudo calcular el diff',
   },
-  threadStatus: {
-    active: 'Activo',
-    pending: 'Pendiente',
-    fixed: 'Resuelto',
-    wontFix: 'No se corregirá',
-    closed: 'Cerrado',
-    byDesign: 'Por diseño',
-    unknown: 'Desconocido',
-  },
+
   tree: {
     label: 'Archivos modificados',
     viewed: 'Visto',

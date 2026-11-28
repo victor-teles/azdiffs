@@ -90,4 +90,4 @@ export function useT(): Messages {
   return CATALOGS[useLocale()]
 }
 
-export { getLocale, type Locale, LOCALE_NAMES, LOCALES, setLocale } from './locale.ts'
+export { getLocale, LOCALE_NAMES, LOCALES, type Locale, setLocale } from './locale.ts'

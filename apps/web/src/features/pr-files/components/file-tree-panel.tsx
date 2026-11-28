@@ -42,7 +42,10 @@ export interface FileTreePanelProps {
 
 /** The tree's words; passing labels again is also how the tree is asked to re-render. */
 function treeLabels(t: Messages): FileTreeLabelsOption {
-  return { gitStatusTitles: { ...t.files.change } }
+  return {
+    gitStatusTitles: { ...t.files.change },
+    containsGitStatusTitle: t.files.containsChanges,
+  }
 }
 
 export function FileTreePanel({

@@ -400,10 +400,7 @@ function StateGlyph({ group }: { group: Group }) {
   const label = useT().conflicts.groups[group]
   if (group === 'resolved') {
     return (
-      <span
-        className="mt-0.5 grid size-3.5 place-items-center rounded-full bg-added"
-        title={label}
-      >
+      <span className="mt-0.5 grid size-3.5 place-items-center rounded-full bg-added" title={label}>
         <CheckIcon className="size-2.5 text-[var(--azd-canvas)]" />
         <span className="sr-only">{label}: </span>
       </span>
@@ -599,11 +596,7 @@ function FinishCard({
           {words.overview}
         </PullRequestLink>
       </div>
-      {state === 'ready' && (
-        <p className="text-xs text-muted">
-          {words.mergeTypes}
-        </p>
-      )}
+      {state === 'ready' && <p className="text-xs text-muted">{words.mergeTypes}</p>}
     </section>
   )
 }
@@ -622,9 +615,7 @@ function useSave(
   const lock = useRef(false)
   const [busy, setBusy] = useState(false)
   /** The last refusal; its words are read while rendering (they follow the language). */
-  const [problem, setProblem] = useState<{ conflictId: number; text: () => string } | null>(
-    null,
-  )
+  const [problem, setProblem] = useState<{ conflictId: number; text: () => string } | null>(null)
   const [confirm, setConfirm] = useState<{
     conflict: Conflict
     resolution: ConflictResolution

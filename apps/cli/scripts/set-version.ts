@@ -1,8 +1,10 @@
-// Writes a release tag's version into apps/cli/package.json. The release workflow runs it
-// with the pushed tag (`bun scripts/set-version.ts v1.2.3`) before the build, because the
-// build inlines package.json into dist/cli.js and `azdiffs --version` prints that value.
+// Writes a release tag's version into apps/cli/package.json, or into the package.json given as
+// the second argument. The release workflow runs it with the pushed tag
+// (`bun scripts/set-version.ts v1.2.3`) before the build, because the build inlines
+// package.json into dist/cli.js and `azdiffs --version` prints that value. It also runs it for
+// apps/extension/package.json, whose version the extension build writes into the manifests.
 import { readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 /** `v` + SemVer 2.0 without build metadata: npm ignores `+…`, so a tag with it would collide. */
 const RELEASE_TAG =
@@ -27,6 +29,9 @@ if (import.meta.main) {
     console.error(`Not a release tag: "${tag}" (expected v<major>.<minor>.<patch>[-<prerelease>])`)
     process.exit(1)
   }
-  await writePackageVersion(join(import.meta.dirname, '..', 'package.json'), version)
-  console.log(`azdiffs version set to ${version}`)
+  const target = process.argv[3]
+  const packageJsonPath =
+    target === undefined ? join(import.meta.dirname, '..', 'package.json') : resolve(target)
+  await writePackageVersion(packageJsonPath, version)
+  console.log(`${packageJsonPath}: version set to ${version}`)
 }

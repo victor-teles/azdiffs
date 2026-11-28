@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, test } from 'bun:test'
+import { setLocale } from '../../i18n/locale.ts'
 import type { AiTool, Summary } from './api.ts'
 import { coverageText, elapsedText, errorText, providerNote } from './summary-text.ts'
 
@@ -44,6 +45,30 @@ describe('summary text', () => {
       'Claude Code is not signed in. Run claude once in a terminal to sign in.',
     )
     expect(errorText('timeout', claude)).toContain('3 minutes')
+  })
+
+  describe('in other languages', () => {
+    afterEach(() => setLocale('en'))
+
+    test('coverage agrees with each count', () => {
+      setLocale('pt-BR')
+      expect(coverageText(coverage(1, 3, { generated: 1, unavailable: 1 }))).toBe(
+        'Cobre 1 de 3 arquivos (1 gerado, 1 não pôde ser carregado)',
+      )
+      setLocale('es')
+      expect(coverageText(coverage(0, 1, { binary: 1 }))).toBe('Cubre 0 de 1 archivo (1 binario)')
+      expect(coverageText(coverage(2, 5, { unavailable: 3 }))).toBe(
+        'Cubre 2 de 5 archivos (3 no se pudieron cargar)',
+      )
+    })
+
+    test('elapsed time and an error line', () => {
+      setLocale('pt-BR')
+      expect(elapsedText(125_000)).toBe('2min 05s')
+      expect(errorText('not-signed-in', claude)).toBe(
+        'Claude Code não está conectado. Rode claude uma vez num terminal para entrar.',
+      )
+    })
   })
 
   test('elapsed time', () => {

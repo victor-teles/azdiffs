@@ -3,6 +3,7 @@
 import { type KeyboardEvent, type ReactNode, type RefObject, useId, useRef, useState } from 'react'
 import { GHOST_BUTTON, SMALL_BUTTON } from '../../../components/ui/controls.tsx'
 import { CheckIcon, PencilIcon, SwapIcon, UndoIcon } from '../../../components/ui/icons.tsx'
+import { type Messages, useT } from '../../../i18n/index.ts'
 import { type Decision, describeDecision, firstMarkerLine, regionResult } from '../choices.ts'
 import {
   type ConflictRegion,
@@ -70,12 +71,14 @@ export function RegionView({
   /** Decided by "Fill safe choices": shown with its reason until the user changes it. */
   auto?: string | undefined
 }) {
+  const t = useT()
+  const words = t.conflicts.region
   const headingId = useId()
   const result = decision === undefined ? null : regionResult(region, decision)
   const decided = result !== null
   const combined = combine(region)
   const topic = regionTopic(region)
-  const lines = rangeText(region)
+  const lines = rangeText(t, region)
   const title = decided ? describeDecision(decision as Decision, names.short) : null
 
   if (decided && !expanded && !editing) {
@@ -95,9 +98,7 @@ export function RegionView({
             className="text-[13px] font-medium text-fg outline-none"
           >
             {lines}
-            <span className="sr-only">
-              , conflict {region.index + 1} of {count}, resolved
-            </span>
+            <span className="sr-only">{words.position(region.index + 1, count, true)}</span>
           </h3>
           <span className="text-xs text-muted">{title}</span>
           <button
@@ -108,7 +109,7 @@ export function RegionView({
             }}
             className={`${GHOST_BUTTON} ml-auto`}
           >
-            Change
+            {words.change}
           </button>
         </header>
         <ResultRows lines={result} names={names} startLine={region.baseLine} />
@@ -139,32 +140,23 @@ export function RegionView({
           className="text-[13px] font-medium text-fg outline-none"
         >
           {lines}
-          <span className="sr-only">
-            , conflict {region.index + 1} of {count}
-            {decided ? ', resolved' : ''}
-          </span>
+          <span className="sr-only">{words.position(region.index + 1, count, decided)}</span>
         </h3>
         {auto !== undefined && (
           <span
             className="rounded-full border border-border bg-raised px-2 py-px text-xs text-fg"
             data-testid="auto-filled"
           >
-            Auto-filled
+            {t.conflicts.auto.label}
             <span className="text-muted"> · {auto}</span>
           </span>
         )}
         <span className={`text-xs text-muted ${auto === undefined ? '' : 'sr-only'}`}>
-          {region.hasBase ? (
-            topic === null ? (
-              'Both branches changed these lines'
-            ) : (
-              <>
-                Both branches changed <span className="font-mono text-fg">{topic}</span>
-              </>
-            )
-          ) : (
-            'The two versions differ here'
-          )}
+          {region.hasBase
+            ? topic === null
+              ? words.bothChanged
+              : words.bothChangedTopic(<span className="font-mono text-fg">{topic}</span>)
+            : words.differ}
         </span>
         {region.hasBase && (
           <button
@@ -173,17 +165,17 @@ export function RegionView({
             onClick={onToggleOriginal}
             className={`${GHOST_BUTTON} ml-auto aria-pressed:text-fg`}
           >
-            {showOriginal ? 'Hide original' : 'Show original'} <Kbd>o</Kbd>
+            {showOriginal ? words.hideOriginal : words.showOriginal} <Kbd>o</Kbd>
           </button>
         )}
       </header>
 
       {showOriginal && region.hasBase && (
         <div className="border-t border-border bg-canvas" data-testid="conflict-original">
-          <p className="px-3.5 pt-1.5 text-xs text-muted">Original (before either branch)</p>
+          <p className="px-3.5 pt-1.5 text-xs text-muted">{words.original}</p>
           <div className="pb-1">
             {region.base.length === 0 ? (
-              <p className="px-3.5 pb-1 text-xs text-muted">No lines (both branches added here)</p>
+              <p className="px-3.5 pb-1 text-xs text-muted">{words.originalEmpty}</p>
             ) : (
               region.base.map((text, index) => (
                 <CodeRow
@@ -204,7 +196,7 @@ export function RegionView({
       <div className="grid grid-cols-1 border-t border-border @3xl:grid-cols-2">
         <SideColumn
           side="source"
-          caption="this pull request"
+          caption={words.sourceCaption}
           region={region}
           decision={decision}
           names={names}
@@ -212,7 +204,7 @@ export function RegionView({
         />
         <SideColumn
           side="target"
-          caption="target"
+          caption={words.targetCaption}
           region={region}
           decision={decision}
           names={names}
@@ -232,10 +224,8 @@ export function RegionView({
 
       <div className="mx-3.5 mb-3.5 overflow-hidden rounded-[8px] shadow-[0_0_0_1px_var(--azd-border-strong)]">
         <div className="flex items-center gap-2 bg-header px-3 py-1.5 text-xs text-muted">
-          <span className="font-semibold text-fg">Result</span>
-          <span>
-            what <span className="font-mono">{names.target}</span> gets
-          </span>
+          <span className="font-semibold text-fg">{words.result}</span>
+          <span>{words.resultFor(<span className="font-mono">{names.target}</span>)}</span>
           <button
             type="button"
             onClick={intents.undo}
@@ -243,7 +233,7 @@ export function RegionView({
             className={`${GHOST_BUTTON} ml-auto h-6`}
           >
             <UndoIcon className="size-3.5" />
-            Undo <Kbd>⌘Z</Kbd>
+            {words.undo} <Kbd>⌘Z</Kbd>
           </button>
         </div>
         {editing ? (
@@ -257,7 +247,7 @@ export function RegionView({
           />
         ) : result === null ? (
           <p className="bg-code px-3 py-2.5 text-xs text-muted" data-testid="conflict-result-empty">
-            Choose above, pick lines, or edit. The result shows here.
+            {words.resultEmpty}
           </p>
         ) : (
           <ResultRows lines={result} names={names} startLine={region.baseLine} />
@@ -267,12 +257,17 @@ export function RegionView({
   )
 }
 
-/** "Lines 5–6" in the base (in the target for files added on both sides). */
-function rangeText(region: ConflictRegion): string {
+/** The region's lines in the base (in the target for files added on both sides). */
+function lineSpan(region: ConflictRegion): { first: number; count: number } {
   const size = region.hasBase ? region.base.length : region.target.length
   const start = region.baseLine
-  if (size <= 1) return `Line ${Math.max(start, 1)}`
-  return `Lines ${start}–${start + size - 1}`
+  return size <= 1 ? { first: Math.max(start, 1), count: size } : { first: start, count: size }
+}
+
+/** "Lines 5–6". */
+function rangeText(t: Messages, region: ConflictRegion): string {
+  const { first, count } = lineSpan(region)
+  return t.conflicts.region.lines(first, count)
 }
 
 /** What the editor opens with when nothing is decided: both versions, the source first. */
@@ -298,6 +293,7 @@ function SideColumn({
   names: BranchNames
   onToggle(index: number): void
 }) {
+  const words = useT().conflicts.region
   const lines = sideLines(region, side)
   const picked =
     decision?.kind === 'lines'
@@ -315,7 +311,7 @@ function SideColumn({
       </div>
       <div className="bg-code py-0.5">
         {lines.length === 0 ? (
-          <p className="px-3 py-1.5 text-xs text-muted">Removed these lines</p>
+          <p className="px-3 py-1.5 text-xs text-muted">{words.removedLines}</p>
         ) : (
           lines.map((line) =>
             line.changed ? (
@@ -328,13 +324,13 @@ function SideColumn({
                     type="checkbox"
                     checked={picked.has(line.index)}
                     onChange={() => onToggle(line.index)}
-                    aria-label={`Pick from ${names[side]}: ${line.text.trim() || 'empty line'}`}
+                    aria-label={words.pick(names[side], line.text.trim() || words.emptyLineName)}
                     className={`size-3.5 ${side === 'source' ? 'accent-[var(--azd-side-source)]' : 'accent-[var(--azd-side-target)]'}`}
                   />
                 </span>
                 <span className="pr-3 break-words whitespace-pre-wrap">
                   {line.text.length === 0 ? (
-                    <span className="text-muted">(empty line)</span>
+                    <span className="text-muted">{words.emptyLine}</span>
                   ) : (
                     <Words segments={wordChanges(line.baseText, line.text)} side={side} />
                   )}
@@ -343,7 +339,7 @@ function SideColumn({
             ) : (
               <CodeRow key={line.index} dim={true} tagless={true}>
                 {lineText(line.text)}
-                <span className="ml-2 font-sans text-[11px]">unchanged</span>
+                <span className="ml-2 font-sans text-[11px]">{words.unchanged}</span>
               </CodeRow>
             ),
           )
@@ -370,7 +366,10 @@ function Choices({
   onDecide(decision: Decision): void
   onEdit(): void
 }) {
+  const t = useT()
+  const words = t.conflicts.region
   const checked = checkedChoice(decision)
+  const span = lineSpan(region)
   const bothFirst: Side = decision?.kind === 'both' ? decision.first : 'source'
   const picks = decision?.kind === 'lines' ? decision.source.length + decision.target.length : 0
   const options: {
@@ -386,13 +385,13 @@ function Choices({
             key: 'combine' as const,
             label: (
               <>
-                Combine changes
+                {words.combine}
                 <span className="rounded-full bg-[var(--azd-selected)] px-1.5 text-[11px] font-normal text-muted">
-                  recommended
+                  {words.recommended}
                 </span>
               </>
             ),
-            name: 'Combine changes (recommended)',
+            name: words.combineName,
             hint: 'c',
             decision: { kind: 'combine' } as const,
           },
@@ -400,22 +399,22 @@ function Choices({
       : []),
     {
       key: 'source',
-      label: `Use ${names.short.source}`,
-      name: `Use ${names.short.source} (${names.source})`,
+      label: words.side(names.short.source),
+      name: words.sideName(names.short.source, names.source),
       hint: '1',
       decision: { kind: 'source' },
     },
     {
       key: 'target',
-      label: `Use ${names.short.target}`,
-      name: `Use ${names.short.target} (${names.target})`,
+      label: words.side(names.short.target),
+      name: words.sideName(names.short.target, names.target),
       hint: '2',
       decision: { kind: 'target' },
     },
     {
       key: 'both',
-      label: 'Use both',
-      name: `Use both, ${names[bothFirst]} first`,
+      label: words.both,
+      name: words.bothName(names[bothFirst]),
       hint: '3',
       decision: { kind: 'both', first: bothFirst },
     },
@@ -424,8 +423,8 @@ function Choices({
       ? [
           {
             key: 'lines' as const,
-            label: `Picked lines · ${picks}`,
-            name: `Picked lines · ${picks}`,
+            label: words.picked(picks),
+            name: words.picked(picks),
             decision,
           },
         ]
@@ -451,7 +450,7 @@ function Choices({
     <div className="flex flex-wrap items-center gap-2 px-3.5 py-2.5">
       <div
         role="radiogroup"
-        aria-label={`Resolve ${rangeText(region).toLowerCase()}`}
+        aria-label={words.resolve(span.first, span.count)}
         onKeyDown={onKeyDown}
         className="flex flex-wrap items-center gap-2"
       >
@@ -489,18 +488,17 @@ function Choices({
           data-testid="swap-order"
         >
           <SwapIcon className="size-3.5" />
-          {names.short[decision.first === 'source' ? 'target' : 'source']} first
+          {words.first(names.short[decision.first === 'source' ? 'target' : 'source'])}
         </button>
       )}
       <span aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
       <button type="button" onClick={onEdit} className={`${GHOST_BUTTON} h-7`}>
         <PencilIcon className="size-3.5" />
-        Edit result <Kbd>e</Kbd>
+        {words.editResult} <Kbd>e</Kbd>
       </button>
       {combineReason !== null && (
         <span className="ml-auto text-xs text-muted" data-testid="combine-reason">
-          Can't combine: {combineReason.charAt(0).toLowerCase()}
-          {combineReason.slice(1)}
+          {t.conflicts.combine.cannot(combineReason)}
         </span>
       )}
     </div>
@@ -516,10 +514,11 @@ export function ResultRows({
   names: BranchNames
   startLine: number
 }) {
+  const t = useT()
   if (lines.length === 0) {
     return (
       <p className="bg-code px-3 py-2 text-xs text-muted" data-testid="conflict-result">
-        No lines: these lines are removed.
+        {t.conflicts.region.noLines}
       </p>
     )
   }
@@ -549,14 +548,16 @@ function RegionEditor({
   onSave(lines: string[]): void
   onCancel(): void
 }) {
+  const words = useT().conflicts.region
   const [text, setText] = useState(() => initial.join('\n'))
-  const [problem, setProblem] = useState<string | null>(null)
+  /** The line of the first conflict marker left in the text. */
+  const [problem, setProblem] = useState<number | null>(null)
   const id = useId()
   const save = () => {
     const lines = text.length === 0 ? [] : text.replace(/\r\n/g, '\n').split('\n')
     const marker = firstMarkerLine(lines)
     if (marker !== null) {
-      setProblem(`Line ${marker} is a conflict marker. Remove it to save.`)
+      setProblem(marker)
       return
     }
     onSave(lines)
@@ -564,7 +565,7 @@ function RegionEditor({
   return (
     <div className="space-y-2 bg-code p-2.5">
       <label htmlFor={id} className="sr-only">
-        Result of this conflict
+        {words.editorLabel}
       </label>
       <textarea
         id={id}
@@ -592,18 +593,18 @@ function RegionEditor({
       />
       {problem !== null && (
         <p id={`${id}-problem`} role="alert" className="text-xs text-danger">
-          {problem}
+          {words.editorMarker(problem)}
         </p>
       )}
       <div className="flex items-center justify-end gap-2">
         <span className="mr-auto text-xs text-muted">
-          <Kbd>⌘↵</Kbd> save · <Kbd>esc</Kbd> cancel
+          {words.editorKeys(<Kbd>⌘↵</Kbd>, <Kbd>esc</Kbd>)}
         </span>
         <button type="button" onClick={onCancel} className={GHOST_BUTTON}>
-          Cancel
+          {words.cancel}
         </button>
         <button type="button" onClick={save} className={SMALL_BUTTON}>
-          Use this result
+          {words.applyResult}
         </button>
       </div>
     </div>

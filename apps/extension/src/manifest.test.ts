@@ -9,6 +9,18 @@ test('Chrome runs the background as a service worker', () => {
   expect(manifest.browser_specific_settings).toBeUndefined()
 })
 
+test('a prerelease ships its numeric version; Chrome also shows the full one', () => {
+  const chrome = createManifest('chrome', '1.2.3-rc.1')
+  expect(chrome.version).toBe('1.2.3')
+  expect(chrome.version_name).toBe('1.2.3-rc.1')
+
+  const firefox = createManifest('firefox', '1.2.3-rc.1')
+  expect(firefox.version).toBe('1.2.3')
+  expect(firefox.version_name).toBeUndefined()
+
+  expect(createManifest('chrome', '1.2.3').version_name).toBeUndefined()
+})
+
 test('Firefox runs an event page and has an add-on id', () => {
   const manifest = createManifest('firefox', '0.1.0')
   expect(manifest.background).toEqual({ scripts: ['background.js'] })

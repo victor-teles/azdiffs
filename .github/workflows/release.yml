@@ -71,3 +71,40 @@ jobs:
           version="$(node -p "require('./package.json').version")"
           if [[ "$version" == *-* ]]; then dist_tag=next; else dist_tag=latest; fi
           npm publish --provenance --access public --tag "$dist_tag"
+
+  # Attaches the browser extension zips to the tag's GitHub release, after the checks above
+  # passed and the CLI is on npm. Uploads to the release when it already exists (drafted or
+  # published by hand); otherwise creates a draft with generated notes, to edit and publish.
+  extension:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+
+      - run: bun install --frozen-lockfile
+
+      - name: Write the tag's version into apps/extension/package.json
+        run: bun apps/cli/scripts/set-version.ts "$GITHUB_REF_NAME" apps/extension/package.json
+
+      # dist/azdiffs-{chrome,firefox}-<version>.zip
+      - run: bun run --filter @azdiffs/extension package
+
+      - name: Upload the zips to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if ! gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            prerelease=()
+            if [[ "$GITHUB_REF_NAME" == *-* ]]; then prerelease=(--prerelease); fi
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes "${prerelease[@]}"
+          fi
+          gh release upload "$GITHUB_REF_NAME" apps/extension/dist/*.zip --clobber
