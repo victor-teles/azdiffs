@@ -1,0 +1,606 @@
+// One conflict region: what each branch did, the choices, and the live result (Plan 013,
+// principles 3–8). The card owns the decisions; this renders one region and reports intents.
+import { type KeyboardEvent, type ReactNode, type RefObject, useId, useRef, useState } from 'react'
+import { GHOST_BUTTON, SMALL_BUTTON } from '../../../components/ui/controls.tsx'
+import { CheckIcon, ChevronDownIcon, PencilIcon, UndoIcon } from '../../../components/ui/icons.tsx'
+import { MenuButton } from '../../../components/ui/menu.tsx'
+import { type Decision, describeDecision, firstMarkerLine, regionResult } from '../choices.ts'
+import {
+  type ConflictRegion,
+  combine,
+  type ResultLine,
+  regionTopic,
+  type Side,
+  sideLines,
+  wordChanges,
+} from '../merge3.ts'
+import type { BranchNames } from '../wording.ts'
+import { BranchChip, CodeRow, Kbd, lineText, OriginTag, ROW, Words } from './parts.tsx'
+
+export interface RegionIntents {
+  decide(decision: Decision): void
+  toggleLine(side: Side, index: number): void
+  focus(): void
+  undo(): void
+}
+
+/** The radio choices of a region, in order. */
+type ChoiceKey = 'combine' | 'source' | 'target' | 'both' | 'lines'
+
+function checkedChoice(decision: Decision | undefined): ChoiceKey | null {
+  if (decision === undefined || decision.kind === 'edited') return null
+  return decision.kind
+}
+
+export function RegionView({
+  region,
+  count,
+  decision,
+  names,
+  active,
+  expanded,
+  showOriginal,
+  editing,
+  canUndo,
+  headerRef,
+  intents,
+  onToggleOriginal,
+  onExpand,
+  onEdit,
+  onEditDone,
+}: {
+  region: ConflictRegion
+  /** Conflict regions in the file. */
+  count: number
+  decision: Decision | undefined
+  names: BranchNames
+  /** The region keys act on (the focus ring). */
+  active: boolean
+  /** Decided regions collapse to their result unless reopened. */
+  expanded: boolean
+  showOriginal: boolean
+  editing: boolean
+  canUndo: boolean
+  headerRef: RefObject<HTMLHeadingElement | null>
+  intents: RegionIntents
+  onToggleOriginal(): void
+  onExpand(): void
+  onEdit(): void
+  onEditDone(): void
+}) {
+  const headingId = useId()
+  const result = decision === undefined ? null : regionResult(region, decision)
+  const decided = result !== null
+  const combined = combine(region)
+  const topic = regionTopic(region)
+  const lines = rangeText(region)
+  const title = decided ? describeDecision(decision as Decision, names.short) : null
+
+  if (decided && !expanded && !editing) {
+    return (
+      <fieldset
+        aria-labelledby={headingId}
+        className="min-w-0 border-b border-border"
+        data-testid={`conflict-region-${region.index}`}
+        data-state="decided"
+      >
+        <header className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-3.5 py-2">
+          <CheckIcon className="size-3.5 text-added" />
+          <h3
+            id={headingId}
+            ref={headerRef}
+            tabIndex={-1}
+            className="text-[13px] font-medium text-fg outline-none"
+          >
+            {lines}
+            <span className="sr-only">
+              , conflict {region.index + 1} of {count}, resolved
+            </span>
+          </h3>
+          <span className="text-xs text-muted">{title}</span>
+          <button
+            type="button"
+            onClick={() => {
+              onExpand()
+              intents.focus()
+            }}
+            className={`${GHOST_BUTTON} ml-auto`}
+          >
+            Change
+          </button>
+        </header>
+        <ResultRows lines={result} names={names} startLine={region.baseLine} />
+      </fieldset>
+    )
+  }
+
+  return (
+    <fieldset
+      aria-labelledby={headingId}
+      className={`min-w-0 border-b border-border ${active ? 'shadow-[inset_0_0_0_2px_var(--azd-accent)]' : ''}`}
+      data-testid={`conflict-region-${region.index}`}
+      data-state={decided ? 'decided' : 'open'}
+      onFocusCapture={intents.focus}
+    >
+      <header className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-3.5 py-2">
+        {decided ? (
+          <CheckIcon className="size-3.5 text-added" />
+        ) : (
+          <span aria-hidden="true" className="size-2 rounded-full bg-warning" />
+        )}
+        <h3
+          id={headingId}
+          ref={headerRef}
+          tabIndex={-1}
+          className="text-[13px] font-medium text-fg outline-none"
+        >
+          {lines}
+          <span className="sr-only">
+            , conflict {region.index + 1} of {count}
+            {decided ? ', resolved' : ''}
+          </span>
+        </h3>
+        <span className="text-xs text-muted">
+          {region.hasBase ? (
+            topic === null ? (
+              'Both branches changed these lines'
+            ) : (
+              <>
+                Both branches changed <span className="font-mono text-fg">{topic}</span>
+              </>
+            )
+          ) : (
+            'The two versions differ here'
+          )}
+        </span>
+        {region.hasBase && (
+          <button
+            type="button"
+            aria-pressed={showOriginal}
+            onClick={onToggleOriginal}
+            className={`${GHOST_BUTTON} ml-auto aria-pressed:text-fg`}
+          >
+            {showOriginal ? 'Hide original' : 'Show original'} <Kbd>o</Kbd>
+          </button>
+        )}
+      </header>
+
+      {showOriginal && region.hasBase && (
+        <div className="border-t border-border bg-canvas" data-testid="conflict-original">
+          <p className="px-3.5 pt-1.5 text-xs text-muted">Original (before either branch)</p>
+          <div className="pb-1">
+            {region.base.length === 0 ? (
+              <p className="px-3.5 pb-1 text-xs text-muted">No lines (both branches added here)</p>
+            ) : (
+              region.base.map((text, index) => (
+                <CodeRow
+                  // biome-ignore lint/suspicious/noArrayIndexKey: lines of an immutable region.
+                  key={index}
+                  number={region.baseLine + index}
+                  dim={true}
+                  struck={true}
+                >
+                  {lineText(text)}
+                </CodeRow>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 border-t border-border @3xl:grid-cols-2">
+        <SideColumn
+          side="source"
+          caption="this pull request"
+          region={region}
+          decision={decision}
+          names={names}
+          onToggle={(index) => intents.toggleLine('source', index)}
+        />
+        <SideColumn
+          side="target"
+          caption="target"
+          region={region}
+          decision={decision}
+          names={names}
+          onToggle={(index) => intents.toggleLine('target', index)}
+        />
+      </div>
+
+      <Choices
+        region={region}
+        decision={decision}
+        names={names}
+        combineReason={combined.ok ? null : region.hasBase ? combined.reason : null}
+        canCombine={combined.ok}
+        onDecide={intents.decide}
+        onEdit={onEdit}
+      />
+
+      <div className="mx-3.5 mb-3.5 overflow-hidden rounded-[8px] shadow-[0_0_0_1px_var(--azd-border-strong)]">
+        <div className="flex items-center gap-2 bg-header px-3 py-1.5 text-xs text-muted">
+          <span className="font-semibold text-fg">Result</span>
+          <span>
+            what <span className="font-mono">{names.target}</span> gets
+          </span>
+          <button
+            type="button"
+            onClick={intents.undo}
+            disabled={!canUndo}
+            className={`${GHOST_BUTTON} ml-auto h-6`}
+          >
+            <UndoIcon className="size-3.5" />
+            Undo <Kbd>⌘Z</Kbd>
+          </button>
+        </div>
+        {editing ? (
+          <RegionEditor
+            initial={(result ?? editSeed(region)).map((line) => line.text)}
+            onSave={(edited) => {
+              intents.decide({ kind: 'edited', lines: edited })
+              onEditDone()
+            }}
+            onCancel={onEditDone}
+          />
+        ) : result === null ? (
+          <p className="bg-code px-3 py-2.5 text-xs text-muted" data-testid="conflict-result-empty">
+            Choose above, pick lines, or edit. The result shows here.
+          </p>
+        ) : (
+          <ResultRows lines={result} names={names} startLine={region.baseLine} />
+        )}
+      </div>
+    </fieldset>
+  )
+}
+
+/** "Lines 5–6" in the base (in the target for files added on both sides). */
+function rangeText(region: ConflictRegion): string {
+  const size = region.hasBase ? region.base.length : region.target.length
+  const start = region.baseLine
+  if (size <= 1) return `Line ${Math.max(start, 1)}`
+  return `Lines ${start}–${start + size - 1}`
+}
+
+/** What the editor opens with when nothing is decided: both versions, the source first. */
+function editSeed(region: ConflictRegion): ResultLine[] {
+  return [
+    ...region.source.map((text) => ({ text, origin: 'source' as const })),
+    ...region.target.map((text) => ({ text, origin: 'target' as const })),
+  ]
+}
+
+function SideColumn({
+  side,
+  caption,
+  region,
+  decision,
+  names,
+  onToggle,
+}: {
+  side: Side
+  caption: string
+  region: ConflictRegion
+  decision: Decision | undefined
+  names: BranchNames
+  onToggle(index: number): void
+}) {
+  const lines = sideLines(region, side)
+  const picked =
+    decision?.kind === 'lines'
+      ? new Set(side === 'source' ? decision.source : decision.target)
+      : decision?.kind === side
+        ? new Set(lines.filter((line) => line.changed).map((line) => line.index))
+        : decision?.kind === 'both'
+          ? new Set(lines.filter((line) => line.changed).map((line) => line.index))
+          : new Set<number>()
+  return (
+    <div className="min-w-0 border-border @3xl:[&+&]:border-l [&+&]:border-t @3xl:[&+&]:border-t-0">
+      <div className="flex items-center justify-between gap-2 border-b border-border bg-surface px-3 py-1.5 text-xs text-muted">
+        <BranchChip side={side} names={names} />
+        <span>{caption}</span>
+      </div>
+      <div className="bg-code py-0.5">
+        {lines.length === 0 ? (
+          <p className="px-3 py-1.5 text-xs text-muted">Removed these lines</p>
+        ) : (
+          lines.map((line) =>
+            line.changed ? (
+              <label
+                key={line.index}
+                className={`grid min-h-6 cursor-pointer grid-cols-[2.75rem_1.5rem_minmax(0,1fr)] items-start font-mono text-xs leading-6 text-fg ${ROW[side]}`}
+              >
+                <span className="flex h-6 items-center justify-end pr-2.5">
+                  <input
+                    type="checkbox"
+                    checked={picked.has(line.index)}
+                    onChange={() => onToggle(line.index)}
+                    aria-label={`Pick from ${names[side]}: ${line.text.trim() || 'empty line'}`}
+                    className="size-3.5"
+                  />
+                </span>
+                <span className="flex h-6 items-center">
+                  <OriginTag origin={side} names={names} />
+                </span>
+                <span className="pr-3 break-words whitespace-pre-wrap">
+                  {line.text.length === 0 ? (
+                    <span className="text-muted">(empty line)</span>
+                  ) : (
+                    <Words segments={wordChanges(line.baseText, line.text)} side={side} />
+                  )}
+                </span>
+              </label>
+            ) : (
+              <CodeRow key={line.index} dim={true}>
+                {lineText(line.text)}
+                <span className="ml-2 font-sans text-[11px]">unchanged</span>
+              </CodeRow>
+            ),
+          )
+        )}
+      </div>
+    </div>
+  )
+}
+
+function Choices({
+  region,
+  decision,
+  names,
+  canCombine,
+  combineReason,
+  onDecide,
+  onEdit,
+}: {
+  region: ConflictRegion
+  decision: Decision | undefined
+  names: BranchNames
+  canCombine: boolean
+  combineReason: string | null
+  onDecide(decision: Decision): void
+  onEdit(): void
+}) {
+  const checked = checkedChoice(decision)
+  const bothFirst: Side = decision?.kind === 'both' ? decision.first : 'source'
+  const picks = decision?.kind === 'lines' ? decision.source.length + decision.target.length : 0
+  const options: {
+    key: ChoiceKey
+    label: ReactNode
+    name: string
+    hint?: string
+    decision: Decision
+  }[] = [
+    ...(canCombine
+      ? [
+          {
+            key: 'combine' as const,
+            label: (
+              <>
+                Combine changes
+                <span className="rounded-full bg-[var(--azd-selected)] px-1.5 text-[11px] font-normal text-muted">
+                  recommended
+                </span>
+              </>
+            ),
+            name: 'Combine changes (recommended)',
+            hint: 'c',
+            decision: { kind: 'combine' } as const,
+          },
+        ]
+      : []),
+    {
+      key: 'source',
+      label: `Use ${names.short.source}`,
+      name: `Use ${names.source}`,
+      hint: '1',
+      decision: { kind: 'source' },
+    },
+    {
+      key: 'target',
+      label: `Use ${names.short.target}`,
+      name: `Use ${names.target}`,
+      hint: '2',
+      decision: { kind: 'target' },
+    },
+    {
+      key: 'both',
+      label: 'Use both',
+      name: `Use both, ${names[bothFirst]} first`,
+      hint: '3',
+      decision: { kind: 'both', first: bothFirst },
+    },
+  ]
+  const buttons = useRef<(HTMLButtonElement | null)[]>([])
+  const focusable = Math.max(
+    0,
+    options.findIndex((option) => option.key === checked),
+  )
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const index = buttons.current.indexOf(document.activeElement as HTMLButtonElement)
+    if (index < 0) return
+    let next: number | null = null
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (index + 1) % options.length
+    else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp')
+      next = (index - 1 + options.length) % options.length
+    if (next === null) return
+    event.preventDefault()
+    buttons.current[next]?.focus()
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2 px-3.5 py-2.5">
+      <div
+        role="radiogroup"
+        aria-label={`Resolve ${rangeText(region).toLowerCase()}`}
+        onKeyDown={onKeyDown}
+        className="flex flex-wrap items-center gap-2"
+      >
+        {options.map((option, index) => (
+          // biome-ignore lint/a11y/useSemanticElements: a radio group of buttons (WAI-ARIA pattern), each with its key hint.
+          <button
+            key={option.key}
+            ref={(element) => {
+              buttons.current[index] = element
+            }}
+            type="button"
+            role="radio"
+            aria-checked={checked === option.key}
+            aria-label={option.name}
+            tabIndex={index === focusable ? 0 : -1}
+            onClick={() => onDecide(option.decision)}
+            className={`${SMALL_BUTTON} h-7 gap-1.5 bg-surface px-2.5 text-[12.5px] aria-checked:border-border-strong aria-checked:bg-[var(--azd-selected)] aria-checked:text-fg-strong`}
+            data-testid={`choice-${option.key}`}
+          >
+            {checked === option.key && <CheckIcon className="size-3" />}
+            {option.label}
+            {option.hint !== undefined && <Kbd>{option.hint}</Kbd>}
+          </button>
+        ))}
+      </div>
+      {checked === 'lines' && (
+        <span
+          className={`${SMALL_BUTTON} h-7 border-border-strong bg-[var(--azd-selected)] px-2.5 text-[12.5px] text-fg-strong`}
+          data-testid="choice-lines"
+        >
+          <CheckIcon className="size-3" />
+          Picked lines · {picks}
+        </span>
+      )}
+      <MenuButton
+        label="Use both, order"
+        align="start"
+        entries={(['source', 'target'] as const).map((first) => ({
+          kind: 'radio' as const,
+          label: `${names.short[first]} first`,
+          checked: decision?.kind === 'both' && decision.first === first,
+          onSelect: () => onDecide({ kind: 'both', first }),
+        }))}
+        trigger={(props) => (
+          <button
+            type="button"
+            {...props}
+            ref={props.ref}
+            aria-label="Order of Use both"
+            title="Order of Use both"
+            className={`${GHOST_BUTTON} -ml-1.5 h-7 px-1`}
+          >
+            <ChevronDownIcon className="size-3.5" />
+          </button>
+        )}
+      />
+      <span aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
+      <button type="button" onClick={onEdit} className={`${GHOST_BUTTON} h-7`}>
+        <PencilIcon className="size-3.5" />
+        Edit result <Kbd>e</Kbd>
+      </button>
+      {combineReason !== null && (
+        <span className="ml-auto text-xs text-muted" data-testid="combine-reason">
+          Can't combine: {combineReason.charAt(0).toLowerCase()}
+          {combineReason.slice(1)}
+        </span>
+      )}
+    </div>
+  )
+}
+
+export function ResultRows({
+  lines,
+  names,
+  startLine,
+}: {
+  lines: readonly ResultLine[]
+  names: BranchNames
+  startLine: number
+}) {
+  if (lines.length === 0) {
+    return (
+      <p className="bg-code px-3 py-2 text-xs text-muted" data-testid="conflict-result">
+        No lines: these lines are removed.
+      </p>
+    )
+  }
+  return (
+    <div className="bg-code py-0.5" data-testid="conflict-result">
+      {lines.map((line, index) => (
+        <CodeRow
+          // biome-ignore lint/suspicious/noArrayIndexKey: a rendered, immutable result.
+          key={index}
+          number={startLine > 0 ? startLine + index : undefined}
+          tone={line.origin === 'source' || line.origin === 'target' ? ROW[line.origin] : ''}
+          tag={<OriginTag origin={line.origin} names={names} />}
+        >
+          {lineText(line.text)}
+        </CodeRow>
+      ))}
+    </div>
+  )
+}
+
+function RegionEditor({
+  initial,
+  onSave,
+  onCancel,
+}: {
+  initial: string[]
+  onSave(lines: string[]): void
+  onCancel(): void
+}) {
+  const [text, setText] = useState(() => initial.join('\n'))
+  const [problem, setProblem] = useState<string | null>(null)
+  const id = useId()
+  const save = () => {
+    const lines = text.length === 0 ? [] : text.replace(/\r\n/g, '\n').split('\n')
+    const marker = firstMarkerLine(lines)
+    if (marker !== null) {
+      setProblem(`Line ${marker} is a conflict marker. Remove it to save.`)
+      return
+    }
+    onSave(lines)
+  }
+  return (
+    <div className="space-y-2 bg-code p-2.5">
+      <label htmlFor={id} className="sr-only">
+        Result of this conflict
+      </label>
+      <textarea
+        id={id}
+        value={text}
+        onChange={(event) => {
+          setText(event.target.value)
+          setProblem(null)
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault()
+            save()
+          } else if (event.key === 'Escape') {
+            event.preventDefault()
+            onCancel()
+          }
+        }}
+        // biome-ignore lint/a11y/noAutofocus: opened on request (e / Edit result); typing starts here.
+        autoFocus={true}
+        spellCheck={false}
+        rows={Math.min(16, Math.max(3, initial.length + 1))}
+        aria-describedby={problem === null ? undefined : `${id}-problem`}
+        className="w-full resize-y rounded-[7px] border border-border bg-canvas px-2.5 py-2 font-mono text-xs leading-6 text-fg focus:border-[var(--azd-focus)] focus:outline-none"
+        data-testid="region-editor"
+      />
+      {problem !== null && (
+        <p id={`${id}-problem`} role="alert" className="text-xs text-danger">
+          {problem}
+        </p>
+      )}
+      <div className="flex items-center justify-end gap-2">
+        <span className="mr-auto text-xs text-muted">
+          <Kbd>⌘↵</Kbd> save · <Kbd>esc</Kbd> cancel
+        </span>
+        <button type="button" onClick={onCancel} className={GHOST_BUTTON}>
+          Cancel
+        </button>
+        <button type="button" onClick={save} className={SMALL_BUTTON}>
+          Use this result
+        </button>
+      </div>
+    </div>
+  )
+}

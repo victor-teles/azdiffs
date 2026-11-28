@@ -1,9 +1,17 @@
 import { useEffect, useRef } from 'react'
 import { SECONDARY_BUTTON } from '../../../components/ui/controls.tsx'
-import { SHORTCUTS } from '../keyboard.ts'
+import { SHORTCUTS, type Shortcut } from '../keyboard.ts'
 
 /** The `?` dialog. A native modal dialog: focus stays inside, Esc closes it. */
-export function ShortcutHelp({ open, onClose }: { open: boolean; onClose(): void }) {
+export function ShortcutHelp({
+  open,
+  onClose,
+  shortcuts = SHORTCUTS,
+}: {
+  open: boolean
+  onClose(): void
+  shortcuts?: readonly Shortcut[]
+}) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const element = dialog.current
@@ -22,7 +30,7 @@ export function ShortcutHelp({ open, onClose }: { open: boolean; onClose(): void
         Keyboard shortcuts
       </h2>
       <dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 text-[13px]">
-        {SHORTCUTS.map((shortcut) => (
+        {shortcuts.map((shortcut) => (
           <div key={shortcut.keys} className="contents">
             <dt>
               <kbd className="inline-flex h-6 items-center rounded-md border border-border bg-raised px-1.5 font-mono text-xs text-fg">

@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./az-cli": "./src/az-cli/index.ts"
+    "./az-cli": "./src/az-cli/index.ts",
+    "./url": "./src/url.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.az-cli.json && tsc --noEmit -p tsconfig.test.json",

@@ -30,7 +30,7 @@ test('a mirrored pull request path with #key signs in and shows the pull request
   )
   await expect(page.getByRole('link', { name: 'Open in Azure DevOps' })).toHaveAttribute(
     'href',
-    `https://dev.azure.com${PR_PATH}`,
+    `https://dev.azure.com${PR_PATH}?azdiffs=stay`,
   )
 
   // The project name was re-encoded for the API call.

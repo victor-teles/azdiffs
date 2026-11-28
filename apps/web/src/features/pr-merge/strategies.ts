@@ -80,3 +80,19 @@ export function initialMergeStrategy(
   if (allowed.includes('noFastForward')) return 'noFastForward'
   return allowed[0] ?? 'noFastForward'
 }
+
+/** Merge types that keep conflict resolutions (rebase rebuilds the source commits). */
+export const RESOLUTION_STRATEGIES: readonly MergeStrategy[] = ['noFastForward', 'squash']
+
+/**
+ * The policy's types, kept to those that use conflict resolutions when the pull request has
+ * any. May be empty: then nothing can complete it from azdiffs.
+ */
+export function strategiesWithResolutions(
+  allowed: readonly MergeStrategy[],
+  hasResolutions: boolean,
+): MergeStrategy[] {
+  return hasResolutions
+    ? allowed.filter((strategy) => RESOLUTION_STRATEGIES.includes(strategy))
+    : [...allowed]
+}

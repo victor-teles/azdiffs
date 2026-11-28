@@ -1,0 +1,191 @@
+/* The azdiffs palette (apps/web/src/styles/app.css): dark by default, light on request. */
+:root {
+  color-scheme: dark light;
+  --canvas: #101010;
+  --raised: #1c1c1c;
+  --border: rgb(255 255 255 / 0.12);
+  --fg: #ededed;
+  --muted: #a3a3a3;
+  --primary: #ededed;
+  --primary-fg: #111111;
+  --danger: #ff8a8a;
+  --added: #7ee2b8;
+  --focus: #4f8cff;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --canvas: #ffffff;
+    --raised: #f4f4f5;
+    --border: rgb(0 0 0 / 0.14);
+    --fg: #18181b;
+    --muted: #5f5f66;
+    --primary: #18181b;
+    --primary-fg: #ffffff;
+    --danger: #c0392b;
+    --added: #13784f;
+    --focus: #2563eb;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  background: var(--canvas);
+  color: var(--fg);
+  font:
+    13px / 1.45 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+}
+
+main {
+  display: grid;
+  gap: 12px;
+  max-width: 420px;
+  padding: 16px;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+p {
+  margin: 0;
+}
+
+code {
+  font:
+    12px ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+}
+
+.status {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--raised);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.status[data-state="running"] {
+  color: var(--added);
+}
+
+.access {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+/* `display: grid` above would otherwise override the hidden attribute. */
+.access[hidden] {
+  display: none;
+}
+
+.toggles {
+  display: grid;
+  gap: 8px;
+}
+
+.toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.toggle input {
+  margin: 2px 0 0;
+  accent-color: var(--primary);
+}
+
+/* The address is a setting apart from the status and the switch: a wider break above it. */
+form {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+form > label {
+  font-weight: 600;
+}
+
+.row {
+  display: flex;
+  gap: 6px;
+}
+
+input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--canvas);
+  color: var(--fg);
+  font:
+    12px ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+}
+
+input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+button {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--primary);
+  color: var(--primary-fg);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button.link {
+  padding: 0;
+  background: none;
+  color: var(--fg);
+  font-weight: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.hint {
+  color: var(--muted);
+}
+
+.hint[data-tone="error"] {
+  color: var(--danger);
+}
+
+.hint[data-tone="saved"] {
+  color: var(--added);
+}

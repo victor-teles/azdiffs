@@ -205,6 +205,37 @@ export const LinkIcon = (props: IconProps) => (
   </Icon>
 )
 
+/** Two branches meeting at one point: a merge conflict. */
+export const ConflictIcon = (props: IconProps) => (
+  <Icon {...props}>
+    <circle cx="4" cy="3.5" r="1.5" />
+    <circle cx="12" cy="3.5" r="1.5" />
+    <path d="M4 5c0 3 4 3 4 6.5M12 5c0 3-4 3-4 6.5" />
+    <path d="M6.75 13.5h2.5" />
+  </Icon>
+)
+
+export const PencilIcon = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M10.75 2.75l2.5 2.5-7.5 7.5-3.25.75.75-3.25z" />
+    <path d="M9.25 4.25l2.5 2.5" />
+  </Icon>
+)
+
+export const UndoIcon = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M5.5 3.75L2.75 6.5 5.5 9.25" />
+    <path d="M2.75 6.5h6.5a3.75 3.75 0 0 1 0 7.5H7" />
+  </Icon>
+)
+
+export const InfoIcon = (props: IconProps) => (
+  <Icon {...props}>
+    <circle cx="8" cy="8" r="6.25" />
+    <path d="M8 7.25v4M8 4.9v.1" />
+  </Icon>
+)
+
 /** A small status glyph for a changed file; always used with a text label. */
 export function ChangeGlyph({
   change,

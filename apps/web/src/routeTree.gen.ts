@@ -15,8 +15,10 @@ import { Route as DevDiffRouteImport } from './routes/dev.diff'
 import { Route as OrganizationGitRepositoryPullrequestPullRequestIdRouteImport } from './routes/$organization.[_]git.$repository.pullrequest.$pullRequestId'
 import { Route as OrganizationProjectGitRepositoryPullrequestPullRequestIdRouteImport } from './routes/$organization.$project.[_]git.$repository.pullrequest.$pullRequestId'
 import { Route as OrganizationGitRepositoryPullrequestPullRequestIdIndexRouteImport } from './routes/$organization.[_]git.$repository.pullrequest.$pullRequestId.index'
+import { Route as OrganizationGitRepositoryPullrequestPullRequestIdConflictsRouteImport } from './routes/$organization.[_]git.$repository.pullrequest.$pullRequestId.conflicts'
 import { Route as OrganizationGitRepositoryPullrequestPullRequestIdFilesRouteImport } from './routes/$organization.[_]git.$repository.pullrequest.$pullRequestId.files'
 import { Route as OrganizationProjectGitRepositoryPullrequestPullRequestIdIndexRouteImport } from './routes/$organization.$project.[_]git.$repository.pullrequest.$pullRequestId.index'
+import { Route as OrganizationProjectGitRepositoryPullrequestPullRequestIdConflictsRouteImport } from './routes/$organization.$project.[_]git.$repository.pullrequest.$pullRequestId.conflicts'
 import { Route as OrganizationProjectGitRepositoryPullrequestPullRequestIdFilesRouteImport } from './routes/$organization.$project.[_]git.$repository.pullrequest.$pullRequestId.files'
 import { Route as OrganizationGitRepositoryPullrequestPullRequestIdCommitsIndexRouteImport } from './routes/$organization.[_]git.$repository.pullrequest.$pullRequestId.commits.index'
 import { Route as OrganizationGitRepositoryPullrequestPullRequestIdCommitsCommitIdRouteImport } from './routes/$organization.[_]git.$repository.pullrequest.$pullRequestId.commits.$commitId'
@@ -57,6 +59,13 @@ const OrganizationGitRepositoryPullrequestPullRequestIdIndexRoute =
     getParentRoute: () =>
       OrganizationGitRepositoryPullrequestPullRequestIdRoute,
   } as any)
+const OrganizationGitRepositoryPullrequestPullRequestIdConflictsRoute =
+  OrganizationGitRepositoryPullrequestPullRequestIdConflictsRouteImport.update({
+    id: '/conflicts',
+    path: '/conflicts',
+    getParentRoute: () =>
+      OrganizationGitRepositoryPullrequestPullRequestIdRoute,
+  } as any)
 const OrganizationGitRepositoryPullrequestPullRequestIdFilesRoute =
   OrganizationGitRepositoryPullrequestPullRequestIdFilesRouteImport.update({
     id: '/files',
@@ -69,6 +78,15 @@ const OrganizationProjectGitRepositoryPullrequestPullRequestIdIndexRoute =
     {
       id: '/',
       path: '/',
+      getParentRoute: () =>
+        OrganizationProjectGitRepositoryPullrequestPullRequestIdRoute,
+    } as any,
+  )
+const OrganizationProjectGitRepositoryPullrequestPullRequestIdConflictsRoute =
+  OrganizationProjectGitRepositoryPullrequestPullRequestIdConflictsRouteImport.update(
+    {
+      id: '/conflicts',
+      path: '/conflicts',
       getParentRoute: () =>
         OrganizationProjectGitRepositoryPullrequestPullRequestIdRoute,
     } as any,
@@ -125,8 +143,10 @@ export interface FileRoutesByFullPath {
   '/$organization/': typeof OrganizationIndexRoute
   '/$organization/_git/$repository/pullrequest/$pullRequestId': typeof OrganizationGitRepositoryPullrequestPullRequestIdRouteWithChildren
   '/$organization/$project/_git/$repository/pullrequest/$pullRequestId': typeof OrganizationProjectGitRepositoryPullrequestPullRequestIdRouteWithChildren
+  '/$organization/_git/$repository/pullrequest/$pullRequestId/conflicts': typeof OrganizationGitRepositoryPullrequestPullRequestIdConflictsRoute
   '/$organization/_git/$repository/pullrequest/$pullRequestId/files': typeof OrganizationGitRepositoryPullrequestPullRequestIdFilesRoute
   '/$organization/_git/$repository/pullrequest/$pullRequestId/': typeof OrganizationGitRepositoryPullrequestPullRequestIdIndexRoute
+  '/$organization/$project/_git/$repository/pullrequest/$pullRequestId/conflicts': typeof OrganizationProjectGitRepositoryPullrequestPullRequestIdConflictsRoute
   '/$organization/$project/_git/$repository/pullrequest/$pullRequestId/files': typeof OrganizationProjectGitRepositoryPullrequestPullRequestIdFilesRoute
   '/$organization/_git/$repository/pullrequest/$pullRequestId/commits/$commitId': typeof OrganizationGitRepositoryPullrequestPullRequestIdCommitsCommitIdRoute
   '/$organization/$project/_git/$repository/pullrequest/$pullRequestId/': typeof OrganizationProjectGitRepositoryPullrequestPullRequestIdIndexRoute
@@ -138,8 +158,10 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/dev/diff': typeof DevDiffRoute
   '/$organization': typeof OrganizationIndexRoute
+  '/$organization/_git/$repository/pullrequest/$pullRequestId/conflicts': typeof OrganizationGitRepositoryPullrequestPullRequestIdConflictsRoute
   '/$organization/_git/$repository/pullrequest/$pullRequestId/files': typeof OrganizationGitRepositoryPullrequestPullRequestIdFilesRoute
   '/$organization/_git/$repository/pullrequest/$pullRequestId': typeof OrganizationGitRepositoryPullrequestPullRequestIdIndexRoute
+  '/$organization/$project/_git/$repository/pullrequest/$pullRequestId/conflicts': typeof OrganizationProjectGitRepositoryPullrequestPullRequestIdConflictsRoute
   '/$organization/$project/_git/$repository/pullrequest/$pullRequestId/files': typeof OrganizationProjectGitRepositoryPullrequestPullRequestIdFilesRoute
   '/$organization/_git/$repository/pullrequest/$pullRequestId/commits/$commitId': typeof OrganizationGitRepositoryPullrequestPullRequestIdCommitsCommitIdRoute
   '/$organization/$project/_git/$repository/pullrequest/$pullRequestId': typeof OrganizationProjectGitRepositoryPullrequestPullRequestIdIndexRoute
@@ -154,8 +176,10 @@ export interface FileRoutesById {
   '/$organization/': typeof OrganizationIndexRoute
   '/$organization/_git/$repository/pullrequest/$pullRequestId': typeof OrganizationGitRepositoryPullrequestPullRequestIdRouteWithChildren
   '/$organization/$project/_git/$repository/pullrequest/$pullRequestId': typeof OrganizationProjectGitRepositoryPullrequestPullRequestIdRouteWithChildren
+  '/$organization/_git/$repository/pullrequest/$pullRequestId/conflicts': typeof OrganizationGitRepositoryPullrequestPullRequestIdConflictsRoute
   '/$organization/_git/$repository/pullrequest/$pullRequestId/files': typeof OrganizationGitRepositoryPullrequestPullRequestIdFilesRoute
   '/$organization/_git/$repository/pullrequest/$pullRequestId/': typeof OrganizationGitRepositoryPullrequestPullRequestIdIndexRoute
+  '/$organization/$project/_git/$repository/pullrequest/$pullRequestId/conflicts': typeof OrganizationProjectGitRepositoryPullrequestPullRequestIdConflictsRoute
   '/$organization/$project/_git/$repository/pullrequest/$pullRequestId/files': typeof OrganizationProjectGitRepositoryPullrequestPullRequestIdFilesRoute
   '/$organization/_git/$repository/pullrequest/$pullRequestId/commits/$commitId': typeof OrganizationGitRepositoryPullrequestPullRequestIdCommitsCommitIdRoute
   '/$organization/$project/_git/$repository/pullrequest/$pullRequestId/': typeof OrganizationProjectGitRepositoryPullrequestPullRequestIdIndexRoute
@@ -171,8 +195,10 @@ export interface FileRouteTypes {
     | '/$organization/'
     | '/$organization/_git/$repository/pullrequest/$pullRequestId'
     | '/$organization/$project/_git/$repository/pullrequest/$pullRequestId'
+    | '/$organization/_git/$repository/pullrequest/$pullRequestId/conflicts'
     | '/$organization/_git/$repository/pullrequest/$pullRequestId/files'
     | '/$organization/_git/$repository/pullrequest/$pullRequestId/'
+    | '/$organization/$project/_git/$repository/pullrequest/$pullRequestId/conflicts'
     | '/$organization/$project/_git/$repository/pullrequest/$pullRequestId/files'
     | '/$organization/_git/$repository/pullrequest/$pullRequestId/commits/$commitId'
     | '/$organization/$project/_git/$repository/pullrequest/$pullRequestId/'
@@ -184,8 +210,10 @@ export interface FileRouteTypes {
     | '/'
     | '/dev/diff'
     | '/$organization'
+    | '/$organization/_git/$repository/pullrequest/$pullRequestId/conflicts'
     | '/$organization/_git/$repository/pullrequest/$pullRequestId/files'
     | '/$organization/_git/$repository/pullrequest/$pullRequestId'
+    | '/$organization/$project/_git/$repository/pullrequest/$pullRequestId/conflicts'
     | '/$organization/$project/_git/$repository/pullrequest/$pullRequestId/files'
     | '/$organization/_git/$repository/pullrequest/$pullRequestId/commits/$commitId'
     | '/$organization/$project/_git/$repository/pullrequest/$pullRequestId'
@@ -199,8 +227,10 @@ export interface FileRouteTypes {
     | '/$organization/'
     | '/$organization/_git/$repository/pullrequest/$pullRequestId'
     | '/$organization/$project/_git/$repository/pullrequest/$pullRequestId'
+    | '/$organization/_git/$repository/pullrequest/$pullRequestId/conflicts'
     | '/$organization/_git/$repository/pullrequest/$pullRequestId/files'
     | '/$organization/_git/$repository/pullrequest/$pullRequestId/'
+    | '/$organization/$project/_git/$repository/pullrequest/$pullRequestId/conflicts'
     | '/$organization/$project/_git/$repository/pullrequest/$pullRequestId/files'
     | '/$organization/_git/$repository/pullrequest/$pullRequestId/commits/$commitId'
     | '/$organization/$project/_git/$repository/pullrequest/$pullRequestId/'
@@ -261,6 +291,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrganizationGitRepositoryPullrequestPullRequestIdIndexRouteImport
       parentRoute: typeof OrganizationGitRepositoryPullrequestPullRequestIdRoute
     }
+    '/$organization/_git/$repository/pullrequest/$pullRequestId/conflicts': {
+      id: '/$organization/_git/$repository/pullrequest/$pullRequestId/conflicts'
+      path: '/conflicts'
+      fullPath: '/$organization/_git/$repository/pullrequest/$pullRequestId/conflicts'
+      preLoaderRoute: typeof OrganizationGitRepositoryPullrequestPullRequestIdConflictsRouteImport
+      parentRoute: typeof OrganizationGitRepositoryPullrequestPullRequestIdRoute
+    }
     '/$organization/_git/$repository/pullrequest/$pullRequestId/files': {
       id: '/$organization/_git/$repository/pullrequest/$pullRequestId/files'
       path: '/files'
@@ -273,6 +310,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/$organization/$project/_git/$repository/pullrequest/$pullRequestId/'
       preLoaderRoute: typeof OrganizationProjectGitRepositoryPullrequestPullRequestIdIndexRouteImport
+      parentRoute: typeof OrganizationProjectGitRepositoryPullrequestPullRequestIdRoute
+    }
+    '/$organization/$project/_git/$repository/pullrequest/$pullRequestId/conflicts': {
+      id: '/$organization/$project/_git/$repository/pullrequest/$pullRequestId/conflicts'
+      path: '/conflicts'
+      fullPath: '/$organization/$project/_git/$repository/pullrequest/$pullRequestId/conflicts'
+      preLoaderRoute: typeof OrganizationProjectGitRepositoryPullrequestPullRequestIdConflictsRouteImport
       parentRoute: typeof OrganizationProjectGitRepositoryPullrequestPullRequestIdRoute
     }
     '/$organization/$project/_git/$repository/pullrequest/$pullRequestId/files': {
@@ -314,6 +358,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface OrganizationGitRepositoryPullrequestPullRequestIdRouteChildren {
+  OrganizationGitRepositoryPullrequestPullRequestIdConflictsRoute: typeof OrganizationGitRepositoryPullrequestPullRequestIdConflictsRoute
   OrganizationGitRepositoryPullrequestPullRequestIdFilesRoute: typeof OrganizationGitRepositoryPullrequestPullRequestIdFilesRoute
   OrganizationGitRepositoryPullrequestPullRequestIdIndexRoute: typeof OrganizationGitRepositoryPullrequestPullRequestIdIndexRoute
   OrganizationGitRepositoryPullrequestPullRequestIdCommitsCommitIdRoute: typeof OrganizationGitRepositoryPullrequestPullRequestIdCommitsCommitIdRoute
@@ -322,6 +367,8 @@ interface OrganizationGitRepositoryPullrequestPullRequestIdRouteChildren {
 
 const OrganizationGitRepositoryPullrequestPullRequestIdRouteChildren: OrganizationGitRepositoryPullrequestPullRequestIdRouteChildren =
   {
+    OrganizationGitRepositoryPullrequestPullRequestIdConflictsRoute:
+      OrganizationGitRepositoryPullrequestPullRequestIdConflictsRoute,
     OrganizationGitRepositoryPullrequestPullRequestIdFilesRoute:
       OrganizationGitRepositoryPullrequestPullRequestIdFilesRoute,
     OrganizationGitRepositoryPullrequestPullRequestIdIndexRoute:
@@ -338,6 +385,7 @@ const OrganizationGitRepositoryPullrequestPullRequestIdRouteWithChildren =
   )
 
 interface OrganizationProjectGitRepositoryPullrequestPullRequestIdRouteChildren {
+  OrganizationProjectGitRepositoryPullrequestPullRequestIdConflictsRoute: typeof OrganizationProjectGitRepositoryPullrequestPullRequestIdConflictsRoute
   OrganizationProjectGitRepositoryPullrequestPullRequestIdFilesRoute: typeof OrganizationProjectGitRepositoryPullrequestPullRequestIdFilesRoute
   OrganizationProjectGitRepositoryPullrequestPullRequestIdIndexRoute: typeof OrganizationProjectGitRepositoryPullrequestPullRequestIdIndexRoute
   OrganizationProjectGitRepositoryPullrequestPullRequestIdCommitsCommitIdRoute: typeof OrganizationProjectGitRepositoryPullrequestPullRequestIdCommitsCommitIdRoute
@@ -346,6 +394,8 @@ interface OrganizationProjectGitRepositoryPullrequestPullRequestIdRouteChildren 
 
 const OrganizationProjectGitRepositoryPullrequestPullRequestIdRouteChildren: OrganizationProjectGitRepositoryPullrequestPullRequestIdRouteChildren =
   {
+    OrganizationProjectGitRepositoryPullrequestPullRequestIdConflictsRoute:
+      OrganizationProjectGitRepositoryPullrequestPullRequestIdConflictsRoute,
     OrganizationProjectGitRepositoryPullrequestPullRequestIdFilesRoute:
       OrganizationProjectGitRepositoryPullrequestPullRequestIdFilesRoute,
     OrganizationProjectGitRepositoryPullrequestPullRequestIdIndexRoute:

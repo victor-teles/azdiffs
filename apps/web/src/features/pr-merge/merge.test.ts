@@ -3,7 +3,11 @@ import type { PolicyEvaluation, PullRequest } from '@azdiffs/azure-devops'
 import type { Check } from '../pr-overview/checks.ts'
 import { completionOutcome } from './completion-state.ts'
 import { mergeActions } from './merge-actions.ts'
-import { allowedMergeStrategies, initialMergeStrategy } from './strategies.ts'
+import {
+  allowedMergeStrategies,
+  initialMergeStrategy,
+  strategiesWithResolutions,
+} from './strategies.ts'
 
 // Hand-written fixtures only: no real organization, person, or code.
 const ME = 'aaaaaaaa-0000-0000-0000-000000000001'
@@ -74,7 +78,13 @@ describe('mergeActions: one case per row of the state table', () => {
       'set-auto-complete',
       ['abandon'],
     ],
-    ['conflicts → none, explained', { mergeStatus: 'conflicts' }, [], null, ['abandon']],
+    [
+      'conflicts → Resolve conflicts',
+      { mergeStatus: 'conflicts' },
+      [],
+      'resolve-conflicts',
+      ['abandon'],
+    ],
     [
       'auto-complete already set → Cancel auto-complete',
       { autoCompleteSetBy: { id: ME, displayName: 'Me' } },
@@ -98,7 +108,16 @@ describe('mergeActions: one case per row of the state table', () => {
     expect(
       mergeActions({ pullRequest: pr({ mergeStatus: 'conflicts' }), checks: [], currentUserId: ME })
         .explanation,
-    ).toBe('Resolve the conflicts with main in the source branch, then complete.')
+    ).toBe('This pull request conflicts with main.')
+    const counted = (conflictCount: number) =>
+      mergeActions({
+        pullRequest: pr({ mergeStatus: 'conflicts' }),
+        checks: [],
+        currentUserId: ME,
+        conflictCount,
+      }).explanation
+    expect(counted(1)).toBe('1 file conflicts with main.')
+    expect(counted(5)).toBe('5 files conflict with main.')
     expect(
       mergeActions({
         pullRequest: pr({ autoCompleteSetBy: { id: ME.toUpperCase(), displayName: 'Me' } }),
@@ -234,5 +253,15 @@ describe('completionOutcome', () => {
       ),
     ).toEqual({ kind: 'failed', reason: 'A branch policy rejected the merge. Build failed.' })
     expect(completionOutcome(pr({ mergeStatus: 'failure' })).kind).toBe('failed')
+  })
+})
+
+describe('strategiesWithResolutions', () => {
+  test('saved resolutions keep merge and squash only, within the policy', () => {
+    const all = ['noFastForward', 'squash', 'rebase', 'rebaseMerge'] as const
+    expect(strategiesWithResolutions(all, false)).toEqual([...all])
+    expect(strategiesWithResolutions(all, true)).toEqual(['noFastForward', 'squash'])
+    expect(strategiesWithResolutions(['squash', 'rebase'], true)).toEqual(['squash'])
+    expect(strategiesWithResolutions(['rebase'], true)).toEqual([])
   })
 })

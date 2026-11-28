@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page, Route } from '@playwright/test'
+import { CONFLICT_BLOBS, conflicts } from '../fixtures/conflicts.ts'
 import { defaultInbox, SECOND_ORGANIZATION } from '../fixtures/inbox.ts'
 import {
   BLOBS,
@@ -126,6 +127,8 @@ export interface AzureDevOpsScenario {
   branchHead: string | null
   /** Someone pushes to the source branch between the head check and the push. */
   pushRace: boolean
+  /** Reads of the pull request before a re-merge after the last resolution finishes. */
+  remergeAfterReads: number
 }
 
 /** The fake server's data, changed by writes. */
@@ -141,6 +144,8 @@ export interface AzureDevOpsState {
   inbox: Record<string, Record<string, unknown>[]>
   /** Files at commits (`{commit}:{path}`), served by `items`; pushes add to it. */
   files: Record<string, string>
+  /** The small pull request's merge conflicts (raw), changed by resolutions (Plan 013). */
+  conflicts: Record<string, unknown>[]
 }
 
 /** One Pushes - Create request, with its body. */
@@ -191,6 +196,7 @@ export async function mockAzureDevOps(page: Page): Promise<AzureDevOpsMock> {
       completeAfterReads: 1,
       branchHead: null,
       pushRace: false,
+      remergeAfterReads: 1,
     },
     requests: [],
     problems: [],
@@ -205,6 +211,7 @@ export async function mockAzureDevOps(page: Page): Promise<AzureDevOpsMock> {
         unknown
       >[],
       evaluations: evaluations(),
+      conflicts: [],
       statuses: statuses(),
       reviewers: structuredClone(
         (fixture('pull-request.json') as { reviewers: Record<string, unknown>[] }).reviewers,
@@ -268,6 +275,7 @@ export async function mockAzureDevOps(page: Page): Promise<AzureDevOpsMock> {
       if (request.method() === 'GET') {
         if (isSmallPullRequest(url)) readsSinceCompletion++
         progressCompletion(mock, readsSinceCompletion)
+        if (isSmallPullRequest(url)) progressRemerge(mock)
         answer = respond(mock, url)
       } else if (isWorkItemsBatch(url)) {
         // A POST that only reads: not a write.
@@ -415,6 +423,35 @@ function smallPullRequest(mock: AzureDevOpsMock): Record<string, unknown> {
   }
 }
 
+/**
+ * The small pull request with merge conflicts: `mergeStatus` conflicts and the fixture's
+ * conflicts on its current merge commits (Plan 013).
+ */
+export function withConflicts(mock: AzureDevOpsMock): void {
+  const pullRequest = smallPullRequest(mock) as {
+    lastMergeSourceCommit: { commitId: string }
+    lastMergeTargetCommit: { commitId: string }
+  }
+  mock.state.pullRequest.mergeStatus = 'conflicts'
+  mock.state.conflicts = conflicts(
+    pullRequest.lastMergeSourceCommit.commitId,
+    pullRequest.lastMergeTargetCommit.commitId,
+  )
+}
+
+/** After the last resolution Azure DevOps merges again: queued, then succeeded. */
+function progressRemerge(mock: AzureDevOpsMock): void {
+  const state = mock.state.pullRequest
+  if (state.remerging !== true) return
+  const reads = Number(state.remergeReads ?? 0) + 1
+  state.remergeReads = reads
+  if (reads < mock.scenario.remergeAfterReads) return
+  delete state.remerging
+  delete state.remergeReads
+  state.mergeStatus = 'succeeded'
+  state.lastMergeCommit = { commitId: '9'.repeat(40) }
+}
+
 /** A queued completion finishes (or fails) after enough reads of the pull request. */
 function progressCompletion(mock: AzureDevOpsMock, reads: number): void {
   const state = mock.state.pullRequest
@@ -492,7 +529,7 @@ function repositoryAnswer(mock: AzureDevOpsMock, url: URL, path: string[]): Answ
     if (scenario.failBlobsOnce.delete(id)) {
       return json({ message: 'Fixture failure for this blob' }, 500)
     }
-    const contents = BLOBS[id] ?? largeBlob(id)
+    const contents = BLOBS[id] ?? CONFLICT_BLOBS[id] ?? largeBlob(id)
     if (contents === undefined || contents === null) return json({ message: 'blob not found' }, 404)
     return {
       status: 200,
@@ -552,6 +589,14 @@ function repositoryAnswer(mock: AzureDevOpsMock, url: URL, path: string[]): Answ
     return json(
       large ? { value: [] } : { count: mock.state.threads.length, value: mock.state.threads },
     )
+  }
+  if (tail.length === 1 && tail[0] === 'conflicts') {
+    if (large) return json({ count: 0, value: [] })
+    if (query.get('api-version') !== '7.1-preview.1') return null
+    const skip = Number(query.get('$skip') ?? '0')
+    const top = Number(query.get('$top') ?? '100')
+    const page = mock.state.conflicts.slice(skip, skip + top)
+    return json({ count: page.length, value: page })
   }
   if (tail.length === 1 && tail[0] === 'statuses') {
     if (scenario.failReads.has('statuses')) return json({ message: 'Fixture failure' }, 500)
@@ -757,6 +802,10 @@ function write(mock: AzureDevOpsMock, method: string, url: URL, body: unknown): 
     threads.push(thread)
     return json(thread)
   }
+  // PATCH conflicts/{id}: a resolution (Plan 013)
+  if (method === 'PATCH' && tail.length === 2 && tail[0] === 'conflicts') {
+    return resolveConflictAnswer(mock, url, Number(tail[1]), input)
+  }
   // PATCH threads/{id}
   if (method === 'PATCH' && tail.length === 2 && tail[0] === 'threads') {
     const thread = findThread(tail[1])
@@ -857,4 +906,46 @@ function write(mock: AzureDevOpsMock, method: string, url: URL, body: unknown): 
     return json(reviewer)
   }
   return null
+}
+
+const CONTENT_MERGE_TYPES = new Set(['takeSourceContent', 'takeTargetContent', 'userMerged'])
+const PICK_ACTIONS = new Set(['pickSourceAction', 'pickTargetAction'])
+
+/** Stores a resolution the way the service would; the last one starts a new merge. */
+function resolveConflictAnswer(
+  mock: AzureDevOpsMock,
+  url: URL,
+  conflictId: number,
+  input: Record<string, unknown>,
+): Answer {
+  if (url.searchParams.get('api-version') !== '7.1-preview.1') {
+    return json({ message: 'Fixture: wrong api-version' }, 400)
+  }
+  const conflict = mock.state.conflicts.find((entry) => entry.conflictId === conflictId)
+  if (conflict === undefined) return json({ message: 'Fixture: conflict not found' }, 404)
+  const resolution = (input.resolution ?? {}) as Record<string, unknown>
+  const type = conflict.conflictType
+  const content = type === 'editEdit' || type === 'addAdd'
+  const pick = type === 'editDelete' || type === 'deleteEdit'
+  const valid =
+    input.conflictId === conflictId &&
+    input.conflictType === type &&
+    ((content &&
+      CONTENT_MERGE_TYPES.has(String(resolution.mergeType)) &&
+      (resolution.mergeType !== 'userMerged' || typeof resolution.userMergedContent === 'string')) ||
+      (pick && PICK_ACTIONS.has(String(resolution.action))))
+  if (!valid) return json({ message: 'Fixture: malformed resolution' }, 400)
+  Object.assign(conflict, {
+    resolution,
+    resolutionStatus: 'resolved',
+    resolutionError: 'none',
+    resolvedBy: FIXTURE_USER,
+    resolvedDate: now(),
+  })
+  if (mock.state.conflicts.every((entry) => entry.resolutionStatus === 'resolved')) {
+    mock.state.pullRequest.mergeStatus = 'queued'
+    mock.state.pullRequest.remerging = true
+    mock.state.pullRequest.remergeReads = 0
+  }
+  return json(conflict)
 }

@@ -40,6 +40,28 @@ export {
 } from './completion.ts'
 export { mapWithConcurrency } from './concurrency.ts'
 export {
+  CONFLICT_TYPES,
+  CONFLICTS_API_VERSION,
+  type Conflict,
+  type ConflictResolution,
+  type ConflictType,
+  type ContentConflict,
+  type ContentMergeType,
+  type ListConflictsParams,
+  listConflicts,
+  type PickAction,
+  type PickOneConflict,
+  parseConflict,
+  type ResolutionError,
+  type ResolutionStatus,
+  type ResolveConflictParams,
+  resolveConflict,
+  resolveConflictBody,
+  type UnsupportedConflict,
+  USER_MERGED_ENCODING,
+  type UserMergedEncoding,
+} from './conflicts.ts'
+export {
   type FileBytes,
   getBlobBytes,
   getItemBytesAtCommit,
@@ -167,6 +189,10 @@ export {
   parsePullRequestUrl,
   parseRemoteUrl,
   type RepositoryRef,
+  STAY_IN_AZURE_DEVOPS_PARAM,
+  STAY_IN_AZURE_DEVOPS_VALUE,
+  stayInAzureDevOps,
+  staysInAzureDevOps,
   toAppPath,
 } from './url.ts'
 export {

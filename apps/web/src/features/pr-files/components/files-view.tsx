@@ -3,7 +3,12 @@
 // composers for new ones (gutter `+`, a line selection and `c`, or "Comment on file"). The
 // same workspace shows a single commit's diff read-only: no threads, composers, viewed state
 // or comparison picker.
-import { isAzureDevOpsError, type PullRequest, pullRequestWebUrl } from '@azdiffs/azure-devops'
+import {
+  isAzureDevOpsError,
+  type PullRequest,
+  pullRequestWebUrl,
+  stayInAzureDevOps,
+} from '@azdiffs/azure-devops'
 import {
   CodeView,
   type CodeViewHandle,
@@ -83,6 +88,8 @@ export interface FilesViewProps {
   /** `?since=k`: compare with update k instead of the merge base. */
   since: number | null
   onSinceChange(since: number | null): void
+  /** The sidebar panel to open with (`?panel=commits` from the Conflicts tab). */
+  initialPanel?: SidebarPanel
 }
 
 /** Where the workspace's files come from. */
@@ -91,6 +98,7 @@ export type DiffSource =
       kind: 'pull-request'
       since: number | null
       onSinceChange(since: number | null): void
+      initialPanel?: SidebarPanel
     }
   | {
       /** One commit against its first parent: read-only. */
@@ -103,7 +111,12 @@ export type DiffSource =
       banner: ReactNode
     }
 
-export function FilesView({ since, onSinceChange, location }: FilesViewProps) {
+export function FilesView({
+  since,
+  onSinceChange,
+  location,
+  initialPanel = 'files',
+}: FilesViewProps) {
   const { pullRequest } = usePullRequestPage()
   if (!pullRequest.supportsIterations) {
     return (
@@ -126,7 +139,7 @@ export function FilesView({ since, onSinceChange, location }: FilesViewProps) {
       key={`${pullRequest.repository.id}:${pullRequest.pullRequestId}`}
       location={location}
       pullRequest={pullRequest}
-      source={{ kind: 'pull-request', since, onSinceChange }}
+      source={{ kind: 'pull-request', since, onSinceChange, initialPanel }}
     />
   )
 }
@@ -277,7 +290,9 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
   const filterRef = useRef<HTMLInputElement>(null)
   const [filter, setFilter] = useState('')
   const [helpOpen, setHelpOpen] = useState(false)
-  const [panel, setPanel] = useState<SidebarPanel>('files')
+  const [panel, setPanel] = useState<SidebarPanel>(
+    source.kind === 'pull-request' ? (source.initialPanel ?? 'files') : 'files',
+  )
 
   // A file the reviewer jumped to stays current while it is on screen, even when it cannot
   // reach the top (the last files of the diff).
@@ -612,7 +627,9 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
     (path: string) =>
       source.kind === 'commit'
         ? `https://dev.azure.com/${[location.organization, location.project, '_git', location.repository, 'commit', source.commitId].map(encodeURIComponent).join('/')}?path=${encodeURIComponent(`/${path}`)}`
-        : `${pullRequestWebUrl(location)}?_a=files&path=${encodeURIComponent(`/${path}`)}`,
+        : stayInAzureDevOps(
+            `${pullRequestWebUrl(location)}?_a=files&path=${encodeURIComponent(`/${path}`)}`,
+          ),
     [location, source],
   )
 

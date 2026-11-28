@@ -1,0 +1,17 @@
+{
+  "name": "@azdiffs/extension",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Browser extension that opens Azure DevOps pull request links in azdiffs",
+  "type": "module",
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "package": "bun scripts/build.ts --zip",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
+    "lint": "biome check .",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@azdiffs/azure-devops": "workspace:*"
+  }
+}

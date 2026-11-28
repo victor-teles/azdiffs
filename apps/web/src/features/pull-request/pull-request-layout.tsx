@@ -2,7 +2,12 @@
 // the diff worker pool, shared by the Overview (overview mode) and the Files and commit
 // diffs (review mode). Each page draws its own frame: an inbox sidebar for the Overview, the
 // review sidebar for diffs, and the top bar below.
-import { isAzureDevOpsError, type PullRequest, pullRequestWebUrl } from '@azdiffs/azure-devops'
+import {
+  isAzureDevOpsError,
+  type PullRequest,
+  pullRequestWebUrl,
+  stayInAzureDevOps,
+} from '@azdiffs/azure-devops'
 import { useQuery } from '@tanstack/react-query'
 import { createContext, type ReactNode, useContext, useEffect, useMemo } from 'react'
 import { RoutePending } from '../../app/route-error.tsx'
@@ -16,6 +21,7 @@ import { QuickSwitcherButton } from '../inbox/components/quick-switcher.tsx'
 import { savedSettingsQuery } from '../inbox/queries.ts'
 import { findSavedOrganization } from '../inbox/saved-settings.ts'
 import { useCommits } from '../pr-commits/queries.ts'
+import { conflictProgress, useConflicts } from '../pr-conflicts/queries.ts'
 import { isTypingTarget } from '../pr-files/keyboard.ts'
 import { type FilesScope, useChangeSet, useIterations } from '../pr-files/queries.ts'
 import { MergeButton, MergeProvider } from '../pr-merge/components/merge-controls.tsx'
@@ -174,7 +180,9 @@ function PullRequestLoader({
               {location.pullRequestId}, or this account cannot see it. Azure DevOps does not say
               which.
             </p>
-            <ExternalLink href={pullRequestWebUrl(location)}>Open in Azure DevOps</ExternalLink>
+            <ExternalLink href={stayInAzureDevOps(pullRequestWebUrl(location))}>
+              Open in Azure DevOps
+            </ExternalLink>
           </PageMessage>
         </GateFrame>
       )
@@ -224,6 +232,7 @@ function PullRequestPages({
     ],
   )
   const counts = useTabCounts(scope, pullRequest)
+  const go = usePullRequestNavigate(location, shortForm)
   const checks = useChecks(scope)
   const workItems = useWorkItems(scope)
   useTabShortcuts(location, shortForm)
@@ -242,6 +251,8 @@ function PullRequestPages({
         checksPending={checks.pending}
         evaluations={checks.evaluations}
         hasWorkItems={(workItems.data?.ids.length ?? 0) > 0}
+        conflicts={counts.conflicts}
+        onResolveConflicts={() => go({ tab: 'conflicts' })}
       >
         {children}
       </MergeProvider>
@@ -265,6 +276,7 @@ export function PullRequestTopBar({
   lead,
   title,
   tools,
+  merge = true,
 }: {
   mode: 'overview' | 'review'
   /** Before the breadcrumb (the review sidebar toggle). */
@@ -272,6 +284,8 @@ export function PullRequestTopBar({
   /** Review mode: after the title (`+a −d`). */
   title?: ReactNode
   tools?: ReactNode
+  /** False on the Conflicts page, where the merge control would only point to itself. */
+  merge?: boolean
 }) {
   const { location, shortForm, pullRequest } = usePullRequestPage()
   return (
@@ -313,13 +327,17 @@ export function PullRequestTopBar({
       <div className="ml-auto flex shrink-0 items-center gap-2">
         {tools}
         <QuickSwitcherButton />
-        <IconLink href={pullRequestWebUrl(location)} label="Open in Azure DevOps" framed={true}>
+        <IconLink
+          href={stayInAzureDevOps(pullRequestWebUrl(location))}
+          label="Open in Azure DevOps"
+          framed={true}
+        >
           <ExternalIcon />
         </IconLink>
         {pullRequest.status === 'active' && (
           <VoteControl location={location} pullRequest={pullRequest} />
         )}
-        <MergeButton showNotice={mode === 'review'} />
+        {merge && <MergeButton showNotice={mode === 'review'} />}
       </div>
     </>
   )
@@ -361,6 +379,15 @@ export const STATUS_TONE: Readonly<Record<PullRequestState, string>> = {
 export interface TabCounts {
   files: string | null
   commits: string | null
+  /** While the pull request is active and has conflicts (null otherwise or while loading). */
+  conflicts: ConflictCounts | null
+}
+
+export interface ConflictCounts {
+  total: number
+  unresolved: number
+  /** Some conflict carries a saved resolution (completion offers only types that keep it). */
+  anyResolved: boolean
 }
 
 /**
@@ -376,6 +403,26 @@ function useTabCounts(scope: FilesScope, pullRequest: PullRequest): TabCounts {
   )
   const changeSet = useChangeSet(pullRequest.supportsIterations ? scope : null, comparison)
   const commits = useCommits(scope)
+  const conflictList = useConflicts(scope, pullRequest)
+  const conflictData = conflictList.data
+  const progress =
+    conflictData === undefined || conflictData.length === 0 || pullRequest.status !== 'active'
+      ? null
+      : conflictProgress(conflictData)
+  const conflictTotal = progress?.total ?? null
+  const conflictUnresolved = progress?.unresolved ?? null
+  const conflictAnyResolved = progress?.anyResolved ?? false
+  const conflicts = useMemo<ConflictCounts | null>(
+    () =>
+      conflictTotal === null || conflictUnresolved === null
+        ? null
+        : {
+            total: conflictTotal,
+            unresolved: conflictUnresolved,
+            anyResolved: conflictAnyResolved,
+          },
+    [conflictTotal, conflictUnresolved, conflictAnyResolved],
+  )
   const loaded = commits.data?.pages.reduce((sum, page) => sum + page.commits.length, 0)
   const files =
     changeSet.data !== undefined
@@ -384,7 +431,10 @@ function useTabCounts(scope: FilesScope, pullRequest: PullRequest): TabCounts {
         ? '0'
         : null
   const commitCount = loaded === undefined ? null : `${loaded}${commits.hasNextPage ? '+' : ''}`
-  return useMemo(() => ({ files, commits: commitCount }), [files, commitCount])
+  return useMemo(
+    () => ({ files, commits: commitCount, conflicts }),
+    [files, commitCount, conflicts],
+  )
 }
 
 const SEQUENCE_TIMEOUT_MS = 1500
@@ -392,10 +442,11 @@ const TAB_KEYS: Readonly<Record<string, PullRequestPage>> = {
   o: { tab: 'overview' },
   f: { tab: 'files' },
   c: { tab: 'commits' },
+  x: { tab: 'conflicts' },
 }
 
 /**
- * `g o`, `g f`, `g c` switch pages. Listens in the capture phase so the second key never
+ * `g o`, `g f`, `g c`, `g x` switch pages. Listens in the capture phase so the second key never
  * reaches a page's own single-key shortcut (`c` comments in the Files view).
  */
 function useTabShortcuts(location: PullRequestLocation, shortForm: boolean): void {

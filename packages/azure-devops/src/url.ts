@@ -50,6 +50,26 @@ export function toAppPath(ref: PullRequestRef): string {
   return `/${parts.map(encodeURIComponent).join('/')}/${ref.pullRequestId}`
 }
 
+/**
+ * The query parameter azdiffs adds to the Azure DevOps links it shows ("Open in Azure
+ * DevOps"). The browser extension leaves a link that carries it in Azure DevOps instead of
+ * sending it back to azdiffs.
+ */
+export const STAY_IN_AZURE_DEVOPS_PARAM = 'azdiffs'
+export const STAY_IN_AZURE_DEVOPS_VALUE = 'stay'
+
+/** The URL with the stay marker added; other query parameters and the fragment are kept. */
+export function stayInAzureDevOps(url: string): string {
+  const parsed = new URL(url)
+  parsed.searchParams.set(STAY_IN_AZURE_DEVOPS_PARAM, STAY_IN_AZURE_DEVOPS_VALUE)
+  return parsed.toString()
+}
+
+/** Whether the URL carries the stay marker. */
+export function staysInAzureDevOps(url: URL): boolean {
+  return url.searchParams.get(STAY_IN_AZURE_DEVOPS_PARAM) === STAY_IN_AZURE_DEVOPS_VALUE
+}
+
 function parseAbsoluteUrl(input: string): URL | null {
   try {
     const url = new URL(input)

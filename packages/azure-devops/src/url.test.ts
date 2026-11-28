@@ -4,6 +4,8 @@ import {
   parsePullRequestUrl,
   parseRemoteUrl,
   type RepositoryRef,
+  stayInAzureDevOps,
+  staysInAzureDevOps,
   toAppPath,
 } from './url.ts'
 
@@ -238,4 +240,31 @@ describe('parseRemoteUrl', () => {
       expect(parseRemoteUrl(input)).toBeNull()
     })
   }
+})
+
+describe('stayInAzureDevOps', () => {
+  test('adds the marker to a pull request URL', () => {
+    const url = stayInAzureDevOps(
+      'https://dev.azure.com/contoso/Payments/_git/payments-api/pullrequest/1',
+    )
+    expect(url).toBe(
+      'https://dev.azure.com/contoso/Payments/_git/payments-api/pullrequest/1?azdiffs=stay',
+    )
+    expect(staysInAzureDevOps(new URL(url))).toBe(true)
+  })
+
+  test('keeps the query parameters already there', () => {
+    const url = stayInAzureDevOps(
+      'https://dev.azure.com/contoso/Payments/_git/payments-api/pullrequest/1?_a=files&path=%2Fsrc%2Fa.ts',
+    )
+    expect(new URL(url).searchParams.get('path')).toBe('/src/a.ts')
+    expect(new URL(url).searchParams.get('_a')).toBe('files')
+    expect(staysInAzureDevOps(new URL(url))).toBe(true)
+  })
+
+  test('a URL without the marker does not stay', () => {
+    expect(
+      staysInAzureDevOps(new URL('https://dev.azure.com/contoso/P/_git/r/pullrequest/1?azdiffs=1')),
+    ).toBe(false)
+  })
 })

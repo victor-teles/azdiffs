@@ -43,6 +43,7 @@ export function CompletionDialog({
   commitId,
   allowed,
   policyRestricts,
+  resolutionsRestrict = false,
   hasWorkItems,
   busy,
   onConfirm,
@@ -56,6 +57,8 @@ export function CompletionDialog({
   allowed: readonly MergeStrategy[]
   /** The branch policy limits the merge types. */
   policyRestricts: boolean
+  /** Conflict resolutions are saved: only merge types that keep them are offered. */
+  resolutionsRestrict?: boolean
   hasWorkItems: boolean
   busy: boolean
   onConfirm(choices: CompletionChoices): void
@@ -77,12 +80,13 @@ export function CompletionDialog({
   const complete = mode === 'complete'
   const missingCommit = complete && commitId === null
   const stale = complete && commitId !== null && pullRequest.lastMergeSourceCommit !== commitId
+  const noStrategy = allowed.length === 0
   const source = pullRequest.sourceBranch
   const target = pullRequest.targetBranch
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (busy || stale || missingCommit) return
+    if (busy || stale || missingCommit || noStrategy) return
     saveDeleteBranch(pullRequest.repository.id, deleteBranch)
     onConfirm({
       mergeStrategy: strategy,
@@ -130,7 +134,19 @@ export function CompletionDialog({
               {MERGE_STRATEGY_LABELS[option]}
             </label>
           ))}
-          {policyRestricts && (
+          {resolutionsRestrict && !noStrategy && (
+            <p className="pt-0.5 text-xs text-muted" data-testid="strategy-resolutions-note">
+              Rebase can't keep conflict resolutions, so it isn't offered.
+            </p>
+          )}
+          {noStrategy && (
+            <p role="alert" className="text-[13px] text-danger" data-testid="strategy-none">
+              The branch policy for {target} allows only rebase, which can't keep conflict
+              resolutions. Complete this pull request in Azure DevOps or resolve the conflicts in a
+              branch instead.
+            </p>
+          )}
+          {policyRestricts && !noStrategy && (
             <p className="pt-0.5 text-xs text-muted" data-testid="strategy-policy-note">
               The branch policy for {target} allows{' '}
               {allowed.length === 1 ? 'only this merge type' : 'only these merge types'}.
@@ -210,7 +226,7 @@ export function CompletionDialog({
           </button>
           <button
             type="submit"
-            disabled={busy || stale || missingCommit}
+            disabled={busy || stale || missingCommit || noStrategy}
             className={PRIMARY_BUTTON}
             data-testid="completion-confirm"
           >

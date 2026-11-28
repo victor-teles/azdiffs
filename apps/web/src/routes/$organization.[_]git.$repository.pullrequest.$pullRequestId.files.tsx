@@ -11,12 +11,13 @@ export const Route = createFileRoute(
 
 function FilesRoute() {
   const { organization, repository, pullRequestId } = Route.useParams()
-  const { since } = Route.useSearch()
+  const { since, panel } = Route.useSearch()
   const navigate = Route.useNavigate()
   return (
     <FilesView
       location={{ organization, project: repository, repository, pullRequestId }}
       since={since ?? null}
+      initialPanel={panel ?? 'files'}
       onSinceChange={(next) => void navigate({ search: next === null ? {} : { since: next } })}
     />
   )

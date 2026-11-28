@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>azdiffs</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="icons/icon-32.png" width="20" height="20" alt="" />
+        <h1>azdiffs</h1>
+      </header>
+
+      <p id="status" class="status" data-state="checking" role="status">
+        Looking for azdiffs…
+      </p>
+
+      <section id="access" class="access" hidden>
+        <p>The extension needs your permission to reach azdiffs on this computer.</p>
+        <button id="grant" type="button">Allow access</button>
+      </section>
+
+      <div class="toggles">
+        <label class="toggle">
+          <input id="enabled" type="checkbox" />
+          <span>Open Azure DevOps pull request links in azdiffs</span>
+        </label>
+        <label class="toggle">
+          <input id="notify" type="checkbox" />
+          <span>Notify me when a link opens in Azure DevOps because azdiffs is not running</span>
+        </label>
+      </div>
+
+      <form id="server-form" novalidate>
+        <label for="server-url">Server address</label>
+        <div class="row">
+          <input
+            id="server-url"
+            name="server-url"
+            type="text"
+            inputmode="url"
+            autocomplete="off"
+            spellcheck="false"
+            aria-describedby="server-message server-hint"
+          />
+          <button type="submit">Save</button>
+        </div>
+        <p id="server-message" class="hint" role="status" hidden></p>
+        <p id="server-hint" class="hint">
+          Where <code>azdiffs</code> serves its pages. <button id="reset" type="button" class="link">Use the default</button>
+        </p>
+      </form>
+    </main>
+    <script src="options.js"></script>
+  </body>
+</html>

@@ -122,6 +122,56 @@ server: read-only, guarded by exactly the same checks as `POST /api/token` (belo
 answers organization names, default projects and sign-in methods only, never a
 credential. Without the launch key the home page is the paste box alone.
 
+## Opening Azure DevOps links in azdiffs
+
+The browser extension in `apps/extension` (Chrome, Edge, and other Chromium browsers;
+Firefox 140 and later) sends pull request links to azdiffs. It works for links you click in
+Azure DevOps, Slack, email, or anywhere else:
+
+- `https://dev.azure.com/{org}/{project}/_git/{repo}/pullrequest/{id}` and the older
+  `https://{org}.visualstudio.com/[DefaultCollection/]…` form open the same path on azdiffs.
+  `?_a=files` and `?_a=commits` open the Files and Commits tabs.
+- It sends the link only while azdiffs is running. Before each redirect it asks
+  `GET /api/health` and expects `{ "name": "azdiffs" }`. When azdiffs is stopped, when
+  something else uses the port, or when there is no answer within 1.5 seconds, the link opens
+  in Azure DevOps as usual.
+- When a link stays in Azure DevOps because azdiffs is stopped, the toolbar button shows an
+  `off` badge, and a notification says so (at most once every 10 minutes; the popup has a
+  switch to turn it off). The badge goes away at the next link that reaches azdiffs, or when
+  the popup finds it running. A `!` badge means Firefox has not granted access yet.
+- "Open in Azure DevOps" in azdiffs adds `?azdiffs=stay` to its link. The extension leaves
+  that tab on that pull request in Azure DevOps, also after Azure DevOps rewrites the URL.
+  Another pull request in the same tab goes to azdiffs again.
+- The toolbar button shows whether azdiffs is running. It also turns the redirect on and off
+  and sets the server address. The default address is `http://127.0.0.1:4747`. You can enter
+  another port on `127.0.0.1` or `localhost`. Other hosts are refused, because azdiffs only
+  listens on loopback and its token endpoint refuses any other `Host`.
+- Permissions: `webNavigation`, to read the URLs of pages as they load; `storage`, for the
+  settings; `notifications`, for the warning above; and `http://127.0.0.1/*` and
+  `http://localhost/*`, for the health check. The
+  extension never reads page contents and sends nothing anywhere else.
+
+The redirected page has no `#key=…`, so it uses the launch key that an earlier
+CLI-opened page stored for that origin. If you have never opened azdiffs from the terminal
+on that address, the page asks you to do it once.
+
+To install it from source:
+
+```sh
+bun run --filter @azdiffs/extension build    # dist/chrome and dist/firefox
+```
+
+- Chrome: open `chrome://extensions`, turn on Developer mode, choose "Load unpacked", and
+  select `apps/extension/dist/chrome`.
+- Firefox: open `about:debugging#/runtime/this-firefox`, choose "Load Temporary Add-on", and
+  select `apps/extension/dist/firefox/manifest.json`. Firefox removes a temporary add-on when
+  it restarts. To keep it installed, sign the add-on through addons.mozilla.org.
+  If the toolbar button shows "Allow access", grant access to the two loopback hosts.
+
+`bun run --filter @azdiffs/extension package` also writes
+`dist/azdiffs-{chrome,firefox}-<version>.zip`, for upload to the Chrome Web Store and
+addons.mozilla.org.
+
 ## Completing a pull request
 
 The **Merge** section of the Overview offers what the pull request's state allows:
@@ -305,7 +355,7 @@ command runs from the repository root.
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Install                | `bun install`                                                                                                                      | exit 0, `bun.lock` written                                                                                                                                                                                                                                                                                                   |
 | Develop                | `bun run dev`                                                                                                                      | Vite dev server on `http://127.0.0.1:5173` plus the CLI's `/api` server on port 4748 (proxied), both reloading                                                                                                                                                                                                               |
-| Build                  | `bun run build`                                                                                                                    | `apps/web/dist` and `apps/cli/dist` (including `dist/web`)                                                                                                                                                                                                                                                                   |
+| Build                  | `bun run build`                                                                                                                    | `apps/web/dist`, `apps/cli/dist` (including `dist/web`), and `apps/extension/dist/{chrome,firefox}`                                                                                                                                                                                                                          |
 | Run the built tool     | `bun run start -- <args>`                                                                                                          | runs `node apps/cli/dist/cli.js <args>`                                                                                                                                                                                                                                                                                      |
 | Typecheck              | `bun run typecheck`                                                                                                                | no errors, across all workspaces                                                                                                                                                                                                                                                                                             |
 | Lint + format check    | `bun run lint`                                                                                                                     | exit 0                                                                                                                                                                                                                                                                                                                       |
@@ -365,6 +415,16 @@ apps/
     src/run.ts          one invocation: serve, reuse a running instance, or exit
     src/cli.ts          published entry; src/dev.ts is the development entry
     scripts/            build (bundle with Bun for Node, copy the web build) and pack check
+  extension/            @azdiffs/extension (private): Manifest V3 browser extension, Chrome and Firefox
+    src/redirect.ts     Azure DevOps URL → azdiffs path, the stay marker (pure)
+    src/redirector.ts   the background's decision: settings, health check, per-tab stay
+    src/health.ts       GET /api/health with a timeout
+    src/indicator.ts    the toolbar badge and the throttled "not running" notification
+    src/settings.ts     server address validation (loopback only), stored settings
+    src/manifest.ts     one manifest per browser (service worker vs event page, Firefox id)
+    src/background.ts   wires the redirector to webNavigation
+    src/options.*       the toolbar popup and options page
+    scripts/            build (bundle per browser, render the icon to PNG, optional zips)
 packages/
   azure-devops/         @azdiffs/azure-devops (private): pure TypeScript, consumed as source.
                         REST transport (origin allow-list, retries, error mapping), PAT header,
@@ -380,7 +440,8 @@ packages/
                         completion mode is explicitly enabled)
 ```
 
-Dependency direction: `apps/web` and `apps/cli` may import `@azdiffs/azure-devops`;
+Dependency direction: `apps/web`, `apps/cli` and `apps/extension` may import
+`@azdiffs/azure-devops` (the extension only its pure `url` entry);
 the package imports neither. `apps/cli` serves the web build output and never
 imports web source.
 

@@ -5,6 +5,7 @@ import type { PullRequest } from '@azdiffs/azure-devops'
 import type { Check } from '../pr-overview/checks.ts'
 
 export type MergeAction =
+  | 'resolve-conflicts'
   | 'complete'
   | 'set-auto-complete'
   | 'cancel-auto-complete'
@@ -18,6 +19,7 @@ export interface MergeActions {
 }
 
 export const MERGE_ACTION_LABELS: Readonly<Record<MergeAction, string>> = {
+  'resolve-conflicts': 'Resolve conflicts',
   complete: 'Complete',
   'set-auto-complete': 'Set auto-complete',
   'cancel-auto-complete': 'Cancel auto-complete',
@@ -30,6 +32,8 @@ export interface MergeActionsInput {
   checks: readonly Check[]
   /** The signed-in user's id in this organization, when known. */
   currentUserId: string | null
+  /** Conflicted files, when the conflicts were read (Plan 013). */
+  conflictCount?: number | null
 }
 
 const same = (a: string, b: string | null) => b !== null && a.toLowerCase() === b.toLowerCase()
@@ -43,6 +47,7 @@ export function mergeActions({
   pullRequest,
   checks,
   currentUserId,
+  conflictCount = null,
 }: MergeActionsInput): MergeActions {
   if (pullRequest.status === 'completed') return { primary: null, secondary: [] }
   if (pullRequest.status === 'abandoned') return { primary: 'reactivate', secondary: [] }
@@ -70,10 +75,14 @@ export function mergeActions({
   }
 
   if (pullRequest.mergeStatus === 'conflicts') {
+    const target = pullRequest.targetBranch
     return {
-      primary: null,
+      primary: 'resolve-conflicts',
       secondary: ['abandon'],
-      explanation: `Resolve the conflicts with ${pullRequest.targetBranch} in the source branch, then complete.`,
+      explanation:
+        conflictCount === null || conflictCount === 0
+          ? `This pull request conflicts with ${target}.`
+          : `${conflictCount} ${conflictCount === 1 ? 'file conflicts' : 'files conflict'} with ${target}.`,
     }
   }
 

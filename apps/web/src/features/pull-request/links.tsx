@@ -10,6 +10,10 @@ export type PullRequestPage =
   | { tab: 'files' }
   | { tab: 'commits' }
   | { tab: 'commit'; commitId: string }
+  /** The Conflicts tab, optionally on one file (`?file=/path`). */
+  | { tab: 'conflicts'; file?: string }
+  /** The Files tab with the sidebar on its Commits panel (`?panel=commits`). */
+  | { tab: 'files-commits' }
 
 const LONG = '/$organization/$project/_git/$repository/pullrequest/$pullRequestId' as const
 const SHORT = '/$organization/_git/$repository/pullrequest/$pullRequestId' as const
@@ -21,6 +25,8 @@ const PATHS = {
     files: `${LONG}/files`,
     commits: `${LONG}/commits`,
     commit: `${LONG}/commits/$commitId`,
+    conflicts: `${LONG}/conflicts`,
+    'files-commits': `${LONG}/files`,
   },
   short: {
     overview: SHORT,
@@ -28,8 +34,17 @@ const PATHS = {
     files: `${SHORT}/files`,
     commits: `${SHORT}/commits`,
     commit: `${SHORT}/commits/$commitId`,
+    conflicts: `${SHORT}/conflicts`,
+    'files-commits': `${SHORT}/files`,
   },
 } as const
+
+function searchOf(page: PullRequestPage): Record<string, string> {
+  if (page.tab === 'discussion') return { section: 'discussion' }
+  if (page.tab === 'files-commits') return { panel: 'commits' }
+  if (page.tab === 'conflicts' && page.file !== undefined) return { file: page.file }
+  return {}
+}
 
 function target(location: PullRequestLocation, shortForm: boolean, page: PullRequestPage) {
   const form = shortForm ? PATHS.short : PATHS.long
@@ -44,7 +59,7 @@ function target(location: PullRequestLocation, shortForm: boolean, page: PullReq
   return {
     to: form[page.tab],
     params: params as never,
-    search: (page.tab === 'discussion' ? { section: 'discussion' } : {}) as never,
+    search: searchOf(page) as never,
   }
 }
 

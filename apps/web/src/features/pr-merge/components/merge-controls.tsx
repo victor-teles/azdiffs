@@ -30,12 +30,13 @@ import {
   PRIMARY_BUTTON,
   SECONDARY_BUTTON,
 } from '../../../components/ui/controls.tsx'
-import { ChevronDownIcon, MergedIcon } from '../../../components/ui/icons.tsx'
+import { ChevronDownIcon, ConflictIcon, MergedIcon } from '../../../components/ui/icons.tsx'
 import { MenuButton, type MenuEntry } from '../../../components/ui/menu.tsx'
 import { clientFor } from '../../../lib/azure-devops.ts'
 import type { Check } from '../../pr-overview/checks.ts'
 import type { OverviewScope } from '../../pr-overview/queries.ts'
 import { describeWriteError } from '../../pr-review/write-errors.ts'
+import type { ConflictCounts } from '../../pull-request/pull-request-layout.tsx'
 import { type PullRequestLocation, pullRequestKeys } from '../../pull-request/queries.ts'
 import { useCurrentUser } from '../../session/queries.ts'
 import { credentialMethod } from '../../session/session.ts'
@@ -51,7 +52,7 @@ import {
   type MergeActions,
   mergeActions,
 } from '../merge-actions.ts'
-import { allowedMergeStrategies } from '../strategies.ts'
+import { allowedMergeStrategies, strategiesWithResolutions } from '../strategies.ts'
 import { CompletionDialog, type CompletionMode } from './completion-dialog.tsx'
 import { Modal } from './modal.tsx'
 
@@ -100,6 +101,8 @@ export function MergeProvider({
   checksPending,
   evaluations,
   hasWorkItems,
+  conflicts = null,
+  onResolveConflicts = () => {},
   children,
 }: {
   location: PullRequestLocation
@@ -109,6 +112,10 @@ export function MergeProvider({
   checksPending: boolean
   evaluations: readonly PolicyEvaluation[] | undefined
   hasWorkItems: boolean
+  /** The pull request's conflicts, when read (Plan 013). */
+  conflicts?: ConflictCounts | null
+  /** Opens the Conflicts tab. */
+  onResolveConflicts?(): void
   children: ReactNode
 }) {
   const queryClient = useQueryClient()
@@ -276,16 +283,26 @@ export function MergeProvider({
   const actions =
     checksPending && pullRequest.status === 'active'
       ? null
-      : mergeActions({ pullRequest, checks, currentUserId: user.data?.id ?? null })
+      : mergeActions({
+          pullRequest,
+          checks,
+          currentUserId: user.data?.id ?? null,
+          conflictCount: conflicts?.total ?? null,
+        })
   const busy = mutation.isPending
-  const allowed = allowedMergeStrategies(evaluations)
-  const policyRestricts = allowed.length < 4
+  const policyAllowed = allowedMergeStrategies(evaluations)
+  const resolutionsRestrict = conflicts?.anyResolved === true
+  const allowed = strategiesWithResolutions(policyAllowed, resolutionsRestrict)
+  const policyRestricts = policyAllowed.length < 4
 
   const run = (action: MergeAction, target: HTMLElement) => {
     if (busy || lock.current) return
     opener.current = target
     setNotice(null)
     switch (action) {
+      case 'resolve-conflicts':
+        onResolveConflicts()
+        return
       case 'complete':
         setDialog({ kind: 'complete', commitId: pullRequest.lastMergeSourceCommit })
         return
@@ -321,6 +338,7 @@ export function MergeProvider({
           commitId={dialog.commitId}
           allowed={allowed}
           policyRestricts={policyRestricts}
+          resolutionsRestrict={resolutionsRestrict && allowed.length < policyAllowed.length}
           hasWorkItems={hasWorkItems}
           busy={busy}
           onConfirm={(choices) => confirmCompletion(dialog.kind, dialog.commitId, choices)}
@@ -445,7 +463,11 @@ export function MergeButton({ showNotice = false }: { showNotice?: boolean }) {
             data-testid={`merge-action-${primary}`}
             data-kind="primary"
           >
-            <MergedIcon className="size-3.5" />
+            {primary === 'resolve-conflicts' ? (
+              <ConflictIcon className="size-3.5" />
+            ) : (
+              <MergedIcon className="size-3.5" />
+            )}
             {MERGE_ACTION_LABELS[primary]}
           </button>
         )}

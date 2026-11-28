@@ -2,17 +2,19 @@
 // the filter box and the file tree (or the commits), and DiffsHub-style diff stats.
 import { type ReactNode, type RefObject, useId, useState } from 'react'
 import { SidebarLayout } from '../../../app/shell.tsx'
-import { Segmented } from '../../../components/ui/controls.tsx'
+import { Segmented, type SegmentedChoice } from '../../../components/ui/controls.tsx'
 import {
   ArrowLeftIcon,
+  CheckIcon,
   ChevronDownIcon,
   ChevronUpIcon,
   CommitIcon,
+  ConflictIcon,
   FilesIcon,
   SearchIcon,
 } from '../../../components/ui/icons.tsx'
 import { CommitList } from '../../pr-commits/components/commits-view.tsx'
-import { PullRequestLink } from '../../pull-request/links.tsx'
+import { PullRequestLink, usePullRequestNavigate } from '../../pull-request/links.tsx'
 import { usePullRequestPage } from '../../pull-request/pull-request-layout.tsx'
 
 export interface DiffTotals {
@@ -24,6 +26,8 @@ export interface DiffTotals {
 }
 
 export type SidebarPanel = 'files' | 'commits'
+/** The review sidebar's switcher; Conflicts is its own page (the other two are panels). */
+export type ReviewTab = SidebarPanel | 'conflicts'
 
 // Remembered while the page lives (a commit's diff opens with the Files panel).
 let rememberedDiffStatsOpen = true
@@ -51,7 +55,7 @@ export function ReviewSidebar({
   panel: SidebarPanel
   onPanelChange(panel: SidebarPanel): void
 }) {
-  const { location, shortForm, scope, counts } = usePullRequestPage()
+  const { location, shortForm, scope } = usePullRequestPage()
   const filterId = useId()
   return (
     <SidebarLayout
@@ -69,43 +73,7 @@ export function ReviewSidebar({
       }
     >
       <div className="shrink-0 space-y-2 px-3 pb-2">
-        <Segmented<SidebarPanel>
-          label="Sidebar"
-          value={panel}
-          onChange={onPanelChange}
-          size="lg"
-          stretch={true}
-          choices={[
-            {
-              value: 'files',
-              name: `Files${filesCount === null ? '' : ` ${filesCount}`}`,
-              testId: 'sidebar-files',
-              label: (
-                <span className="flex items-center gap-1.5">
-                  <FilesIcon className="size-3.5" />
-                  Files
-                  {filesCount !== null && (
-                    <span className="font-normal tabular-nums text-muted">{filesCount}</span>
-                  )}
-                </span>
-              ),
-            },
-            {
-              value: 'commits',
-              name: `Commits${counts.commits === null ? '' : ` ${counts.commits}`}`,
-              testId: 'sidebar-commits',
-              label: (
-                <span className="flex items-center gap-1.5">
-                  <CommitIcon className="size-3.5" />
-                  Commits
-                  {counts.commits !== null && (
-                    <span className="font-normal tabular-nums text-muted">{counts.commits}</span>
-                  )}
-                </span>
-              ),
-            },
-          ]}
-        />
+        <ReviewTabs value={panel} onChange={onPanelChange} filesCount={filesCount} />
         {panel === 'files' && (
           <div className="relative">
             <label className="sr-only" htmlFor={filterId}>
@@ -154,6 +122,89 @@ export function ReviewSidebar({
       )}
       {totals !== null && <DiffStats totals={totals} />}
     </SidebarLayout>
+  )
+}
+
+/**
+ * `Files | Commits | Conflicts`: the first two switch the review sidebar's panel, Conflicts
+ * (shown while the pull request has conflicts) opens its page.
+ */
+export function ReviewTabs({
+  value,
+  onChange,
+  filesCount,
+}: {
+  value: ReviewTab
+  onChange(panel: SidebarPanel): void
+  filesCount: number | null
+}) {
+  const { location, shortForm, counts } = usePullRequestPage()
+  const go = usePullRequestNavigate(location, shortForm)
+  const conflicts = counts.conflicts
+  const choices: SegmentedChoice<ReviewTab>[] = [
+    {
+      value: 'files',
+      name: `Files${filesCount === null ? '' : ` ${filesCount}`}`,
+      testId: 'sidebar-files',
+      label: (
+        <span className="flex items-center gap-1.5">
+          <FilesIcon className="size-3.5" />
+          Files
+          {filesCount !== null && (
+            <span className="font-normal tabular-nums text-muted">{filesCount}</span>
+          )}
+        </span>
+      ),
+    },
+    {
+      value: 'commits',
+      name: `Commits${counts.commits === null ? '' : ` ${counts.commits}`}`,
+      testId: 'sidebar-commits',
+      label: (
+        <span className="flex items-center gap-1.5">
+          <CommitIcon className="size-3.5" />
+          {/* Three tabs leave no room for the word next to the icon. */}
+          <span className={conflicts === null ? '' : 'sr-only'}>Commits</span>
+          {counts.commits !== null && (
+            <span className="font-normal tabular-nums text-muted">{counts.commits}</span>
+          )}
+        </span>
+      ),
+    },
+  ]
+  if (conflicts !== null) {
+    choices.push({
+      value: 'conflicts',
+      name:
+        conflicts.unresolved === 0
+          ? 'Conflicts, all resolved'
+          : `Conflicts ${conflicts.unresolved}`,
+      testId: 'sidebar-conflicts',
+      label: (
+        <span className="flex items-center gap-1.5">
+          <ConflictIcon className="size-3.5" />
+          Conflicts
+          {conflicts.unresolved === 0 ? (
+            <CheckIcon className="size-3 text-added" />
+          ) : (
+            <span className="font-normal tabular-nums text-muted">{conflicts.unresolved}</span>
+          )}
+        </span>
+      ),
+    })
+  }
+  return (
+    <Segmented<ReviewTab>
+      label="Review"
+      value={value}
+      onChange={(next) => {
+        if (next === 'conflicts') go({ tab: 'conflicts' })
+        else onChange(next)
+      }}
+      size="lg"
+      stretch={true}
+      choices={choices}
+    />
   )
 }
 

@@ -23,6 +23,22 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: '⌘F / Ctrl+F', description: 'Search in the diff' },
   { keys: '⌘K / Ctrl+K', description: 'Go to another pull request' },
   { keys: 'g o / g f / g c', description: 'Overview / review changes / commits' },
+  { keys: 'g x', description: 'Conflicts (when the pull request has any)' },
+  { keys: '?', description: 'Show these shortcuts' },
+]
+
+/** Shown by `?` in the Conflicts tab; keep in step with conflicts-view.tsx. */
+export const CONFLICT_SHORTCUTS: readonly Shortcut[] = [
+  { keys: 'j / k', description: 'Next / previous file' },
+  { keys: 'n / p', description: 'Next / previous conflict' },
+  { keys: 'c', description: 'Combine both changes (when they touch different lines)' },
+  { keys: '1 / 2 / 3', description: 'Use this pull request / the target / both' },
+  { keys: 'space', description: 'Pick the focused line' },
+  { keys: 'e', description: 'Edit the result of the conflict' },
+  { keys: 'o', description: 'Show / hide the original lines' },
+  { keys: '⌘↵ / Ctrl+↵', description: 'Mark the file resolved' },
+  { keys: '⌘Z / Ctrl+Z', description: 'Undo the last choice' },
+  { keys: 'g o / g f / g x', description: 'Overview / review changes / conflicts' },
   { keys: '?', description: 'Show these shortcuts' },
 ]
 

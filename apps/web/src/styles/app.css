@@ -33,6 +33,9 @@
   --azd-renamed: #c3a6ff;
   --azd-warning: #e7c36c;
   --azd-shadow: 0 8px 24px rgb(0 0 0 / 0.45), 0 0 0 1px rgb(255 255 255 / 0.08);
+  /* The two sides of a merge conflict (Plan 013): equals, so neither red nor green. */
+  --azd-side-source: #6cb6ff;
+  --azd-side-target: #d2a8ff;
 }
 
 @media (prefers-color-scheme: light) {
@@ -63,6 +66,8 @@
     --azd-renamed: #6d45c2;
     --azd-warning: #8a5d00;
     --azd-shadow: 0 8px 24px rgb(0 0 0 / 0.12), 0 0 0 1px rgb(0 0 0 / 0.08);
+    --azd-side-source: #0a5cc2;
+    --azd-side-target: #7c3aed;
   }
 }
 
@@ -89,6 +94,8 @@
   --color-modified: var(--azd-modified);
   --color-renamed: var(--azd-renamed);
   --color-warning: var(--azd-warning);
+  --color-side-source: var(--azd-side-source);
+  --color-side-target: var(--azd-side-target);
   --font-sans:
     "Inter Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono:
@@ -132,6 +139,30 @@
 }
 
 @layer components {
+  /* Merge conflict sides (Plan 013): a 10% row tint, a 28% word mark, a 12% chip. */
+  .azd-row-source {
+    background: color-mix(in srgb, var(--azd-side-source) 10%, transparent);
+  }
+  .azd-row-target {
+    background: color-mix(in srgb, var(--azd-side-target) 10%, transparent);
+  }
+  .azd-mark-source {
+    background: color-mix(in srgb, var(--azd-side-source) 28%, transparent);
+    border-radius: 3px;
+  }
+  .azd-mark-target {
+    background: color-mix(in srgb, var(--azd-side-target) 28%, transparent);
+    border-radius: 3px;
+  }
+  .azd-chip-source {
+    background: color-mix(in srgb, var(--azd-side-source) 12%, transparent);
+    color: var(--azd-side-source);
+  }
+  .azd-chip-target {
+    background: color-mix(in srgb, var(--azd-side-target) 12%, transparent);
+    color: var(--azd-side-target);
+  }
+
   /* Markdown from Azure DevOps: spacing that Tailwind's reset removes. */
   .azd-markdown {
     overflow-wrap: anywhere;
