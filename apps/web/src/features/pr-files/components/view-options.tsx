@@ -1,5 +1,5 @@
-// The review top bar's "View options" popover: layout, long lines, which comments show,
-// and which changes are compared (all, or since an earlier update).
+// The review top bar's "View options" popover: layout, long lines, whitespace changes,
+// which comments show, and which changes are compared (all, or since an earlier update).
 import type { Iteration } from '@azdiffs/azure-devops'
 import type { ReactNode } from 'react'
 import { IconButton, Segmented } from '../../../components/ui/controls.tsx'
@@ -8,7 +8,7 @@ import { Popover } from '../../../components/ui/menu.tsx'
 import { type Messages, useT } from '../../../i18n/index.ts'
 import { absoluteTime } from '../../../lib/relative-time.ts'
 import type { CommentFilter } from '../diff-items.ts'
-import type { DiffStyle, Overflow } from '../view-state.ts'
+import type { DiffStyle, Overflow, Whitespace } from '../view-state.ts'
 
 export interface ViewOptionsProps {
   /** A single commit: no comparison picker and no comment filter. */
@@ -17,6 +17,8 @@ export interface ViewOptionsProps {
   onDiffStyleChange(style: DiffStyle): void
   overflow: Overflow
   onOverflowChange(overflow: Overflow): void
+  whitespace: Whitespace
+  onWhitespaceChange(whitespace: Whitespace): void
   iterations: readonly Iteration[]
   since: number | null
   onSinceChange(since: number | null): void
@@ -91,6 +93,18 @@ export function ViewOptions(props: ViewOptionsProps) {
             choices={[
               { value: 'scroll', label: words.scroll },
               { value: 'wrap', label: words.wrap },
+            ]}
+          />
+        </Row>
+        <Row label={words.whitespace}>
+          <Segmented<Whitespace>
+            label={words.whitespace}
+            value={props.whitespace}
+            onChange={props.onWhitespaceChange}
+            stretch={true}
+            choices={[
+              { value: 'show', label: words.showWhitespace },
+              { value: 'hide', label: words.hideWhitespace },
             ]}
           />
         </Row>

@@ -69,8 +69,8 @@ All arguments and options: [Command line](docs/cli.md).
 - **Review queue.** The terminal list and the browser inbox show the pull requests that
   wait for your review, and the pull requests you created. `Cmd+K` (`Ctrl+K` on Windows
   and Linux) finds a pull request by title or id from any page.
-- **Diff.** A file tree with a filter, split and unified views, syntax highlighting, and
-  a **Viewed** mark for each file. The **Commits** tab shows the diff of each commit.
+- **Diff.** A file tree with a filter, split and unified views, syntax highlighting,
+  an option to hide whitespace changes, and a **Viewed** mark for each file. The **Commits** tab shows the diff of each commit.
 - **Comments and votes.** Comment on lines, reply, resolve threads, and vote. Each
   comment box has a Markdown toolbar with keyboard shortcuts.
 - **Suggestions.** A reviewer suggests a change to the commented lines. The author
@@ -102,15 +102,15 @@ All arguments and options: [Command line](docs/cli.md).
 
 ### Keyboard
 
-| Keys                       | Action                                                    |
-| -------------------------- | --------------------------------------------------------- |
-| `g o`, `g f`, `g c`, `g x` | Go to the Overview, Files, Commits, or Conflicts tab      |
-| `Cmd/Ctrl+K`               | Find a pull request, or paste an Azure DevOps URL         |
-| `t`                        | Filter the files                                          |
-| `Cmd/Ctrl+Enter`           | Send a comment                                            |
-| `n`, `p`                   | Conflicts: go to the next or the previous block           |
-| `1`, `2`, `3`, `c`         | Conflicts: use the source, the target, both, or combine   |
-| `?`                        | Files and Conflicts: show all keys                        |
+| Keys                       | Action                                                  |
+| -------------------------- | ------------------------------------------------------- |
+| `g o`, `g f`, `g c`, `g x` | Go to the Overview, Files, Commits, or Conflicts tab    |
+| `Cmd/Ctrl+K`               | Find a pull request, or paste an Azure DevOps URL       |
+| `t`                        | Filter the files                                        |
+| `Cmd/Ctrl+Enter`           | Send a comment                                          |
+| `n`, `p`                   | Conflicts: go to the next or the previous block         |
+| `1`, `2`, `3`, `c`         | Conflicts: use the source, the target, both, or combine |
+| `?`                        | Files and Conflicts: show all keys                      |
 
 Details of every screen: [Reviewing pull requests](docs/reviewing.md).
 

@@ -22,6 +22,7 @@ import {
 import { decodeFileContent, MAX_DIFF_BYTES, MAX_LINE_LENGTH } from './file-content.ts'
 import { isGeneratedFile } from './generated-files.ts'
 import { anchorThread } from './thread-anchors.ts'
+import { type FileSummary, sumTotals } from './use-diff-items.ts'
 import { createViewedStore, type KeyValueStorage } from './viewed-store.ts'
 
 // Hand-written fixtures only: no real organization, person, or code.
@@ -393,6 +394,99 @@ describe('diff-items', () => {
     ]
     for (const [oldSide, newSide, notice] of cases)
       expect(fileNotice(oldSide, newSide)).toEqual(notice)
+  })
+
+  test('hiding whitespace leaves added and deleted files as they are', () => {
+    const added: ChangedFile = { path: 'n.ts', change: 'added', objectId: 'b', changeTrackingId: 1 }
+    const deleted: ChangedFile = {
+      path: 'd.ts',
+      change: 'deleted',
+      originalObjectId: 'o',
+      changeTrackingId: 1,
+    }
+    const hide = { hideWhitespace: true }
+    expect(buildFileDiff(added, { state: 'absent' }, text('  a\n'), 'base', hide)).toEqual(
+      buildFileDiff(added, { state: 'absent' }, text('  a\n'), 'base'),
+    )
+    expect(buildFileDiff(deleted, text('  x\n'), { state: 'absent' }, 'base', hide)).toEqual(
+      buildFileDiff(deleted, text('  x\n'), { state: 'absent' }, 'base'),
+    )
+  })
+
+  test('a thread on a line whose change is hidden moves to the top of the file', () => {
+    const oldText = lines(40)
+    const newText = lines(40, [10, 'changed']).replace('line 30\n', '    line 30\n')
+    const onReal = thread({
+      threadContext: fileContext({ rightFileStart: at(10), rightFileEnd: at(10) }),
+    })
+    const onHidden = thread({
+      threadContext: fileContext({ rightFileStart: at(30), rightFileEnd: at(30) }),
+    })
+    const threads = threadsByPath([onHidden, onReal]).get('src/a.ts') ?? []
+    const item = (hideWhitespace: boolean) => {
+      const fileDiff = buildFileDiff(modified, text(oldText), text(newText), 'base', {
+        hideWhitespace,
+      })
+      if (fileDiff === null) throw new Error('expected a diff')
+      return {
+        fileDiff,
+        item: buildDiffItem({
+          file: modified,
+          fileDiff,
+          notice: null,
+          threads,
+          collapsed: false,
+          version: 1,
+        }),
+      }
+    }
+
+    const shown = item(false)
+    expect(isLineRendered(shown.fileDiff, 'additions', 30)).toBe(true)
+    expect(shown.item.annotations).toEqual([
+      { side: 'additions', lineNumber: 10, metadata: { kind: 'threads', threads: [onReal] } },
+      { side: 'additions', lineNumber: 30, metadata: { kind: 'threads', threads: [onHidden] } },
+    ])
+
+    const hidden = item(true)
+    expect(isLineRendered(hidden.fileDiff, 'additions', 30)).toBe(false)
+    expect(hidden.item.annotations).toEqual([
+      {
+        side: 'additions',
+        lineNumber: 0,
+        metadata: {
+          kind: 'file',
+          notice: null,
+          threads: [],
+          offDiff: [{ side: 'additions', lineNumber: 30, threads: [onHidden] }],
+        },
+      },
+      { side: 'additions', lineNumber: 10, metadata: { kind: 'threads', threads: [onReal] } },
+    ])
+  })
+
+  test('totals add up computed files and say when whitespace is hidden', () => {
+    const summary = (stats: FileSummary['stats'], whitespaceHidden = false): FileSummary => ({
+      file: modified,
+      notice: null,
+      stats,
+      threadCount: 0,
+      whitespaceHidden,
+    })
+    expect(
+      sumTotals([
+        summary({ additions: 2, deletions: 1 }),
+        summary(null),
+        summary({ additions: 3, deletions: 0 }),
+      ]),
+    ).toEqual({ additions: 5, deletions: 1, whitespaceHidden: false })
+    expect(
+      sumTotals([
+        summary({ additions: 2, deletions: 1 }),
+        summary({ additions: 0, deletions: 0 }, true),
+      ]),
+    ).toEqual({ additions: 2, deletions: 1, whitespaceHidden: true })
+    expect(sumTotals([])).toEqual({ additions: 0, deletions: 0, whitespaceHidden: false })
   })
 
   test('comment filter', () => {

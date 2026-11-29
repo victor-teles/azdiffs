@@ -31,6 +31,9 @@ npx azdiffs https://dev.azure.com/contoso/Payments/_git/payments-api/pullrequest
 | [011](011-current-repository-queue.md) | Inside an Azure Repos clone, `npx azdiffs` lists that repository's pull requests, current branch's first | P2 | M | 003, 004 | DONE (2026-11-28: verified with fakes and a scratch `git init` clone, the branch pull request is listed first and output outside a repository is unchanged; live skox00 check NOT RUN, so the API accepting a repository name in place of its id is still unconfirmed) |
 | [012](012-ai-pull-request-summary.md) | Summarize a pull request on the Overview with the installed AI CLI (Claude Code, Codex, Copilot) | P2 | L | 005, 007 | DONE — partial adapters (2026-11-28: Claude Code on; Codex and Copilot shipped switched off because their help text does not confirm a tool-free, stdin-only invocation; all gates green, full e2e 110 passed; canary and live checks NOT RUN — they need the owner's approval to invoke a real AI CLI) |
 | [013](013-conflict-resolution.md) | Resolve a pull request's merge conflicts in azdiffs; resolutions go into the merge into the target, never the source branch | P2 | L | 005, 007, 008, 009 | DONE (implemented and verified with mocked Azure DevOps 2026-11-28: all gates green, full e2e 123 passed twice in a row, conflicts spec 13 tests incl. 3× repeat; design review fixes applied; live read check (`AZDO_ONLY=conflicts`) passed on skox00 PR 33; live resolve check (L2–L7: content encoding, re-merge, merge types) NOT RUN — needs the owner's approval and a Code read & write token) |
+| [014](014-team-assigned-reviews.md) | The review queue also lists pull requests assigned to a team you belong to | P1 | M | 004, 008, 011 | TODO |
+| [015](015-ignore-whitespace.md) | The Files tab and commit diffs can hide changes that are only whitespace | P1 | M | 005, 006, 007, 009 | DONE (2026-11-29, uncommitted in worktree t3-68a52f34: unit, full e2e and the new spec ×3 pass; owner to confirm the `-b` rule and the top-bar pill) |
+| [016](016-pending-reviews.md) | Write review comments first, then publish them all with a vote in one step | P1 | M | 006, 007, 009; run after 015 | TODO |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJECTED (with one-line rationale)
 
@@ -47,6 +50,10 @@ Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJE
 - 011 requires 003 (saved organizations, the setup wizard it pre-fills) and 004 (queue loader and picker it extends).
 - 012 requires 005 (file contents pipeline the collector reuses) and 007 (the Overview page that hosts the card).
 - 013 requires 007 and 008 (Merge section, completion dialog, merge types, polling it changes), 005 (diff colors and file views) and 009 (text file helpers, write errors). It is HIGH risk: a resolution decides what lands in the target branch, which is often a shared deployment branch. Its routes come from Microsoft's typed client because the Learn REST pages answered 404, and seven wire details (L1–L7) can only be settled by a live check on a scratch pull request with conflicts.
+- 014, 015 and 016 come from [ROADMAP.md](ROADMAP.md) (candidates A1, A3 and A2), picked by the owner on 2026-11-29. Each plan's detailed contract was decided in planning; the owner approved the three features in outline, so each plan lists its planning decisions for the owner to overrule.
+- 014 is independent of 015 and 016 (terminal picker, inbox and the client package) and can run in parallel with them. It rests on six unverified Azure DevOps facts (F1–F6 in the plan), above all that a team's id is its reviewer id.
+- 015 and 016 both change the Files view, its keyboard handling and the pull request top bar. Run 015 first (smaller, display only), then 016, so 016's drift check absorbs 015's changes.
+- 016 reverses one rule of Plan 006 on purpose ("Do not add a pending-review or batch-submit concept"). It is MED risk: partial publication is new, and whether Azure DevOps accepts a thread posted on an older update is unverified until the owner's live check.
 
 ## Product decisions (inlined in each plan; listed here for one view)
 
@@ -83,18 +90,21 @@ Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJE
 - **Live PAT check** (003): the owner's organization disables PATs, so the PAT path
   can only be proven live against another organization with a token the owner
   supplies. Otherwise it ships on automated tests alone.
-- **Write checks** (006), the **completion check** (008), the **suggestion check** (009) and
-  the **resolve check** (013) change real pull requests. They need explicit approval and a scratch pull request or repository.
+- **Write checks** (006), the **completion check** (008), the **suggestion check** (009),
+  the **resolve check** (013), the **team reviewer check** (014, L6) and the **review publish
+  check** (016) change real pull requests. They need explicit approval and a scratch pull request or repository.
 - **Publishing**: no executor runs `npm publish` (Plan 010 only dry-runs). The first manual publish and the npm Trusted Publisher setting are owner actions listed in Plan 010. Plan 001 produces and tests the tarball.
 
 ## Deferred (not planned yet)
+
+Candidates for the next plans, with research, effort and a recommended order:
+[ROADMAP.md](ROADMAP.md) (2026-11-29).
 
 - CI on pull requests, update notifications. (Release automation: Plan 010.)
 - Storing the PAT in the OS keychain instead of a file; PAT expiry reminders.
 - In-browser Microsoft sign-in (MSAL), which a hosted version would need.
 - Suggested changes, comment likes, mention autocomplete, image upload.
 - Reviewer management, editing title/description, draft publish, creating pull requests.
-- Team-assigned reviews in the picker and inbox.
 - File grouping by kind (docs / code / tests / dependencies / generated) as pulls.review offers. (AI summaries: Plan 012.)
 - Cross-session content cache, image diffs, Azure DevOps Server (on-premises).
 

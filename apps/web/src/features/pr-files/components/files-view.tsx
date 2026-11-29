@@ -72,7 +72,7 @@ import {
   useThreads,
 } from '../queries.ts'
 import { type DiffSide, normalizeSelection, type SelectedLines } from '../thread-anchors.ts'
-import { useDiffItems } from '../use-diff-items.ts'
+import { sumTotals, useDiffItems } from '../use-diff-items.ts'
 import { useFileContents } from '../use-file-contents.ts'
 import { PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, updateViewState, useViewState } from '../view-state.ts'
 import { createViewedStore, type KeyValueStorage } from '../viewed-store.ts'
@@ -294,6 +294,16 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
       (!composerPaths.has(file.path) && (viewed.has(file.path) || isGeneratedFile(file.path))),
     [overrides, viewed, composerPaths],
   )
+  // Files whose whitespace changes the reviewer revealed ("Show changes"), until the option
+  // or the comparison changes.
+  const [whitespaceShownFor, setWhitespaceShownFor] = useState<ReadonlySet<string>>(() => new Set())
+  // biome-ignore lint/correctness/useExhaustiveDependencies: both are reasons to forget, not inputs.
+  useEffect(
+    () => setWhitespaceShownFor((paths) => (paths.size === 0 ? paths : new Set())),
+    [changeSetData, view.whitespace],
+  )
+  const toggleWhitespace = () =>
+    updateViewState({ whitespace: view.whitespace === 'hide' ? 'show' : 'hide' })
 
   const [currentPath, setCurrentPath] = useState<string | null>(null)
   const current = currentPath ?? files[0]?.path ?? null
@@ -315,6 +325,8 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
     collapsed: isCollapsed,
     priority,
     composers,
+    hideWhitespace: view.whitespace === 'hide',
+    showWhitespaceFor: whitespaceShownFor,
   })
 
   const handle = useRef<CodeViewHandle<DiffAnnotation, undefined>>(null)
@@ -572,6 +584,7 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
     },
     s: () => updateViewState({ diffStyle: view.diffStyle === 'split' ? 'unified' : 'split' }),
     w: () => updateViewState({ overflow: view.overflow === 'wrap' ? 'scroll' : 'wrap' }),
+    i: toggleWhitespace,
     t: () => {
       if (view.panelCollapsed) updateViewState({ panelCollapsed: false })
       setPanel('files')
@@ -630,21 +643,17 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
     [view.diffStyle, view.overflow, readOnly],
   )
 
-  const totals = useMemo(() => {
-    let additions = 0
-    let deletions = 0
-    for (const summary of summaries.values()) {
-      additions += summary.stats?.additions ?? 0
-      deletions += summary.stats?.deletions ?? 0
-    }
-    return { additions, deletions, ready, files: files.length }
-  }, [summaries, ready, files.length])
-  // The whole pull request counted: the Overview can show its `+a −d` from now on.
+  const totals = useMemo(
+    () => ({ ...sumTotals(summaries.values()), ready, files: files.length }),
+    [summaries, ready, files.length],
+  )
+  // The whole pull request counted: the Overview can show its `+a −d` from now on. Never
+  // with whitespace hidden: the Overview counts every change.
   const latestIteration = comparison?.iteration.id
   const comparesEverything = comparison !== null && comparison.since === null
   useEffect(() => {
     if (readOnly || !comparesEverything || latestIteration === undefined) return
-    if (totals.files === 0 || totals.ready < totals.files) return
+    if (totals.files === 0 || totals.ready < totals.files || totals.whitespaceHidden) return
     rememberTotals(totalsKey({ ...scope, iteration: latestIteration }), {
       additions: totals.additions,
       deletions: totals.deletions,
@@ -771,6 +780,7 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
               retry: () => contents.retry(item.id),
               loadLarge: () => contents.loadLarge(item.id),
               load: () => prioritize([item.id]),
+              showWhitespace: () => setWhitespaceShownFor((paths) => new Set(paths).add(item.id)),
             }}
             returnFocus={returnFocus}
           />
@@ -846,6 +856,17 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
               {!readOnly && changeSetData !== undefined && (
                 <ViewedProgress viewed={viewed.size} total={files.length} />
               )}
+              {view.whitespace === 'hide' && files.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => updateViewState({ whitespace: 'show' })}
+                  title={t.files.toolbar.whitespaceHiddenTitle}
+                  className="inline-flex h-7 shrink-0 items-center rounded-full px-2.5 text-xs text-warning shadow-[0_0_0_1px_var(--azd-border)] hover:bg-hover"
+                  data-testid="whitespace-hidden"
+                >
+                  {t.files.toolbar.whitespaceHidden}
+                </button>
+              )}
               <IconButton
                 label={t.files.toolbar.search}
                 title={t.files.toolbar.searchTitle}
@@ -861,6 +882,8 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
                 onDiffStyleChange={(diffStyle) => updateViewState({ diffStyle })}
                 overflow={view.overflow}
                 onOverflowChange={(overflow) => updateViewState({ overflow })}
+                whitespace={view.whitespace}
+                onWhitespaceChange={(whitespace) => updateViewState({ whitespace })}
                 iterations={iterations.data ?? []}
                 since={comparison?.since?.id ?? null}
                 onSinceChange={source.kind === 'pull-request' ? source.onSinceChange : () => {}}

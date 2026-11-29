@@ -1,6 +1,8 @@
 // Turns the change set, loaded contents and threads into CodeView items. Diffs are
 // computed in time-boxed slices between frames so a burst of arrivals never freezes the
 // page; until a file's diff is ready it keeps a placeholder in its final position.
+// Switching "hide whitespace" recomputes from the contents in memory and keeps showing the
+// diff in the other mode until the new one is ready.
 import type { CommentThread } from '@azdiffs/azure-devops'
 import type { FileDiffMetadata } from '@pierre/diffs'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -30,6 +32,10 @@ interface Parsed {
   new: SideContent
   fileDiff: FileDiffMetadata | null
   error: string | null
+  /** Computed with whitespace-only changes left out. */
+  hidden: boolean
+  /** Hidden, and every change between the two (different) texts was whitespace. */
+  whitespaceOnly: boolean
 }
 
 export interface FileSummary {
@@ -38,6 +44,27 @@ export interface FileSummary {
   /** Null until the diff is computed. */
   stats: { additions: number; deletions: number } | null
   threadCount: number
+  /** `stats` come from a diff with whitespace-only changes left out. */
+  whitespaceHidden: boolean
+}
+
+export interface LineTotals {
+  additions: number
+  deletions: number
+  /** Some counted file has whitespace hidden: not the pull request's real totals. */
+  whitespaceHidden: boolean
+}
+
+/** The `+a −d` of every file whose diff is computed. */
+export function sumTotals(summaries: Iterable<FileSummary>): LineTotals {
+  const totals: LineTotals = { additions: 0, deletions: 0, whitespaceHidden: false }
+  for (const summary of summaries) {
+    if (summary.stats === null) continue
+    totals.additions += summary.stats.additions
+    totals.deletions += summary.stats.deletions
+    if (summary.whitespaceHidden) totals.whitespaceHidden = true
+  }
+  return totals
 }
 
 export interface DiffItems {
@@ -51,6 +78,20 @@ function isReady(side: SideContent): boolean {
   return side.state === 'absent' || side.state === 'loaded'
 }
 
+function textOf(side: SideContent): string | null {
+  return side.state === 'loaded' && side.content.kind === 'text' ? side.content.text : null
+}
+
+/** Whether whitespace changes can be hidden in this file: it has two text versions. */
+function hasTwoTexts(file: ChangedFile, sides: FileSides): boolean {
+  return (
+    file.change !== 'added' &&
+    file.change !== 'deleted' &&
+    textOf(sides.old) !== null &&
+    textOf(sides.new) !== null
+  )
+}
+
 export function useDiffItems({
   changeSet,
   sides,
@@ -59,6 +100,8 @@ export function useDiffItems({
   collapsed,
   priority,
   composers = NO_COMPOSERS,
+  hideWhitespace = false,
+  showWhitespaceFor = NO_PATHS,
 }: {
   changeSet: ChangeSet | null
   sides: ReadonlyMap<string, FileSides>
@@ -69,6 +112,10 @@ export function useDiffItems({
   priority: readonly string[]
   /** Open new-thread composers. */
   composers?: readonly ComposerEntry[]
+  /** Leave whitespace-only line changes out of the diffs. */
+  hideWhitespace?: boolean
+  /** Paths whose whitespace changes the reviewer chose to see anyway. */
+  showWhitespaceFor?: ReadonlySet<string>
 }): DiffItems {
   const parsed = useRef(new Map<string, Parsed>())
   const versions = useRef(new Map<string, { signature: string; item: DiffItem }>())
@@ -87,12 +134,20 @@ export function useDiffItems({
     if (changeSet === null) return
     const baseCommit = changeSet.baseCommit
     const order = new Map(changeSet.files.map((file, index) => [file.path, index]))
+    // Binary, added and deleted files look the same in both modes: a toggle skips them.
+    const hideIn = (file: ChangedFile, state: FileSides) =>
+      hideWhitespace && !showWhitespaceFor.has(file.path) && hasTwoTexts(file, state)
     const todo = changeSet.files
       .filter((file) => {
         const state = sides.get(file.path)
         if (state === undefined || !isReady(state.old) || !isReady(state.new)) return false
         const done = parsed.current.get(file.path)
-        return done === undefined || done.old !== state.old || done.new !== state.new
+        return (
+          done === undefined ||
+          done.old !== state.old ||
+          done.new !== state.new ||
+          done.hidden !== hideIn(file, state)
+        )
       })
       .sort((a, b) => {
         const pa = priority.indexOf(a.path)
@@ -112,9 +167,12 @@ export function useDiffItems({
         if (state === undefined) continue
         let fileDiff: FileDiffMetadata | null = null
         let error: string | null = null
+        const hidden = hideIn(file, state)
         if (fileNotice(state.old, state.new) === null) {
           try {
-            fileDiff = buildFileDiff(file, state.old, state.new, baseCommit)
+            fileDiff = buildFileDiff(file, state.old, state.new, baseCommit, {
+              hideWhitespace: hidden,
+            })
           } catch (cause) {
             error = cause instanceof Error ? cause.message : messages().files.errors.diffFailed
           }
@@ -125,6 +183,12 @@ export function useDiffItems({
           new: state.new,
           fileDiff,
           error,
+          hidden,
+          whitespaceOnly:
+            hidden &&
+            fileDiff !== null &&
+            fileDiff.hunks.length === 0 &&
+            textOf(state.old) !== textOf(state.new),
         })
         changed = true
       }
@@ -136,7 +200,7 @@ export function useDiffItems({
       cancelled = true
       if (timer !== null) clearTimeout(timer)
     }
-  }, [changeSet, sides, priority])
+  }, [changeSet, sides, priority, hideWhitespace, showWhitespaceFor])
 
   const grouped = useMemo(() => threadsByPath(threads ?? []), [threads])
   const composersByPath = useMemo(() => {
@@ -160,6 +224,7 @@ export function useDiffItems({
         new: { state: 'pending' } as SideContent,
       }
       const done = parsed.current.get(file.path)
+      // Current for these contents, possibly in the other whitespace mode until recomputed.
       const current = done !== undefined && done.old === state.old && done.new === state.new
       let notice = fileNotice(state.old, state.new)
       let fileDiff: FileDiffMetadata | null = null
@@ -168,6 +233,8 @@ export function useDiffItems({
         parsedId = done.id
         if (done.error !== null) notice = { kind: 'error', message: done.error }
         else fileDiff = done.fileDiff
+        // The real diff stays the item's: replies and suggestions on its threads read lines.
+        if (notice === null && done.whitespaceOnly) notice = { kind: 'whitespace-only' }
       } else if (notice === null) {
         notice = { kind: 'loading' }
       }
@@ -217,6 +284,7 @@ export function useDiffItems({
         notice,
         stats: fileDiff === null ? null : diffStats(fileDiff),
         threadCount: fileThreads.length,
+        whitespaceHidden: current && fileDiff !== null && done.hidden,
       })
     }
     return { items, summaries, ready }
@@ -224,6 +292,7 @@ export function useDiffItems({
 }
 
 const NO_COMPOSERS: readonly ComposerEntry[] = []
+const NO_PATHS: ReadonlySet<string> = new Set()
 
 /** Changes whenever what a thread card shows changes (status, comments, edits, deletes). */
 function threadSignature(thread: CommentThread): string {

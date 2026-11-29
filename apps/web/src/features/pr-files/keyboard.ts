@@ -18,6 +18,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { keys: 'x', description: (t) => t.files.shortcuts.collapse },
   { keys: 's', description: (t) => t.files.shortcuts.layout },
   { keys: 'w', description: (t) => t.files.shortcuts.wrap },
+  { keys: 'i', description: (t) => t.files.shortcuts.whitespace },
   { keys: 't', description: (t) => t.files.shortcuts.filter },
   { keys: '⌘F / Ctrl+F', description: (t) => t.files.shortcuts.search },
   { keys: '⌘K / Ctrl+K', description: (t) => t.files.shortcuts.goToPullRequest },

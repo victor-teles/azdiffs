@@ -1,6 +1,6 @@
 // What renders inside the diff under a line or above a file: comment threads, a new
-// thread's composer, and the file-level note (loading, binary, large, failed) with any
-// threads that have no rendered line.
+// thread's composer, and the file-level note (loading, binary, large, failed, only
+// whitespace) with any threads that have no rendered line.
 import { SMALL_BUTTON } from '../../../components/ui/controls.tsx'
 import { formatNumber } from '../../../i18n/format.ts'
 import { type Locale, useLocale, useT } from '../../../i18n/index.ts'
@@ -12,6 +12,8 @@ export interface FileActions {
   retry(): void
   loadLarge(): void
   load(): void
+  /** Show this file's whitespace changes although whitespace is hidden. */
+  showWhitespace(): void
 }
 
 export function AnnotationView({
@@ -111,6 +113,15 @@ function Notice({ notice, actions }: { notice: FileNotice; actions: FileActions 
             : words.tooLargeLine(formatNumber(20_000, locale))}
           <button type="button" className={BUTTON} onClick={actions.loadLarge}>
             {words.loadDiff}
+          </button>
+        </p>
+      )
+    case 'whitespace-only':
+      return (
+        <p className="flex items-center gap-3 text-xs text-muted" data-testid="whitespace-only">
+          {words.whitespaceOnly}
+          <button type="button" className={BUTTON} onClick={actions.showWhitespace}>
+            {words.showWhitespace}
           </button>
         </p>
       )

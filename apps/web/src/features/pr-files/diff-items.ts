@@ -18,6 +18,7 @@ import {
   isResolved,
   type ThreadAnchor,
 } from './thread-anchors.ts'
+import { whitespaceHiddenDiff } from './whitespace.ts'
 
 /** Must match the CodeView option of the same name: gaps this small are shown inline. */
 export const COLLAPSED_CONTEXT_THRESHOLD = 1
@@ -39,6 +40,8 @@ export type FileNotice =
   | { kind: 'binary' }
   | { kind: 'too-large'; reason: 'size' | 'long-line'; bytes: number }
   | { kind: 'error'; message: string }
+  /** Whitespace is hidden and every change in this text file is whitespace. */
+  | { kind: 'whitespace-only' }
 
 /** A line thread whose line is not in the rendered diff: listed at the top of the file. */
 export interface OffDiffThreads {
@@ -125,13 +128,15 @@ function contents(name: string, text: string, cacheKey: string): FileContents {
 
 /**
  * The file's diff from both versions (the expensive step). Null when a side is not
- * text yet; the caller then shows a placeholder.
+ * text yet; the caller then shows a placeholder. `hideWhitespace` leaves whitespace-only
+ * line changes out of the hunks of a file that has both versions.
  */
 export function buildFileDiff(
   file: ChangedFile,
   oldSide: SideContent,
   newSide: SideContent,
   baseCommit: string | null,
+  options: { hideWhitespace?: boolean } = {},
 ): FileDiffMetadata | null {
   const oldText = file.change === 'added' ? null : sideText(oldSide)
   const newText = file.change === 'deleted' ? null : sideText(newSide)
@@ -146,6 +151,9 @@ export function buildFileDiff(
     oldText === null ? null : contents(oldName, oldText, oldVersionKey(file, baseCommit))
   const newFile =
     newText === null ? null : contents(file.path, newText, file.objectId ?? `new:${file.path}`)
+  if (options.hideWhitespace === true && oldFile !== null && newFile !== null) {
+    return whitespaceHiddenDiff(oldFile, newFile)
+  }
   return parseDiffFromFile(oldFile, newFile)
 }
 

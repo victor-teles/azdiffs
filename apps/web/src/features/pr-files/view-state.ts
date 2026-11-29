@@ -4,6 +4,8 @@ import type { CommentFilter } from './diff-items.ts'
 
 export type DiffStyle = 'split' | 'unified'
 export type Overflow = 'scroll' | 'wrap'
+/** Whether changes that are only whitespace are shown. */
+export type Whitespace = 'show' | 'hide'
 
 export interface FilesViewState {
   diffStyle: DiffStyle
@@ -12,6 +14,7 @@ export interface FilesViewState {
   panelWidth: number
   panelCollapsed: boolean
   commentFilter: CommentFilter
+  whitespace: Whitespace
 }
 
 export const PANEL_MIN_WIDTH = 180
@@ -23,6 +26,7 @@ const DEFAULTS: FilesViewState = {
   panelWidth: 280,
   panelCollapsed: false,
   commentFilter: 'all',
+  whitespace: 'show',
 }
 
 const STORAGE_KEY = 'azdiffs:files-view'
@@ -50,6 +54,7 @@ export function parseViewState(raw: string | null): FilesViewState {
         record.commentFilter === 'active' || record.commentFilter === 'hidden'
           ? record.commentFilter
           : 'all',
+      whitespace: record.whitespace === 'hide' ? 'hide' : 'show',
     }
   } catch {
     return DEFAULTS
