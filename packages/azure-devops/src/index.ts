@@ -1,3 +1,9 @@
+export {
+  attachmentFetchUrl,
+  type CreateAttachmentParams,
+  createPullRequestAttachment,
+  getAttachmentBytes,
+} from './attachments.ts'
 export { isBasicAuthorization, looksLikePersonalAccessToken, patAuthorization } from './auth.ts'
 export {
   AZURE_DEVOPS_ORIGIN,

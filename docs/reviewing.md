@@ -37,6 +37,23 @@ server: read-only, guarded by exactly the same checks as `POST /api/token`
 answers organization names, default projects and sign-in methods only, never a
 credential. Without the launch key the home page is the paste box alone.
 
+## Hiding whitespace changes
+
+**View options → Whitespace → Hide** (or `i` outside a text field) hides changes that are
+only whitespace, in the Files tab and in commit diffs. Two lines count as the same when
+they match after trimming both ends and turning every run of spaces or tabs into one
+space. So a reindented line, trailing spaces, and a file converted from LF to CRLF are
+hidden. `a=b` → `a = b` and an added blank line still show. A file whose changes are all
+whitespace keeps its place in the tree; its card says "Only whitespace changed in this
+file." and **Show changes** shows that file's changes.
+
+An indentation change can change what the code means (Python, YAML, a Makefile). While
+changes are hidden, the top bar shows a **Whitespace hidden** pill; press it to show them
+again. Comments, suggestions and Apply suggestion always use the real lines and line
+numbers. A thread on a hidden line is listed at the top of its file. The `+n −m` counts on
+cards, in the tree and in the top bar follow the option; the Overview always counts every
+change. The choice is remembered by this browser for every pull request.
+
 ## Writing comments and suggestions
 
 Every comment box (new thread, reply, edit, pull request comment) has a toolbar in its Write
@@ -75,19 +92,35 @@ most one push, never retried, and nothing is shown as committed before Azure Dev
 Then the thread is resolved (if chosen) and the pull request refreshes; the commit is linked.
 A PAT needs **Code: Read & write**.
 
+**Images.** Paste an image into any comment box, drop an image file on it, or press **Attach
+image** in its toolbar. PNG, JPEG, GIF and WebP are accepted, up to 10 MB each. Other files,
+SVG included, are refused before anything is sent. The image is uploaded to the pull request
+at once: an `![Uploading …]()` line holds its place, then becomes a Markdown image link, and
+the comment cannot be sent until every upload has finished. If the clipboard also holds text
+(copied spreadsheet cells, for example), the text is pasted instead. An uploaded image stays
+on the pull request even if you delete its line or discard the comment, as in Azure DevOps.
+If you leave a comment box while an image is uploading, its `Uploading` line stays in the
+draft; delete it and attach the image again. Uploading needs **Code: Read & write** for a PAT.
+A refused upload keeps your text and your sign-in.
+
+Images attached to pull requests of the same organization show inline, as a thumbnail that
+opens the full image in a new tab. azdiffs reads them with your sign-in and draws only PNG,
+JPEG, GIF and WebP. Every other image (another site, another organization) stays a link, and
+the page never loads it.
+
 ## Completing a pull request
 
 The **Merge** section of the Overview offers what the pull request's state allows:
 
-| State                                              | Primary action                          | Also offered               |
-| -------------------------------------------------- | --------------------------------------- | -------------------------- |
-| No conflicts, no required check failing or running | **Complete**                            | Set auto-complete, Abandon |
-| A required check failing, running or waiting       | **Set auto-complete**                   | Abandon                    |
-| Conflicts                                          | **Resolve conflicts** (opens the tab)   | Abandon                    |
-| Auto-complete already set (says by whom)           | **Cancel auto-complete**                | Abandon                    |
-| Draft                                              | none: publish it in Azure DevOps first  | Abandon                    |
-| Abandoned                                          | **Reactivate**                          |                            |
-| Completed                                          | none                                    |                            |
+| State                                              | Primary action                         | Also offered               |
+| -------------------------------------------------- | -------------------------------------- | -------------------------- |
+| No conflicts, no required check failing or running | **Complete**                           | Set auto-complete, Abandon |
+| A required check failing, running or waiting       | **Set auto-complete**                  | Abandon                    |
+| Conflicts                                          | **Resolve conflicts** (opens the tab)  | Abandon                    |
+| Auto-complete already set (says by whom)           | **Cancel auto-complete**               | Abandon                    |
+| Draft                                              | none: publish it in Azure DevOps first | Abandon                    |
+| Abandoned                                          | **Reactivate**                         |                            |
+| Completed                                          | none                                   |                            |
 
 Complete and Set auto-complete open a dialog: the merge type (only the types the target
 branch's "Require a merge strategy" policy allows; all four when there is no such policy),
@@ -105,8 +138,8 @@ refusal is shown as "Your account does not have permission to do this in {reposi
 ## Resolving conflicts
 
 When the pull request conflicts with its target, the **Conflicts** tab (`g x`, or **Resolve
-conflicts** in the Merge section) lists the conflicted files: *To resolve*, *Resolved*, and
-*Resolve in Azure DevOps* (renames and file/folder conflicts, which azdiffs leaves to Azure
+conflicts** in the Merge section) lists the conflicted files: _To resolve_, _Resolved_, and
+_Resolve in Azure DevOps_ (renames and file/folder conflicts, which azdiffs leaves to Azure
 DevOps). A banner says where the work goes: resolutions are saved on the pull request and
 used when Azure DevOps merges it into the target, so the source branch is never changed. This
 is how a shared deployment branch (`dev`) can take a feature without the feature taking `dev`.
@@ -119,14 +152,14 @@ is how a shared deployment branch (`dev`) can take a feature without the feature
   `n`/`p` move between blocks, `1`/`2`/`3`/`c` decide, `⌘Z` undoes, `j`/`k` change file.
   **Take whole file** uses one branch's file as it is (dropping the other branch's changes
   to it), and **Edit file** edits the whole merged file.
-- **Fill safe choices** (on a file, or *in all files*) pre-decides only the blocks one rule
+- **Fill safe choices** (on a file, or _in all files_) pre-decides only the blocks one rule
   settles: edits on different lines are combined, a block where one branch only changed
   whitespace takes the other branch, and the same change with different whitespace keeps the
   target's. Filled blocks stay open and marked "Auto-filled" with the reason; one undo
   reverts them, and nothing is saved until Mark resolved. A line both branches changed
   differently is always left to you.
-- **Deleted on one side, changed on the other**: two choices, *Keep the file* or *Delete
-  the file*, each saying what the target ends up with.
+- **Deleted on one side, changed on the other**: two choices, _Keep the file_ or _Delete
+  the file_, each saying what the target ends up with.
 - Files that are not UTF-8 text or are larger than 8 MB: take one branch's file whole.
 
 Choices are kept in the browser until **Mark resolved** (`⌘↵`) saves them, one request per

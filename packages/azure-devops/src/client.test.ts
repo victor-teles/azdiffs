@@ -279,6 +279,37 @@ describe('transport', () => {
     expect(calls[0]?.init?.body).toBe('{"a":1}')
     expect(new Headers(calls[0]?.init?.headers).get('content-type')).toBe('application/json')
   })
+
+  test('byte bodies are sent unchanged with their content type', async () => {
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0])
+    const buffer = new Uint8Array([1, 2, 3]).buffer
+    const blob = new Blob([new Uint8Array([4, 5])], { type: 'image/png' })
+    const { client, calls } = setup([json({}), json({}), json({})])
+    const send = (body: unknown) =>
+      client.json({ ...GET, method: 'POST', body, contentType: 'application/octet-stream' })
+    await send(bytes)
+    await send(buffer)
+    await send(blob)
+    expect(calls.map((call) => call.init?.body)).toEqual([bytes, buffer, blob])
+    for (const call of calls) {
+      expect(new Headers(call.init?.headers).get('content-type')).toBe('application/octet-stream')
+    }
+  })
+
+  test('a string body with its own content type and an object body are unchanged', async () => {
+    const { client, calls } = setup([json({}), json({})])
+    await client.json({ ...GET, method: 'POST', body: 'raw text', contentType: 'text/plain' })
+    await client.json({ ...GET, method: 'PATCH', body: [{ op: 'add' }] })
+    expect(calls[0]?.init?.body).toBe('raw text')
+    expect(calls[1]?.init?.body).toBe('[{"op":"add"}]')
+  })
+
+  test('a byte body without a content type is refused before any request', async () => {
+    const { client, calls } = setup([json({})])
+    const error = await errorOf(client.json({ ...GET, method: 'POST', body: new Uint8Array(1) }))
+    expect(error.kind).toBe('unexpected')
+    expect(calls).toHaveLength(0)
+  })
 })
 
 function fakeFetchThat(handler: (init: RequestInit | undefined) => Promise<Response>): FetchLike {

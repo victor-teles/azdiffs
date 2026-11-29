@@ -2,9 +2,12 @@
 // Cmd/Ctrl+Enter to send, Esc to cancel (asking first when there is text). The text is
 // saved as a draft on every change, so a reload or a remount keeps it. A toolbar and
 // shortcuts insert Markdown (Plan 009); every helper edits the field the way typing does,
-// so the browser's undo and redo keep working.
+// so the browser's undo and redo keep working. Images pasted, dropped or picked are
+// uploaded at once (Plan 017): an "Uploading …" line holds their place until the upload
+// answers, and sending waits for every upload.
 import {
   type ClipboardEvent as ReactClipboardEvent,
+  type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   useCallback,
@@ -17,6 +20,14 @@ import { type CodeBlockInfo, Markdown } from '../../../components/markdown.tsx'
 import { useT } from '../../../i18n/index.ts'
 import type { DraftStore } from '../drafts.ts'
 import {
+  attachmentName,
+  detectImageType,
+  IMAGE_ACCEPT,
+  imageMarkdown,
+  MAX_IMAGE_BYTES,
+  uploadingLine,
+} from '../images.ts'
+import {
   applyMarkdownAction,
   continueList,
   type EditState,
@@ -26,6 +37,14 @@ import {
 import { extractSuggestions, suggestionLines } from '../suggestions.ts'
 import { MarkdownToolbar, shortcutAction, type ToolbarAction } from './markdown-toolbar.tsx'
 import { SuggestedChange } from './suggested-change.tsx'
+
+/** Uploads for "Attach image", paste and drop; without it the composer takes no images. */
+export interface ComposerImages {
+  /** Uploads one checked image under its unique name and answers the URL to link it by. */
+  upload(image: { name: string; bytes: Uint8Array }, signal: AbortSignal): Promise<string>
+  /** One sentence saying why an upload failed. */
+  describe(error: unknown): string
+}
 
 export interface ComposerAction {
   label: string
@@ -59,6 +78,8 @@ export interface ComposerProps {
    * about (pre-filled into the block, and the "before" of the preview).
    */
   suggestion?: { original: readonly string[] } | undefined
+  /** Accept images (upload them to the pull request). */
+  images?: ComposerImages | undefined
 }
 
 /** Puts the textarea in `next`'s state through the editing commands, keeping undo history. */
@@ -121,6 +142,7 @@ export function Composer({
   returnFocus,
   testId = 'composer',
   suggestion,
+  images,
 }: ComposerProps) {
   const t = useT()
   const words = t.review.composer
@@ -132,7 +154,21 @@ export function Composer({
   const [confirming, setConfirming] = useState(false)
   const textarea = useRef<HTMLTextAreaElement>(null)
   const keepEditing = useRef<HTMLButtonElement>(null)
+  const filePicker = useRef<HTMLInputElement>(null)
   const id = useId()
+  const latestText = useRef(text)
+  latestText.current = text
+  const [uploads, setUploads] = useState(0)
+  const [uploadProblem, setUploadProblem] = useState<string | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const inFlight = useRef(new Set<AbortController>())
+  // An unmounted composer stops its uploads (their lines stay in the draft).
+  useEffect(() => {
+    const controllers = inFlight.current
+    return () => {
+      for (const controller of controllers) controller.abort()
+    }
+  }, [])
 
   useEffect(() => {
     if (!autoFocus) return
@@ -145,16 +181,134 @@ export function Composer({
   }, [confirming])
 
   const change = (value: string) => {
+    // Read by uploads that finish before the next render (two in the same tick).
+    latestText.current = value
     setText(value)
     // An edit that matches the comment again is not a draft.
     drafts.write(draftKey, value === initialText ? '' : value)
   }
 
   const empty = text.trim().length === 0
-  // The controller refuses a second send while one is in flight for this key.
+  const uploading = uploads > 0
+  // The controller refuses a second send while one is in flight for this key; an image
+  // still uploading would send its placeholder.
   const send = (action: (text: string) => void) => {
-    if (busy || empty) return
+    if (busy || empty || uploading) return
     action(text)
+  }
+
+  /** Puts `next` in the field: as typing when it has focus (undo works), else as state. */
+  const replaceText = (next: string, keepSelection: (start: number) => number) => {
+    const element = textarea.current
+    if (element !== null && document.activeElement === element) {
+      applyToTextarea(element, {
+        text: next,
+        selectionStart: keepSelection(element.selectionStart),
+        selectionEnd: keepSelection(element.selectionEnd),
+      })
+    } else {
+      change(next)
+    }
+  }
+
+  /** Swaps an upload's line for its Markdown, or removes it (null). A deleted line stays deleted. */
+  const settle = (placeholder: string, markdown: string | null) => {
+    const current = latestText.current
+    const at = current.indexOf(placeholder)
+    if (at === -1) return
+    let end = at + placeholder.length
+    const replacement = markdown ?? ''
+    if (markdown === null && current[end] === '\n') end++
+    const next = current.slice(0, at) + replacement + current.slice(end)
+    const delta = replacement.length - (end - at)
+    replaceText(next, (position) =>
+      position >= end ? position + delta : Math.min(position, at + replacement.length),
+    )
+  }
+
+  const attach = async (files: readonly File[]) => {
+    const element = textarea.current
+    if (images === undefined || element === null || busy || files.length === 0) return
+    setUploadProblem(null)
+    const problems: string[] = []
+    const accepted: { name: string; alt: string; bytes: Uint8Array }[] = []
+    for (const file of files) {
+      const shown = file.name.length > 0 ? file.name : 'image'
+      // The size first: a huge file is never read.
+      if (file.size > MAX_IMAGE_BYTES) {
+        problems.push(words.imageTooLarge(shown))
+        continue
+      }
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      const type = detectImageType(bytes)
+      if (type === null) {
+        problems.push(words.notAnImage(shown))
+        continue
+      }
+      accepted.push({ name: attachmentName(file.name || null, type), alt: shown, bytes })
+    }
+    if (problems.length > 0) setUploadProblem(problems.join(' '))
+    if (accepted.length === 0) return
+
+    // One line per image at the caret, on lines of their own.
+    const state = editState(element)
+    const before = state.text.slice(0, state.selectionStart)
+    const after = state.text.slice(state.selectionEnd)
+    const block = accepted.map((image) => uploadingLine(image.name)).join('\n')
+    const lead = before.length === 0 || before.endsWith('\n') ? '' : '\n'
+    const trail = after.length === 0 || after.startsWith('\n') ? '' : '\n'
+    const caret = before.length + lead.length + block.length + trail.length
+    applyToTextarea(element, {
+      text: `${before}${lead}${block}${trail}${after}`,
+      selectionStart: caret,
+      selectionEnd: caret,
+    })
+
+    for (const image of accepted) {
+      const controller = new AbortController()
+      inFlight.current.add(controller)
+      setUploads((count) => count + 1)
+      const placeholder = uploadingLine(image.name)
+      images
+        .upload({ name: image.name, bytes: image.bytes }, controller.signal)
+        .then(
+          (url) => {
+            if (!controller.signal.aborted) settle(placeholder, imageMarkdown(image.alt, url))
+          },
+          (error: unknown) => {
+            if (controller.signal.aborted) return
+            settle(placeholder, null)
+            setUploadProblem(words.uploadFailed(image.alt, images.describe(error)))
+          },
+        )
+        .finally(() => {
+          inFlight.current.delete(controller)
+          if (!controller.signal.aborted) setUploads((count) => count - 1)
+        })
+    }
+  }
+
+  const onFilesPicked = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.currentTarget.files ?? [])
+    // The same file can be picked again.
+    event.currentTarget.value = ''
+    void attach(files)
+  }
+
+  const hasFiles = (event: ReactDragEvent<HTMLTextAreaElement>) =>
+    images !== undefined && !busy && event.dataTransfer.types.includes('Files')
+  const onDragOver = (event: ReactDragEvent<HTMLTextAreaElement>) => {
+    if (!hasFiles(event)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+    setDragging(true)
+  }
+  const onDrop = (event: ReactDragEvent<HTMLTextAreaElement>) => {
+    setDragging(false)
+    if (!hasFiles(event) || event.dataTransfer.files.length === 0) return
+    event.preventDefault()
+    event.currentTarget.focus()
+    void attach(Array.from(event.dataTransfer.files))
   }
 
   const discard = () => {
@@ -187,6 +341,10 @@ export function Composer({
   const runAction = (action: ToolbarAction) => {
     const element = textarea.current
     if (element === null || busy) return
+    if (action === 'image') {
+      filePicker.current?.click()
+      return
+    }
     if (action === 'suggestion' && suggestion === undefined) return
     const next = applyMarkdownAction(
       editState(element),
@@ -222,6 +380,12 @@ export function Composer({
 
   const onPaste = (event: ReactClipboardEvent<HTMLTextAreaElement>) => {
     const pasted = event.clipboardData.getData('text/plain')
+    // Text wins: copying spreadsheet cells gives both text and an image of them.
+    if (images !== undefined && pasted.length === 0 && event.clipboardData.files.length > 0) {
+      event.preventDefault()
+      void attach(Array.from(event.clipboardData.files))
+      return
+    }
     const next = pasteLink(editState(event.currentTarget), pasted)
     if (next === null) return
     event.preventDefault()
@@ -285,6 +449,7 @@ export function Composer({
             <MarkdownToolbar
               label={words.formattingFor(label)}
               suggestion={suggestion !== undefined}
+              image={images !== undefined}
               disabled={busy}
               onAction={runAction}
             />
@@ -301,8 +466,12 @@ export function Composer({
             onChange={(event) => change(event.currentTarget.value)}
             onKeyDown={onTextKeyDown}
             onPaste={onPaste}
+            onDragOver={onDragOver}
+            onDragLeave={() => setDragging(false)}
+            onDrop={onDrop}
+            data-dragging={dragging ? 'true' : undefined}
             rows={Math.min(12, Math.max(3, text.split('\n').length + 1))}
-            className="block w-full resize-y rounded-[7px] border border-border bg-canvas px-2.5 py-2 font-sans text-[13px] leading-relaxed text-fg placeholder:text-muted focus:border-[var(--azd-focus)] focus:outline-none disabled:opacity-60"
+            className="block w-full resize-y rounded-[7px] border border-border bg-canvas data-[dragging=true]:border-[var(--azd-focus)] px-2.5 py-2 font-sans text-[13px] leading-relaxed text-fg placeholder:text-muted focus:border-[var(--azd-focus)] focus:outline-none disabled:opacity-60"
           />
         ) : (
           <div className="min-h-[4.5rem] rounded-[7px] border border-border bg-canvas px-2.5 py-2 text-[13px]">
@@ -314,6 +483,23 @@ export function Composer({
           </div>
         )}
       </div>
+      {images !== undefined && (
+        <input
+          ref={filePicker}
+          type="file"
+          accept={IMAGE_ACCEPT}
+          multiple={true}
+          hidden={true}
+          tabIndex={-1}
+          onChange={onFilesPicked}
+          data-testid="image-picker"
+        />
+      )}
+      {uploadProblem !== null && (
+        <p role="alert" className="px-2 pt-2 text-xs text-danger" data-testid="upload-problem">
+          {uploadProblem}
+        </p>
+      )}
       {problem !== undefined && problem !== null && <div className="px-2 pt-2">{problem}</div>}
       <div className="flex flex-wrap items-center gap-2 px-2 py-2">
         {confirming ? (
@@ -339,7 +525,7 @@ export function Composer({
         ) : (
           <>
             <span className="text-xs text-muted">
-              {busy ? words.sending : words.hint(shortcut)}
+              {busy ? words.sending : uploading ? words.uploading : words.hint(shortcut)}
             </span>
             <span className="ml-auto flex items-center gap-2">
               <button type="button" className={BUTTON} onClick={cancel} disabled={busy}>
@@ -350,7 +536,7 @@ export function Composer({
                   type="button"
                   className={BUTTON}
                   onClick={() => send(secondary.onSubmit)}
-                  disabled={busy || empty}
+                  disabled={busy || empty || uploading}
                 >
                   {secondary.label}
                 </button>
@@ -359,7 +545,7 @@ export function Composer({
                 type="button"
                 className={PRIMARY}
                 onClick={() => send(onSubmit)}
-                disabled={busy || empty}
+                disabled={busy || empty || uploading}
               >
                 {submitLabel}
               </button>

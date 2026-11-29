@@ -30,6 +30,21 @@ const retryLines = (variant: 'base' | 'v1' | 'v2' | 'v3'): string => {
   return `${lines.join('\n')}\n`
 }
 
+/**
+ * The whitespace scenario's retry.ts: update 2 plus changes that are only whitespace, far
+ * from the real change at lines 30–32 (line 10 reindented, line 50 with trailing spaces).
+ */
+const retryWithWhitespace = (): string => {
+  const lines = retryLines('v2').split('\n')
+  lines[9] = `    ${lines[9]}`
+  lines[49] = `${lines[49]}   `
+  return lines.join('\n')
+}
+
+/** A file whose only change is whitespace: reindented and converted to CRLF. */
+const formatOld = `export function format(value: number): string {\n  return value.toFixed(2)\n}\n`
+const formatNew = `export function format(value: number): string {\r\n    return value.toFixed(2)\r\n}\r\n`
+
 const httpOld = `export function request(url: string) {\n  return fetch(url)\n}\n`
 const httpNew = `export function request(url: string, init?: RequestInit) {\n  return fetch(url, init)\n}\n`
 
@@ -45,6 +60,9 @@ export const BLOBS: Readonly<Record<string, string | Uint8Array>> = {
   'blob-logo': new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d]),
   'blob-lock-old': `# fixture lockfile\nlockfileVersion: 1\n`,
   'blob-lock-new': `# fixture lockfile\nlockfileVersion: 2\n`,
+  'blob-retry-ws': retryWithWhitespace(),
+  'blob-format-old': formatOld,
+  'blob-format-new': formatNew,
 }
 
 /** Path at a commit → contents (old sides Azure DevOps reports no blob id for). */
@@ -78,6 +96,11 @@ export function latestSourceCommit(scenario: FilesScenario): string {
 export interface FilesScenario {
   /** 2 (default) or 3: a later push that changes src/client/retry.ts again. */
   iterations: 2 | 3
+  /**
+   * Whitespace-only changes: retry.ts also gets some (lines 10 and 50), and
+   * src/client/format.ts changes only whitespace. Off: every answer is as without it.
+   */
+  whitespace?: boolean
 }
 
 export function iterations(scenario: FilesScenario) {
@@ -146,10 +169,10 @@ export function changes(scenario: FilesScenario, iteration: number, compareTo: n
       ],
     }
   }
-  void scenario
+  const whitespace = scenario.whitespace === true
   return {
     changeEntries: [
-      entry(1, 'edit', '/src/client/retry.ts', latestRetry),
+      entry(1, 'edit', '/src/client/retry.ts', whitespace ? 'blob-retry-ws' : latestRetry),
       entry(2, 'add', '/src/client/backoff.ts', 'blob-backoff'),
       entry(3, 'delete', '/src/legacy/old-client.js', 'blob-legacy'),
       entry(4, 'edit, rename', '/src/client/http.ts', 'blob-http-new', {
@@ -164,6 +187,13 @@ export function changes(scenario: FilesScenario, iteration: number, compareTo: n
         changeType: 'edit',
         item: { path: '/src/client', isFolder: true, gitObjectType: 'tree' },
       },
+      ...(whitespace
+        ? [
+            entry(8, 'edit', '/src/client/format.ts', 'blob-format-new', {
+              originalObjectId: 'blob-format-old',
+            }),
+          ]
+        : []),
     ],
     nextSkip: 0,
     nextTop: 0,
@@ -303,6 +333,25 @@ export function threads() {
         comments: [comment(1, ADA, THREAD_TEXT.offDiff)],
       },
     ],
+  }
+}
+
+export const WHITESPACE_TEXT = {
+  hiddenLine: 'Why is this line indented now?',
+}
+
+/** A thread on retry.ts line 10, whose only change in the whitespace scenario is indentation. */
+export function whitespaceThread() {
+  return {
+    id: 110,
+    status: 'active',
+    publishedDate: '2026-11-21T12:45:00Z',
+    threadContext: {
+      filePath: '/src/client/retry.ts',
+      rightFileStart: position(10),
+      rightFileEnd: position(10, 30),
+    },
+    comments: [comment(1, ADA, WHITESPACE_TEXT.hiddenLine)],
   }
 }
 

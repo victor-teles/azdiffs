@@ -6,7 +6,14 @@ import { LinkIcon } from '../../../components/ui/icons.tsx'
 import { useT } from '../../../i18n/index.ts'
 import type { LineAction, WrapAction } from '../markdown-editing.ts'
 
-export type ToolbarAction = WrapAction | LineAction | 'code-block' | 'link' | 'suggestion'
+export type ToolbarAction =
+  | WrapAction
+  | LineAction
+  | 'code-block'
+  | 'link'
+  | 'suggestion'
+  /** Opens the file picker (Plan 017). */
+  | 'image'
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform ?? '')
 
@@ -168,6 +175,18 @@ const SUGGESTION: ToolbarItem = {
   ),
 }
 
+const IMAGE: ToolbarItem = {
+  action: 'image',
+  shortcut: null,
+  icon: (
+    <Glyph>
+      <rect x="2" y="2.75" width="12" height="10.5" rx="1.75" />
+      <circle cx="5.75" cy="6.25" r="1.1" />
+      <path d="m2.5 11.75 3.5-3.5 2.5 2.5 1.75-1.75 3.25 3.25" />
+    </Glyph>
+  ),
+}
+
 const ALL_ITEMS: readonly ToolbarItem[] = [...GROUPS.flat(), SUGGESTION]
 
 const MODIFIER = IS_MAC ? '⌘' : 'Ctrl+'
@@ -206,18 +225,21 @@ const BUTTON =
 export function MarkdownToolbar({
   onAction,
   suggestion,
+  image = false,
   disabled,
   label,
 }: {
   onAction(action: ToolbarAction): void
   /** Offer "Suggest change" (right-side lines only). */
   suggestion: boolean
+  /** Offer "Attach image". */
+  image?: boolean
   disabled: boolean
   /** The toolbar's accessible name. */
   label: string
 }) {
   const names = useT().review.toolbar
-  const groups = suggestion ? [...GROUPS, [SUGGESTION]] : GROUPS
+  const groups = [...GROUPS, ...(suggestion ? [[SUGGESTION]] : []), ...(image ? [[IMAGE]] : [])]
   const items = groups.flat()
   const [active, setActive] = useState(0)
   const buttons = useRef<(HTMLButtonElement | null)[]>([])
@@ -259,7 +281,9 @@ export function MarkdownToolbar({
                 type="button"
                 tabIndex={position === active ? 0 : -1}
                 aria-label={names[item.action]}
-                title={tooltip(item, names[item.action])}
+                title={
+                  item.action === 'image' ? names.imageTitle : tooltip(item, names[item.action])
+                }
                 {...(item.shortcut?.key === undefined
                   ? {}
                   : {

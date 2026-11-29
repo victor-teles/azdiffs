@@ -46,6 +46,7 @@ function NewThreadComposerBody({
     <div data-composer-key={entry.key}>
       <Composer
         drafts={review.drafts}
+        images={review.images}
         draftKey={entry.key}
         label={describeAnchor(entry.anchor)}
         submitLabel={t.review.newThread.submit}

@@ -46,7 +46,10 @@ interface RequestBase {
   method?: HttpMethod
   apiVersion?: string
   query?: Readonly<Record<string, QueryValue | readonly QueryValue[]>>
-  /** Serialized as JSON unless `contentType` says otherwise and it is a string. */
+  /**
+   * Serialized as JSON unless `contentType` says otherwise and it is a string. Bytes
+   * (`Uint8Array`, `ArrayBuffer`, `Blob`) are sent as they are and need a `contentType`.
+   */
   body?: unknown
   contentType?: string
   accept?: string
@@ -95,6 +98,10 @@ export function createAzureDevOpsClient(options: AzureDevOpsClientOptions): Azur
       throw new AzureDevOpsError('unexpected', `Refusing to send credentials to ${url.origin}`)
     }
 
+    const binaryBody = isBinaryBody(request.body)
+    if (binaryBody && request.contentType === undefined) {
+      throw new AzureDevOpsError('unexpected', 'A binary request body needs a content type')
+    }
     const method = request.method ?? 'GET'
     const attempts = method === 'GET' ? MAX_ATTEMPTS : 1
     let failure: AzureDevOpsError | null = null
@@ -117,14 +124,16 @@ export function createAzureDevOpsClient(options: AzureDevOpsClientOptions): Azur
         // Asks for 401 + JSON instead of a 302/203 sign-in page when the credential is refused.
         'X-TFS-FedAuthRedirect': 'Suppress',
       }
-      let body: string | undefined
+      let body: RequestInit['body'] | undefined
       if (request.body !== undefined) {
         const contentType = request.contentType ?? 'application/json'
         headers['Content-Type'] = contentType
-        body =
-          typeof request.body === 'string' && contentType !== 'application/json'
-            ? request.body
-            : JSON.stringify(request.body)
+        if (binaryBody) body = request.body as RequestInit['body']
+        else
+          body =
+            typeof request.body === 'string' && contentType !== 'application/json'
+              ? request.body
+              : JSON.stringify(request.body)
       }
 
       let response: Response
@@ -174,6 +183,14 @@ export function createAzureDevOpsClient(options: AzureDevOpsClientOptions): Azur
       }
     },
   }
+}
+
+function isBinaryBody(body: unknown): body is Uint8Array | ArrayBuffer | Blob {
+  return (
+    body instanceof Uint8Array ||
+    body instanceof ArrayBuffer ||
+    (typeof Blob !== 'undefined' && body instanceof Blob)
+  )
 }
 
 function buildUrl(organization: string | null, request: RequestOptions): URL {

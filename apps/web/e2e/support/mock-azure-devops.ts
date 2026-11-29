@@ -134,6 +134,10 @@ export interface AzureDevOpsScenario {
    * write code (seen live 2026-11-28): the browser reports a network error.
    */
   refuseResolutionsWithoutCors: boolean
+  /** Delay of every attachment answer, uploads and reads (Plan 017). */
+  attachmentDelayMs: number
+  /** The next uploads answer this status (and a JSON error) instead of storing the file. */
+  failAttachments: { status: number; times: number } | null
 }
 
 /** The fake server's data, changed by writes. */
@@ -151,6 +155,15 @@ export interface AzureDevOpsState {
   files: Record<string, string>
   /** The small pull request's merge conflicts (raw), changed by resolutions (Plan 013). */
   conflicts: Record<string, unknown>[]
+  /** The small pull request's attachments by name (uploads add to it; tests may seed it). */
+  attachmentFiles: Record<string, Buffer>
+}
+
+/** One attachment upload (Plan 017). */
+export interface AttachmentUpload {
+  name: string
+  contentType: string | null
+  bytes: number
 }
 
 /** One Pushes - Create request, with its body. */
@@ -173,6 +186,8 @@ export interface AzureDevOpsMock {
   workItemBatches: unknown[]
   /** Pushes - Create requests, in order (also counted in `requests`). */
   pushes: PushRecord[]
+  /** Attachment uploads, in order (not in `writes`). */
+  attachments: AttachmentUpload[]
   /** `refs` reads (the head check). */
   refReads: string[]
   state: AzureDevOpsState
@@ -203,6 +218,8 @@ export async function mockAzureDevOps(page: Page): Promise<AzureDevOpsMock> {
       pushRace: false,
       remergeAfterReads: 1,
       refuseResolutionsWithoutCors: false,
+      attachmentDelayMs: 0,
+      failAttachments: null,
     },
     requests: [],
     problems: [],
@@ -210,6 +227,7 @@ export async function mockAzureDevOps(page: Page): Promise<AzureDevOpsMock> {
     writes: [],
     workItemBatches: [],
     pushes: [],
+    attachments: [],
     refReads: [],
     state: {
       threads: structuredClone([...threads().value, ...overviewThreads()]) as Record<
@@ -225,6 +243,7 @@ export async function mockAzureDevOps(page: Page): Promise<AzureDevOpsMock> {
       pullRequest: {},
       inbox: defaultInbox(),
       files: headFiles(),
+      attachmentFiles: {},
     },
     lists: { inFlight: {}, maxInFlight: {}, urls: [] },
   }
@@ -277,8 +296,14 @@ export async function mockAzureDevOps(page: Page): Promise<AzureDevOpsMock> {
       mock.lists.inFlight[listCriterion] = (mock.lists.inFlight[listCriterion] ?? 1) - 1
     }
     let answer: Answer | null
+    const attachment = attachmentNameOf(url)
     try {
-      if (request.method() === 'GET') {
+      if (attachment !== null) {
+        answer = await attachmentAnswer(mock, request.method(), attachment, () => ({
+          body: request.postDataBuffer(),
+          contentType: request.headers()['content-type'] ?? null,
+        }))
+      } else if (request.method() === 'GET') {
         if (isSmallPullRequest(url)) readsSinceCompletion++
         progressCompletion(mock, readsSinceCompletion)
         if (isSmallPullRequest(url)) progressRemerge(mock)
@@ -740,6 +765,45 @@ function workItemsBatchAnswer(mock: AzureDevOpsMock, body: unknown): Answer {
   }
   const ids = (body as { ids?: number[] } | null)?.ids ?? []
   return json(workItemsBatch(ids))
+}
+
+/** An attachment of the small pull request: `…/pullRequests/1234/attachments/{name}`. */
+function attachmentNameOf(url: URL): string | null {
+  const tail = pullRequestTail(url)
+  return tail !== null && tail.length === 2 && tail[0] === 'attachments' ? (tail[1] ?? null) : null
+}
+
+/** The URL Azure DevOps answers for an attachment (with the project's id, as it does). */
+export function attachmentUrl(name: string): string {
+  return `https://dev.azure.com/${FIXTURE.organization}/${FIXTURE_PROJECT_ID}/_apis/git/repositories/${REPOSITORY_ID}/pullRequests/${FIXTURE.pullRequestId}/attachments/${encodeURIComponent(name)}`
+}
+
+const FIXTURE_PROJECT_ID = '00000000-0000-4000-8000-0000000000d1'
+
+async function attachmentAnswer(
+  mock: AzureDevOpsMock,
+  method: string,
+  name: string,
+  upload: () => { body: Buffer | null; contentType: string | null },
+): Promise<Answer | null> {
+  if (mock.scenario.attachmentDelayMs > 0) {
+    await new Promise((resolve) => setTimeout(resolve, mock.scenario.attachmentDelayMs))
+  }
+  if (method === 'GET') {
+    const bytes = mock.state.attachmentFiles[name]
+    if (bytes === undefined) return json({ message: 'attachment not found' }, 404)
+    return { status: 200, contentType: 'application/octet-stream', body: bytes }
+  }
+  if (method !== 'POST') return null
+  const { body, contentType } = upload()
+  mock.attachments.push({ name, contentType, bytes: body?.length ?? 0 })
+  const failure = mock.scenario.failAttachments
+  if (failure !== null && failure.times > 0) {
+    failure.times--
+    return json({ message: 'TF401027: You need the Git Contribute permission.' }, failure.status)
+  }
+  mock.state.attachmentFiles[name] = body ?? Buffer.alloc(0)
+  return json({ id: mock.attachments.length, displayName: name, url: attachmentUrl(name) }, 201)
 }
 
 /** `{org}/{project}/_apis/git/repositories/{repo}/pullRequests/1234/...`: the part after the id. */
