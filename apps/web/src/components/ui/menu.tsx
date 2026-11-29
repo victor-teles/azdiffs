@@ -1,12 +1,18 @@
 // A menu button's menu and a disclosure popover, both anchored under their trigger.
 // Menus: arrow keys, Home/End, Esc returns focus to the trigger, Tab or an outside press
 // closes. Popovers: Esc or an outside press closes, focus goes to the first control.
+//
+// Both open in the top layer (the `popover` attribute), placed next to their trigger with
+// fixed coordinates: a trigger inside a clipped container (a diff file card) or under a
+// later sibling would otherwise cut the menu off. They stay where they are in the DOM, so
+// focus order and React events are unchanged.
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type RefObject,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react'
@@ -59,6 +65,60 @@ function useOutsidePress(
   }, [open, refs])
 }
 
+const GAP = 6
+
+/**
+ * Shows `layer` in the top layer while `open` and keeps it beside `anchor`: under it
+ * (above for `side: 'top'`), flipped when the other side has more room, and aligned to
+ * the anchor's start or end edge. Follows the anchor through scrolling and resizing.
+ */
+function useAnchoredLayer(
+  open: boolean,
+  anchor: RefObject<HTMLElement | null>,
+  layer: RefObject<HTMLElement | null>,
+  { side, align }: { side: 'top' | 'bottom'; align: 'start' | 'end' },
+): void {
+  useLayoutEffect(() => {
+    const element = layer.current
+    if (!open || element === null) return
+    if (typeof element.showPopover === 'function' && !element.matches(':popover-open')) {
+      element.showPopover()
+    }
+    const place = () => {
+      const trigger = anchor.current
+      if (trigger === null) return
+      const rect = trigger.getBoundingClientRect()
+      const height = element.offsetHeight
+      const width = element.offsetWidth
+      const viewportHeight = document.documentElement.clientHeight
+      const viewportWidth = document.documentElement.clientWidth
+      const below = viewportHeight - rect.bottom - GAP
+      const above = rect.top - GAP
+      const top =
+        side === 'bottom'
+          ? height > below && above > below
+            ? rect.top - GAP - height
+            : rect.bottom + GAP
+          : height > above && below > above
+            ? rect.bottom + GAP
+            : rect.top - GAP - height
+      const left = align === 'end' ? rect.right - width : rect.left
+      element.style.top = `${Math.max(GAP, top)}px`
+      element.style.left = `${Math.min(Math.max(GAP, left), viewportWidth - width - GAP)}px`
+    }
+    place()
+    window.addEventListener('scroll', place, { capture: true, passive: true })
+    window.addEventListener('resize', place)
+    return () => {
+      window.removeEventListener('scroll', place, { capture: true })
+      window.removeEventListener('resize', place)
+    }
+  }, [open, anchor, layer, side, align])
+}
+
+/** Top-layer placement: fixed, positioned by `useAnchoredLayer`, without the UA popover box. */
+const LAYER = 'fixed inset-auto m-0 overflow-visible text-fg'
+
 const ITEM =
   'flex w-full items-center gap-2 rounded-[6px] px-2 py-1.5 text-left text-[13px] text-fg outline-none hover:bg-hover focus:bg-hover focus-visible:outline-none aria-disabled:cursor-not-allowed aria-disabled:text-muted aria-disabled:hover:bg-transparent'
 
@@ -101,6 +161,7 @@ export function MenuButton({
     onOpenChange?.(value)
   }
   useOutsidePress(open, [triggerRef, menuRef], () => setOpen(false))
+  useAnchoredLayer(open, triggerRef, menuRef, { side, align })
 
   const items = () => menuItems(menuRef.current)
 
@@ -162,8 +223,9 @@ export function MenuButton({
           role="menu"
           aria-label={label}
           tabIndex={-1}
+          popover="manual"
           onKeyDown={onMenuKeyDown}
-          className={`absolute ${side === 'top' ? 'bottom-[calc(100%+6px)]' : 'top-[calc(100%+6px)]'} ${align === 'end' ? 'right-0' : 'left-0'} ${MENU_SURFACE}`}
+          className={`${LAYER} ${MENU_SURFACE}`}
         >
           {entries.map((entry, index) => {
             const key = `${index}`
@@ -260,6 +322,7 @@ export function Popover({
   const panelRef = useRef<HTMLDivElement | null>(null)
   const id = useId()
   useOutsidePress(open, [triggerRef, panelRef], () => setOpen(false))
+  useAnchoredLayer(open, triggerRef, panelRef, { side: 'bottom', align })
   useEffect(() => {
     if (!open) return
     const focusable = panelRef.current?.querySelector<HTMLElement>(
@@ -282,6 +345,7 @@ export function Popover({
           id={id}
           role="dialog"
           aria-label={label}
+          popover="manual"
           onKeyDown={(event) => {
             if (event.key === 'Escape') {
               event.preventDefault()
@@ -290,7 +354,7 @@ export function Popover({
               triggerRef.current?.focus()
             }
           }}
-          className={`absolute top-[calc(100%+6px)] ${align === 'end' ? 'right-0' : 'left-0'} z-50 w-72 rounded-[10px] border border-border bg-surface p-3 shadow-[var(--azd-shadow)]`}
+          className={`${LAYER} z-50 w-72 rounded-[10px] border border-border bg-surface p-3 shadow-[var(--azd-shadow)]`}
           {...(testId === undefined ? {} : { 'data-testid': testId })}
         >
           {children}
