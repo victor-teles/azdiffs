@@ -72,7 +72,8 @@ All arguments and options: [Command line](docs/cli.md).
 - **Diff.** A file tree with a filter, split and unified views, syntax highlighting,
   an option to hide whitespace changes, and a **Viewed** mark for each file. The **Commits** tab shows the diff of each commit.
 - **Comments and votes.** Comment on lines, reply, resolve threads, and vote. Each
-  comment box has a Markdown toolbar with keyboard shortcuts.
+  comment box has a Markdown toolbar with keyboard shortcuts. Paste or drop images into
+  comments; images on the pull request show inline.
 - **Suggestions.** A reviewer suggests a change to the commented lines. The author
   commits the suggestion from azdiffs. Suggestions use the Azure DevOps format, so they
   also work in the Azure DevOps web interface.

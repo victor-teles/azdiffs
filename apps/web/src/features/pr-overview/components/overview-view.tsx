@@ -548,6 +548,7 @@ function PullRequestComposer({ review }: { review: ReviewController }) {
   return (
     <Composer
       drafts={review.drafts}
+      images={review.images}
       draftKey={key}
       label={words.label}
       submitLabel={words.submit}

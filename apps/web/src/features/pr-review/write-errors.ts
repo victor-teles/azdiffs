@@ -29,3 +29,24 @@ export function describeWriteError(
   const detail = error instanceof Error ? error.message : words.unknownError
   return { kind: 'message', message: words.refused(detail) }
 }
+
+/**
+ * Why an image upload failed, as one sentence. Uploads keep the sign-in when refused, so a
+ * 401 is a refusal here, and a refusal without CORS headers reaches the page as a network
+ * failure (Plan 013): both name the missing permission.
+ */
+export function describeUploadError(
+  error: unknown,
+  context: { repository: string; method: CredentialMethod | null },
+): string {
+  const words = messages().review.writeErrors
+  const hint = context.method === 'pat' ? ` ${words.patHint}` : ''
+  if (isSessionError(error)) return words.signInEnded
+  if (isAzureDevOpsError(error, 'unauthorized') || isAzureDevOpsError(error, 'forbidden'))
+    return `${words.forbidden(context.repository)}${hint}`
+  if (isAzureDevOpsError(error, 'network')) return `${words.uploadUnreachable}${hint}`
+  if (isAzureDevOpsError(error, 'rate-limited')) return words.throttled
+  if (isAzureDevOpsError(error, 'not-found')) return words.notFound
+  const detail = error instanceof Error ? error.message : words.unknownError
+  return words.refused(detail)
+}

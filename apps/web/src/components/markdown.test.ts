@@ -1,7 +1,13 @@
 import { describe, expect, test } from 'bun:test'
-import { createElement } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { type ComponentProps, createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { type CodeBlockInfo, Markdown } from './markdown.tsx'
+import {
+  type CodeBlockInfo,
+  Markdown,
+  type MarkdownImageSource,
+  MarkdownImagesProvider,
+} from './markdown.tsx'
 
 // Hand-written fixtures only.
 const render = (source: string): string => renderToStaticMarkup(createElement(Markdown, { source }))
@@ -62,5 +68,49 @@ describe('Markdown', () => {
     expect(html).toContain('<aside>#1</aside>')
     expect(html).toContain('const b = 2')
     expect(html).not.toContain('data-azd')
+  })
+})
+
+describe('Markdown images', () => {
+  const ATTACHMENT =
+    'https://dev.azure.com/contoso/p/_apis/git/repositories/r/pullRequests/7/attachments/shot.png'
+  const source: MarkdownImageSource = {
+    resolve: (src) => (src === ATTACHMENT ? src : null),
+    load: async () => null,
+  }
+  const withImages = (markdown: string) =>
+    renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client: new QueryClient() } as ComponentProps<typeof QueryClientProvider>,
+        createElement(
+          MarkdownImagesProvider,
+          { source } as ComponentProps<typeof MarkdownImagesProvider>,
+          createElement(Markdown, { source: markdown }),
+        ),
+      ),
+    )
+
+  test('without a provider every image is a link', () => {
+    const html = render(`![shot.png](${ATTACHMENT})`)
+    expect(html).not.toContain('<img')
+    expect(html).toContain(`href="${ATTACHMENT}"`)
+    expect(html).toContain('Image: shot.png')
+  })
+
+  test('with a provider, an image it does not resolve stays a link', () => {
+    const html = withImages('![remote](https://example.test/x.png)')
+    expect(html).not.toContain('<img')
+    expect(html).not.toContain('markdown-image')
+    expect(html).toContain('href="https://example.test/x.png"')
+  })
+
+  test('an image it resolves starts as a fixed frame holding the link', () => {
+    const html = withImages(`![shot.png](${ATTACHMENT})`)
+    expect(html).toContain('data-testid="markdown-image"')
+    expect(html).toContain('data-state="loading"')
+    expect(html).toContain('h-40')
+    expect(html).not.toContain('<img')
+    expect(html).toContain('Image: shot.png')
   })
 })

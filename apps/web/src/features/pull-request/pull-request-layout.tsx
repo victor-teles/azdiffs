@@ -3,6 +3,8 @@
 // diffs (review mode). Each page draws its own frame: an inbox sidebar for the Overview, the
 // review sidebar for diffs, and the top bar below.
 import {
+  attachmentFetchUrl,
+  getAttachmentBytes,
   isAzureDevOpsError,
   type PullRequest,
   pullRequestWebUrl,
@@ -13,9 +15,11 @@ import { createContext, type ReactNode, useContext, useEffect, useMemo } from 'r
 import { RoutePending } from '../../app/route-error.tsx'
 import { AppFrame, BreadcrumbSeparator, Breadcrumbs, PageMessage } from '../../app/shell.tsx'
 import { ExternalLink } from '../../components/external-link.tsx'
+import { type MarkdownImageSource, MarkdownImagesProvider } from '../../components/markdown.tsx'
 import { IconLink } from '../../components/ui/controls.tsx'
 import { ExternalIcon } from '../../components/ui/icons.tsx'
 import { messages, useT } from '../../i18n/index.ts'
+import { clientFor } from '../../lib/azure-devops.ts'
 import { DiffsWorkerPool } from '../../lib/diffs/worker-pool.tsx'
 import { InboxSidebar } from '../inbox/components/inbox.tsx'
 import { QuickSwitcherButton } from '../inbox/components/quick-switcher.tsx'
@@ -28,6 +32,7 @@ import { type FilesScope, useChangeSet, useIterations } from '../pr-files/querie
 import { MergeButton, MergeProvider } from '../pr-merge/components/merge-controls.tsx'
 import { type OverviewScope, useChecks, useWorkItems } from '../pr-overview/queries.ts'
 import { VoteControl } from '../pr-review/components/vote-control.tsx'
+import { detectImageType, IMAGE_MIME } from '../pr-review/images.ts'
 import { useCurrentUser } from '../session/queries.ts'
 import { SessionProblem } from '../session/sign-in-state.tsx'
 import { PullRequestLink, type PullRequestPage, usePullRequestNavigate } from './links.tsx'
@@ -245,24 +250,45 @@ function PullRequestPages({
     () => ({ location, shortForm, pullRequest, scope, counts }),
     [location, shortForm, pullRequest, scope, counts],
   )
+  const images = useMemo(() => attachmentImages(location.organization), [location.organization])
   return (
     <PageContext.Provider value={value}>
-      <MergeProvider
-        key={`${pullRequest.repository.id}:${pullRequest.pullRequestId}`}
-        location={location}
-        scope={scope}
-        pullRequest={pullRequest}
-        checks={checks.checks}
-        checksPending={checks.pending}
-        evaluations={checks.evaluations}
-        hasWorkItems={(workItems.data?.ids.length ?? 0) > 0}
-        conflicts={counts.conflicts}
-        onResolveConflicts={() => go({ tab: 'conflicts' })}
-      >
-        {children}
-      </MergeProvider>
+      <MarkdownImagesProvider source={images}>
+        <MergeProvider
+          key={`${pullRequest.repository.id}:${pullRequest.pullRequestId}`}
+          location={location}
+          scope={scope}
+          pullRequest={pullRequest}
+          checks={checks.checks}
+          checksPending={checks.pending}
+          evaluations={checks.evaluations}
+          hasWorkItems={(workItems.data?.ids.length ?? 0) > 0}
+          conflicts={counts.conflicts}
+          onResolveConflicts={() => go({ tab: 'conflicts' })}
+        >
+          {children}
+        </MergeProvider>
+      </MarkdownImagesProvider>
     </PageContext.Provider>
   )
+}
+
+/**
+ * Inline images on pull request pages (Plan 017): only this organization's pull request
+ * attachments, read with the reviewer's credential, and only bytes that are PNG, JPEG, GIF
+ * or WebP become a Blob (an SVG could carry script). Every other image stays a link.
+ */
+function attachmentImages(organization: string): MarkdownImageSource {
+  return {
+    resolve: (src) => attachmentFetchUrl(src, organization),
+    load: async (url) => {
+      // An image the credential may not read says nothing about the sign-in.
+      const client = clientFor(organization, { keepSessionOnUnauthorized: true })
+      const bytes = new Uint8Array(await getAttachmentBytes(client, url))
+      const type = detectImageType(bytes)
+      return type === null ? null : new Blob([bytes], { type: IMAGE_MIME[type] })
+    },
+  }
 }
 
 /** "Fixture Project/fixture-repo" (the project is left out when it repeats the repository). */

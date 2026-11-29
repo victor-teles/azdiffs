@@ -3,7 +3,18 @@
 // so a comment cannot add markup or scripts. Plans 006 and 007 reuse this component.
 // A caller may render fenced code blocks of its own (Plan 009: ```suggestion blocks) through
 // `codeBlock`; this file knows nothing about what they mean.
-import { memo, type ReactNode, useMemo } from 'react'
+// Images are links, unless a `MarkdownImagesProvider` says where an image's bytes come from
+// (Plan 017: the pull request's own attachments); those show inline from a `blob:` URL.
+import { useQuery } from '@tanstack/react-query'
+import {
+  createContext,
+  memo,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react'
 import ReactMarkdown, { type Components, defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useT } from '../i18n/index.ts'
@@ -104,24 +115,129 @@ function textOf(node: HastNode): string {
   return (node.children ?? []).map(textOf).join('')
 }
 
-/** An image as a link to it, named by its alt text. */
+/** Where inline images come from. Without one, every image is a link. */
+export interface MarkdownImageSource {
+  /** The URL to load `src` from, or null to keep it a link. */
+  resolve(src: string): string | null
+  /**
+   * The image as a typed Blob, or null when the bytes are not an image that may be shown.
+   * Not cancelled when the image unmounts: a thread card remounts when its optimistic copy
+   * is replaced, and the read in flight then serves the new one.
+   */
+  load(url: string): Promise<Blob | null>
+}
+
+const ImageSourceContext = createContext<MarkdownImageSource | null>(null)
+
+export function MarkdownImagesProvider({
+  source,
+  children,
+}: {
+  source: MarkdownImageSource
+  children: ReactNode
+}) {
+  return <ImageSourceContext.Provider value={source}>{children}</ImageSourceContext.Provider>
+}
+
+const LINK = 'text-accent underline-offset-2 hover:underline'
+
+/** An image as a link to it, named by its alt text (or inline, see `InlineImage`). */
 function MarkdownImage({ src, alt }: { src: unknown; alt: string | undefined }) {
   const t = useT()
-  const label =
-    alt !== undefined && alt.length > 0
-      ? t.common.markdown.namedImage(alt)
-      : t.common.markdown.image
-  return typeof src === 'string' && src.length > 0 ? (
-    <a
-      href={src}
-      target="_blank"
-      rel="noreferrer noopener"
-      className="text-accent underline-offset-2 hover:underline"
-    >
+  const source = useContext(ImageSourceContext)
+  const named = alt !== undefined && alt.length > 0
+  const label = named ? t.common.markdown.namedImage(alt) : t.common.markdown.image
+  if (typeof src !== 'string' || src.length === 0) return <span>{label}</span>
+  const url = source === null ? null : source.resolve(src)
+  if (source !== null && url !== null) {
+    return (
+      <InlineImage
+        source={source}
+        url={url}
+        src={src}
+        alt={named ? alt : t.common.markdown.image}
+        label={label}
+      />
+    )
+  }
+  return (
+    <a href={src} target="_blank" rel="noreferrer noopener" className={LINK}>
       {label}
     </a>
-  ) : (
-    <span>{label}</span>
+  )
+}
+
+/**
+ * A fixed-height frame (the same before, during and after loading, so a thread card in the
+ * virtualized diff never changes height when the image arrives). Pressing the image opens
+ * it in a new tab; until it loads, or when it cannot, the frame holds the usual link.
+ */
+function InlineImage({
+  source,
+  url,
+  src,
+  alt,
+  label,
+}: {
+  source: MarkdownImageSource
+  url: string
+  src: string
+  alt: string
+  label: string
+}) {
+  const t = useT()
+  const query = useQuery({
+    queryKey: ['markdown-image', url],
+    queryFn: () => source.load(url),
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 10 * 60_000,
+    // The transport already retries throttling and network failures.
+    retry: false,
+  })
+  const blob = query.data ?? null
+  const [objectUrl, setObjectUrl] = useState<string | null>(null)
+  useEffect(() => {
+    if (blob === null) {
+      setObjectUrl(null)
+      return
+    }
+    const created = URL.createObjectURL(blob)
+    setObjectUrl(created)
+    return () => URL.revokeObjectURL(created)
+  }, [blob])
+
+  return (
+    <span
+      className="my-1.5 flex h-40 w-fit min-w-40 max-w-full items-center justify-center overflow-hidden rounded-md border border-border bg-raised"
+      data-testid="markdown-image"
+      data-state={objectUrl !== null ? 'loaded' : query.isPending ? 'loading' : 'link'}
+    >
+      {objectUrl !== null ? (
+        <a
+          href={objectUrl}
+          target="_blank"
+          rel="noopener"
+          title={t.common.markdown.openImage(alt)}
+          aria-label={t.common.markdown.openImage(alt)}
+          className="flex h-full max-w-full items-center"
+        >
+          <img
+            src={objectUrl}
+            alt={alt}
+            className="block h-auto max-h-full w-auto max-w-full object-contain"
+          />
+        </a>
+      ) : (
+        <a
+          href={src}
+          target="_blank"
+          rel="noreferrer noopener"
+          className={`px-3 text-xs ${query.isPending ? 'text-muted' : LINK}`}
+        >
+          {label}
+        </a>
+      )}
+    </span>
   )
 }
 

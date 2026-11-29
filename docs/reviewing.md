@@ -92,6 +92,22 @@ most one push, never retried, and nothing is shown as committed before Azure Dev
 Then the thread is resolved (if chosen) and the pull request refreshes; the commit is linked.
 A PAT needs **Code: Read & write**.
 
+**Images.** Paste an image into any comment box, drop an image file on it, or press **Attach
+image** in its toolbar. PNG, JPEG, GIF and WebP are accepted, up to 10 MB each. Other files,
+SVG included, are refused before anything is sent. The image is uploaded to the pull request
+at once: an `![Uploading …]()` line holds its place, then becomes a Markdown image link, and
+the comment cannot be sent until every upload has finished. If the clipboard also holds text
+(copied spreadsheet cells, for example), the text is pasted instead. An uploaded image stays
+on the pull request even if you delete its line or discard the comment, as in Azure DevOps.
+If you leave a comment box while an image is uploading, its `Uploading` line stays in the
+draft; delete it and attach the image again. Uploading needs **Code: Read & write** for a PAT.
+A refused upload keeps your text and your sign-in.
+
+Images attached to pull requests of the same organization show inline, as a thumbnail that
+opens the full image in a new tab. azdiffs reads them with your sign-in and draws only PNG,
+JPEG, GIF and WebP. Every other image (another site, another organization) stays a link, and
+the page never loads it.
+
 ## Completing a pull request
 
 The **Merge** section of the Overview offers what the pull request's state allows:

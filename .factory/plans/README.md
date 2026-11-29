@@ -34,6 +34,7 @@ npx azdiffs https://dev.azure.com/contoso/Payments/_git/payments-api/pullrequest
 | [014](014-team-assigned-reviews.md) | The review queue also lists pull requests assigned to a team you belong to | P1 | M | 004, 008, 011 | TODO |
 | [015](015-ignore-whitespace.md) | The Files tab and commit diffs can hide changes that are only whitespace | P1 | M | 005, 006, 007, 009 | DONE (2026-11-29, uncommitted in worktree t3-68a52f34: unit, full e2e and the new spec ×3 pass; owner to confirm the `-b` rule and the top-bar pill) |
 | [016](016-pending-reviews.md) | Write review comments first, then publish them all with a vote in one step | P1 | M | 006, 007, 009; run after 015 | TODO |
+| [017](017-paste-images-in-comments.md) | Reviewers can paste, drop or attach images in comments, and see them inline | P2 | M | 006, 007, 009 | DONE (2026-11-29, uncommitted in worktree t3-68a52f34: unit, full e2e and the new spec pass; W1–W4 verified live on skox00 PR 32 with the built CLI) |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJECTED (with one-line rationale)
 
@@ -54,6 +55,7 @@ Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJE
 - 014 is independent of 015 and 016 (terminal picker, inbox and the client package) and can run in parallel with them. It rests on six unverified Azure DevOps facts (F1–F6 in the plan), above all that a team's id is its reviewer id.
 - 015 and 016 both change the Files view, its keyboard handling and the pull request top bar. Run 015 first (smaller, display only), then 016, so 016's drift check absorbs 015's changes.
 - 016 reverses one rule of Plan 006 on purpose ("Do not add a pending-review or batch-submit concept"). It is MED risk: partial publication is new, and whether Azure DevOps accepts a thread posted on an older update is unverified until the owner's live check.
+- 017 comes from roadmap A6 (image paste), asked for by the owner on 2026-11-29. It is independent of 014–016; if 016 lands first, its composer and controller changes are routine drift. It is MED risk: a new write (pull request attachments), an authenticated image read gated by one URL rule, and four wire facts (W1–W4) settled only by the owner's live check in its Step 0.
 
 ## Product decisions (inlined in each plan; listed here for one view)
 

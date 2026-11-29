@@ -129,7 +129,8 @@ test('toolbar buttons and shortcuts insert Markdown; undo restores the text', as
   const field = page.getByRole('textbox', { name: 'Comment on line 31' })
   await expect(field).toBeFocused()
   const toolbar = page.getByRole('toolbar', { name: 'Formatting for comment on line 31' })
-  await expect(toolbar.getByRole('button')).toHaveCount(12)
+  // Eleven helpers, Suggest change and Attach image.
+  await expect(toolbar.getByRole('button')).toHaveCount(13)
   await expect(toolbar.getByRole('button', { name: 'Bold' })).toHaveAttribute(
     'title',
     /^Bold \((⌘B|Ctrl\+B)\)$/,

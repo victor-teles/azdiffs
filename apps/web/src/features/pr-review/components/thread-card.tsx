@@ -215,6 +215,7 @@ function CommentEditor({
     <div className="my-1">
       <Composer
         suggestion={suggestion}
+        images={review.images}
         drafts={review.drafts}
         draftKey={key}
         label={words.editComment}
@@ -347,6 +348,7 @@ function ThreadFooter({ thread, review }: { thread: CommentThread; review: Revie
       {showComposer ? (
         <Composer
           suggestion={suggestion}
+          images={review.images}
           drafts={review.drafts}
           draftKey={key}
           label={words.reply}

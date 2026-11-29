@@ -20,6 +20,7 @@ export const en = {
   markdown: {
     image: 'Image',
     namedImage: (alt: string) => `Image: ${alt}`,
+    openImage: (alt: string) => `Open ${alt} in a new tab`,
   },
 }
 
@@ -42,6 +43,7 @@ export const ptBR: Translation<typeof en> = {
   markdown: {
     image: 'Imagem',
     namedImage: (alt) => `Imagem: ${alt}`,
+    openImage: (alt) => `Abrir ${alt} em uma nova aba`,
   },
 }
 
@@ -64,5 +66,6 @@ export const es: Translation<typeof en> = {
   markdown: {
     image: 'Imagen',
     namedImage: (alt) => `Imagen: ${alt}`,
+    openImage: (alt) => `Abrir ${alt} en una pestaña nueva`,
   },
 }

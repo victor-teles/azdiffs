@@ -17,6 +17,8 @@ export const en = {
       'Azure DevOps no longer has this (it may have been deleted). Reload to see the latest.',
     refused: (detail: string) => `Azure DevOps refused this: ${detail}`,
     unknownError: 'Unknown error',
+    signInEnded: 'The sign-in ended. Sign in again and attach the image again.',
+    uploadUnreachable: 'Azure DevOps refused or could not receive the upload.',
   },
   /** The reviewer's vote: `action` in the menu, `state` on the button. */
   votes: {
@@ -60,6 +62,11 @@ export const en = {
     /** `⌘↵ to send · Esc to cancel` */
     hint: (shortcut: string) => `${shortcut} to send · Esc to cancel`,
     cancel: 'Cancel',
+    /** While an image uploads (sending waits for it). */
+    uploading: 'Uploading image…',
+    uploadFailed: (name: string, reason: string) => `Could not upload ${name}: ${reason}`,
+    notAnImage: (name: string) => `${name} is not a PNG, JPEG, GIF or WebP image.`,
+    imageTooLarge: (name: string) => `${name} is larger than 10 MB.`,
   },
   /** The formatting toolbar's buttons. */
   toolbar: {
@@ -74,6 +81,8 @@ export const en = {
     'bulleted-list': 'Bulleted list',
     'numbered-list': 'Numbered list',
     'task-list': 'Task list',
+    image: 'Attach image',
+    imageTitle: 'Attach image (or paste or drop one)',
     suggestion: 'Suggest change',
   },
   thread: {
@@ -180,6 +189,8 @@ export const ptBR: Translation<typeof en> = {
       'Isso não existe mais no Azure DevOps (pode ter sido excluído). Recarregue para ver a versão mais recente.',
     refused: (detail) => `O Azure DevOps recusou a operação: ${detail}`,
     unknownError: 'Erro desconhecido',
+    signInEnded: 'A sessão terminou. Entre de novo e anexe a imagem outra vez.',
+    uploadUnreachable: 'O Azure DevOps recusou ou não conseguiu receber o envio.',
   },
   votes: {
     approved: { action: 'Aprovar', state: 'Aprovado' },
@@ -214,6 +225,10 @@ export const ptBR: Translation<typeof en> = {
     discard: 'Descartar',
     keepEditing: 'Continuar editando',
     sending: 'Enviando…',
+    uploading: 'Enviando imagem…',
+    uploadFailed: (name, reason) => `Não foi possível enviar ${name}: ${reason}`,
+    notAnImage: (name) => `${name} não é uma imagem PNG, JPEG, GIF ou WebP.`,
+    imageTooLarge: (name) => `${name} tem mais de 10 MB.`,
     hint: (shortcut) => `${shortcut} para enviar · Esc para cancelar`,
     cancel: 'Cancelar',
   },
@@ -229,6 +244,8 @@ export const ptBR: Translation<typeof en> = {
     'bulleted-list': 'Lista com marcadores',
     'numbered-list': 'Lista numerada',
     'task-list': 'Lista de tarefas',
+    image: 'Anexar imagem',
+    imageTitle: 'Anexar imagem (ou cole ou arraste uma)',
     suggestion: 'Sugerir alteração',
   },
   thread: {
@@ -332,6 +349,8 @@ export const es: Translation<typeof en> = {
       'Esto ya no existe en Azure DevOps (es posible que se haya eliminado). Recarga para ver lo más reciente.',
     refused: (detail) => `Azure DevOps rechazó la operación: ${detail}`,
     unknownError: 'Error desconocido',
+    signInEnded: 'La sesión terminó. Inicia sesión de nuevo y adjunta la imagen otra vez.',
+    uploadUnreachable: 'Azure DevOps rechazó o no pudo recibir la subida.',
   },
   votes: {
     approved: { action: 'Aprobar', state: 'Aprobado' },
@@ -366,6 +385,10 @@ export const es: Translation<typeof en> = {
     discard: 'Descartar',
     keepEditing: 'Seguir editando',
     sending: 'Enviando…',
+    uploading: 'Subiendo imagen…',
+    uploadFailed: (name, reason) => `No se pudo subir ${name}: ${reason}`,
+    notAnImage: (name) => `${name} no es una imagen PNG, JPEG, GIF o WebP.`,
+    imageTooLarge: (name) => `${name} pesa más de 10 MB.`,
     hint: (shortcut) => `${shortcut} para enviar · Esc para cancelar`,
     cancel: 'Cancelar',
   },
@@ -381,6 +404,8 @@ export const es: Translation<typeof en> = {
     'bulleted-list': 'Lista con viñetas',
     'numbered-list': 'Lista numerada',
     'task-list': 'Lista de tareas',
+    image: 'Adjuntar imagen',
+    imageTitle: 'Adjuntar imagen (o pega o arrastra una)',
     suggestion: 'Sugerir cambio',
   },
   thread: {

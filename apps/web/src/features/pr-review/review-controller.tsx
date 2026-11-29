@@ -1,10 +1,12 @@
 // Every thread write of the Files view and the Overview: new threads (on lines, files, or
-// the pull request itself), replies, edits, deletes, status changes.
+// the pull request itself), replies, edits, deletes, status changes; and the images
+// pasted into comments, uploaded to the pull request (Plan 017).
 // Each is one TanStack Query mutation that updates the threads cache optimistically and
 // reconciles with the server's answer; nothing is retried, and a key with a write in
 // flight cannot send again.
 import {
   type CommentThread,
+  createPullRequestAttachment,
   createThread,
   deleteComment,
   type IdentityRef,
@@ -36,6 +38,7 @@ import {
   replyKey,
   threadKey,
 } from './anchors.ts'
+import type { ComposerImages } from './components/composer.tsx'
 import { createDraftStore, type DraftStore, sessionStorageOrNull } from './drafts.ts'
 import { createReviewStore, type ReviewStore, withError, withItem } from './review-store.ts'
 import {
@@ -51,7 +54,7 @@ import {
   replaceThread,
   temporaryId,
 } from './thread-cache.ts'
-import { describeWriteError, type WriteProblem } from './write-errors.ts'
+import { describeUploadError, describeWriteError, type WriteProblem } from './write-errors.ts'
 
 export interface ReviewComparison {
   /** The latest iteration, N. */
@@ -68,6 +71,8 @@ export interface ReviewController {
   me: IdentityRef | null
   isMine(comment: ThreadComment): boolean
   describe(error: unknown): WriteProblem
+  /** Uploads images for comment boxes and words their failures. */
+  images: ComposerImages
   openComposer(anchor: ComposerAnchor): ComposerEntry
   closeComposer(key: string): void
   submitComposer(entry: ComposerEntry, text: string): void
@@ -392,6 +397,28 @@ export function useReviewController(input: ReviewControllerInput): ReviewControl
           repository: latest.current.input.repositoryName,
           method: credentialMethod(scope.organization),
         }),
+      images: {
+        async upload({ name, bytes }, signal) {
+          const { scope: current } = latest.current.input
+          // A credential that may read but not write is refused here; that is not a
+          // reason to sign the reviewer out.
+          const client = clientFor(current.organization, { keepSessionOnUnauthorized: true })
+          const { url } = await createPullRequestAttachment(client, {
+            project: current.project,
+            repositoryId: current.repositoryId,
+            pullRequestId: current.pullRequestId,
+            fileName: name,
+            bytes,
+            signal,
+          })
+          return url
+        },
+        describe: (error) =>
+          describeUploadError(error, {
+            repository: latest.current.input.repositoryName,
+            method: credentialMethod(scope.organization),
+          }),
+      },
       openComposer(anchor) {
         const key = newThreadKey(anchor, since)
         const entry = { key, anchor }
