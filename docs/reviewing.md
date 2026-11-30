@@ -103,8 +103,10 @@ If you leave a comment box while an image is uploading, its `Uploading` line sta
 draft; delete it and attach the image again. Uploading needs **Code: Read & write** for a PAT.
 A refused upload keeps your text and your sign-in.
 
-Images attached to pull requests of the same organization show inline, as a thumbnail that
-opens the full image in a new tab. azdiffs reads them with your sign-in and draws only PNG,
+Images attached to pull requests of the same organization show inline, as a thumbnail. Press
+it to see the full image over the page; **Esc**, the close button or a press beside the image
+closes it. To open it in a new tab instead, Cmd/Ctrl-press the thumbnail or use the preview's
+**Open in a new tab** button. azdiffs reads them with your sign-in and draws only PNG,
 JPEG, GIF and WebP. Every other image (another site, another organization) stays a link, and
 the page never loads it.
 

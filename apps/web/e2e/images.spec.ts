@@ -138,10 +138,35 @@ test('paste: uploads at once, links the image, and the thread shows it inline', 
   expect((await frame.boundingBox())?.height).toBe(loadingHeight)
   expect(loadingHeight).toBe(160)
 
-  // Pressing it opens the full image in a new tab.
+  // Pressing it previews the full image over the page, without leaving it.
+  const pagesBefore = context.pages().length
+  const thumbnail = frame.getByRole('link', { name: 'Preview shot.png' })
+  await thumbnail.click()
+  const preview = page.getByRole('dialog', { name: 'shot.png' })
+  await expect(preview).toBeVisible()
+  await expect(preview.getByRole('img', { name: 'shot.png' })).toHaveAttribute('src', /^blob:/)
+  await expect(preview.getByRole('button', { name: 'Close preview' })).toBeFocused()
+  expect(context.pages()).toHaveLength(pagesBefore)
+  expect(page.url()).toContain('/files')
+
+  // Esc closes it and focus goes back to the thumbnail.
+  await page.keyboard.press('Escape')
+  await expect(preview).toHaveCount(0)
+  await expect(thumbnail).toBeFocused()
+
+  // A press beside the image closes it too.
+  await thumbnail.click()
+  await expect(preview).toBeVisible()
+  await page.mouse.click(10, 1200)
+  await expect(preview).toHaveCount(0)
+
+  // From the preview, the image still opens in a new tab when asked.
+  await thumbnail.click()
   const opened = context.waitForEvent('page')
-  await frame.getByRole('link', { name: 'Open shot.png in a new tab' }).click()
+  await preview.getByRole('link', { name: 'Open shot.png in a new tab' }).click()
   expect((await opened).url()).toMatch(/^blob:/)
+  await preview.getByRole('button', { name: 'Close preview' }).click()
+  await expect(preview).toHaveCount(0)
   expect(problems.list).toEqual([])
 })
 
