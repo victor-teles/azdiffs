@@ -35,7 +35,7 @@ npx azdiffs https://dev.azure.com/contoso/Payments/_git/payments-api/pullrequest
 | [015](015-ignore-whitespace.md) | The Files tab and commit diffs can hide changes that are only whitespace | P1 | M | 005, 006, 007, 009 | DONE (2026-11-29, uncommitted in worktree t3-68a52f34: unit, full e2e and the new spec ×3 pass; owner to confirm the `-b` rule and the top-bar pill) |
 | [016](016-pending-reviews.md) | Write review comments first, then publish them all with a vote in one step | P1 | M | 006, 007, 009; run after 015 | TODO |
 | [017](017-paste-images-in-comments.md) | Reviewers can paste, drop or attach images in comments, and see them inline | P2 | M | 006, 007, 009 | DONE (2026-11-29, uncommitted in worktree t3-68a52f34: unit, full e2e and the new spec pass; W1–W4 verified live on skox00 PR 32 with the built CLI) |
-| [018](018-entra-sign-in.md) | Sign in with Microsoft Entra in the browser (loopback PKCE or device code), without the Azure CLI or a PAT | P1 | L | 002, 003 | TODO (live check E1–E8 needs the owner and an Entra-backed organization; app registration `f54fabea-…` created 2026-11-29) |
+| [018](018-entra-sign-in.md) | Sign in with Microsoft Entra in the browser (loopback PKCE or device code), without the Azure CLI or a PAT; expired sign-ins renew automatically at start-up or with "Sign in again" on the page | P1 | L | 002, 003 | TODO (live check E1–E8 needs the owner and an Entra-backed organization; app registration `f54fabea-…` created 2026-11-29) |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJECTED (with one-line rationale)
 
@@ -106,7 +106,7 @@ Candidates for the next plans, with research, effort and a recommended order:
 
 - CI on pull requests, update notifications. (Release automation: Plan 010.)
 - Storing the PAT in the OS keychain instead of a file; PAT expiry reminders.
-- Signing in again from the page (Plan 018 shows the setup command instead). A hosted version would still need in-page Microsoft sign-in.
+- In-page Microsoft sign-in without the CLI (MSAL in the browser), which a hosted version would need. Plan 018's page button asks the CLI to sign in.
 - Suggested changes, comment likes, mention autocomplete, image upload.
 - Reviewer management, editing title/description, draft publish, creating pull requests.
 - File grouping by kind (docs / code / tests / dependencies / generated) as pulls.review offers. (AI summaries: Plan 012.)

@@ -18,9 +18,11 @@
 
 - **Priority**: P1 (the owner asked for it on 2026-11-29; it removes the Azure CLI as a prerequisite)
 - **Effort**: L (an OAuth client with two flows, a third credential source with a stored
-  refresh token, the setup wizard, the page's method labels and errors, docs)
+  refresh token, the setup wizard, automatic sign-in at start-up, a guarded sign-in route with
+  a "Sign in again" button on the page, docs)
 - **Risk**: HIGH. azdiffs starts storing a long-lived credential (a refresh token) that works
-  for every Azure DevOps organization in a tenant, runs a second local listener, and depends
+  for every Azure DevOps organization in a tenant, runs a second local listener that the page
+  can start through a new guarded route, and depends
   on an app registration it does not control in other tenants. Eight identity-platform facts
   (E1–E8 below) are unverified until the owner's live check.
 - **Depends on**: none open. Builds on Plans 002 (token endpoint, token guard) and 003
@@ -40,10 +42,11 @@ desktop tools use.
 
 ## Decisions (planning, 2026-11-29; each is one place in the code, so the owner can change it)
 
-1. **A third method, `entra`**, next to `azure-cli` and `pat`. Wizard label:
+1. **A third method, `entra`**, added after `azure-cli` and `pat`. Wizard label:
    "Microsoft Entra (signs in in your browser; stores a sign-in token on this computer)".
-   For a new organization it is the first item and the default. An organization that already
-   has a method keeps that one as the default.
+   Defaults do not change: the wizard's initial choice is still the organization's current
+   method, else `azure-cli`, and `--auth` still defaults to the wizard. (Owner, 2026-11-29:
+   "keep as today, entra is just a new one".)
 2. **No MSAL.** azdiffs talks to the Microsoft identity platform v2 endpoints directly with
    `fetch`: `/authorize`, `/token` and `/devicecode`. The CLI bundles every dependency into one file and
    lists each in `THIRD_PARTY_NOTICES.md`. The protocol surface is three requests. `@azure/msal-node`
@@ -87,10 +90,33 @@ desktop tools use.
 8. **Account-level calls** (profile, organization list, the inbox's "who am I") use the Azure
    CLI today, or report `account-unavailable` when no organization uses it. After this plan
    they use the first saved organization's Entra sign-in when there is one, then the Azure CLI.
-9. **Expiry and sign-out.**
+9. **Expiry, signing in again, and sign-out.** (Owner, 2026-11-29: "a sign in button or auto
+   sign in is needed"; this plan does both.)
    - A refused refresh (`invalid_grant`, `interaction_required`, or a revoked or expired token)
-     is reported as the new error kind `entra-signed-out`. The CLI start-up check and the page
-     both show `npx azdiffs setup --org <org>`. This plan adds no sign-in button on the page.
+     is reported as the new error kind `entra-signed-out`.
+   - **Automatic at start-up.** When `npx azdiffs` finds the organization's Entra sign-in
+     expired, it does not stop:
+     - with a terminal and a browser, it prints "Your Microsoft sign-in for {org} expired.
+       Opening your browser to sign in again…" and runs the loopback flow;
+     - after a successful sign-in, it continues as normal;
+     - on failure, cancellation, or with no terminal, it prints the reason and
+       `npx azdiffs setup --org <org>`, then **starts the server anyway**, so the page can
+       offer its button.
+   - **A "Sign in again" button on the page.** When `/api/token` answers `entra-signed-out`
+     (at load, or when an access token can no longer be refreshed mid-session), the page shows
+     a Problem with that button and, below it, the setup command as a fallback. Pressing it:
+     1. calls the new guarded `POST /api/sign-in` `{ organization }`. The CLI starts the
+        loopback flow for that organization's tenant and client id, opens the system browser
+        with the server's existing `openBrowser`, and answers at once with `{ url }`;
+     2. the page shows "Finish signing in in your browser…", a link to `url` in case no
+        browser tab opened, and Cancel;
+     3. the page retries `POST /api/token` every 2 s for at most 5 minutes. On success it
+        replaces the token and retries what failed. The reviewer's drafts are untouched,
+        because they live in the page.
+     - The page never auto-starts a browser sign-in mid-session. Tabs that open by surprise
+       are worse than one press.
+     - One flow per tenant at a time. A second `POST /api/sign-in` while one is waiting
+       answers the same `url` and does not start another listener.
    - `azdiffs config --remove <org>` deletes the tenant's refresh token when no other saved
      organization uses that tenant.
    - Nothing is revoked server-side (Entra has no public revoke endpoint for public clients).
@@ -113,7 +139,7 @@ npx azdiffs config                                        # "Microsoft Entra (yo
 npx azdiffs config --remove contoso                       # also forgets the tenant's token if unused
 ```
 
-- Wizard: Organization → Sign-in method (Entra, Azure CLI, PAT) → for Entra: tenant discovery
+- Wizard: Organization → Sign-in method (Azure CLI, PAT, Entra; same default as today) → for Entra: tenant discovery
   → "Opening your browser to sign in… If it does not open, visit: <url>" → wait → verify
   with `getAuthenticatedUser` + `listProjects` exactly like the other methods → project →
   default → save. Failure returns to the method question, as today.
@@ -121,9 +147,10 @@ npx azdiffs config --remove contoso                       # also forgets the ten
   exits 1 with "Microsoft Entra sign-in needs a browser or --device-code."
 - The loopback page the browser lands on says only "azdiffs is signed in. You can close this
   tab." or the failure's one-line reason. It never shows a code or a token.
-- Start-up: `Signed in via Microsoft Entra as you@contoso.com (tenant …)`.
+- Start-up: `Signed in via Microsoft Entra as you@contoso.com (tenant …)`. An expired sign-in
+  signs in again in the browser (decision 9).
 - Page: the session indicator says "via Microsoft Entra". An `entra-signed-out` failure shows a
-  Problem with the copyable setup command, the same as `pat-missing`.
+  Problem with **Sign in again** (decision 9) and the copyable setup command as a fallback.
 
 ## Current state
 
@@ -154,7 +181,9 @@ npx azdiffs config --remove contoso                       # also forgets the ten
   `startSession`.
 - **Token endpoint**: `apps/cli/src/token-endpoint.ts`. It answers `{ authorization, expiresAt, method }`
   and on failure `503 { error: credentialFailureKind(error) }`. It is guarded by
-  `token-guard.ts`. Do not change the guard.
+  `token-guard.ts` (`isTokenRequestAllowed`: method, headers, launch key). Do not change the
+  guard. `POST /api/sign-in` reuses it as is. Routes are `ApiRoute`s registered in
+  `startServer` (`apps/cli/src/server.ts`); `run.ts` already holds `deps.openBrowser`.
 - **Page**:
   - The method appears in `apps/web/src/features/session/token-holder.ts`
     (`CredentialMethod`), `session.ts` (valibot picklist), `inbox/saved-settings.ts`
@@ -247,7 +276,10 @@ Run from the repository root.
 - **Credentials**: `CredentialMethod` gains `'entra'`. `credentialSourceFor` returns the Entra
   source for an `entra` organization. For `null` it prefers the first Entra organization
   (decision 8). `describeSignIn` handles `entra`. `checkSignIn` gets an `entra` case that gets
-  an access token and prints the username and tenant. `credentialFailureKind` maps `EntraError`
+  an access token and prints the username and tenant. On `entra-signed-out` it runs the
+  browser flow when `run` has a terminal and may open a browser (not `--no-open`), saves the
+  new refresh token, and continues. Otherwise it prints the command and returns true, so the
+  server starts and the page can sign in (decision 9). `credentialFailureKind` maps `EntraError`
   kind `signed-out` to `entra-signed-out`, and the others to `failed`.
 - **Setup**:
   - Add an `entraStep()` beside `azureCliStep()`: discover → sign in (loopback or device code) →
@@ -257,13 +289,36 @@ Run from the repository root.
   - `METHOD_NAMES.entra = 'Microsoft Entra'`.
   - Never print the authorize URL's `state` or the code verifier. The URL itself carries only
     the challenge and is safe to print.
+- **Sign-in route** (`apps/cli/src/sign-in-endpoint.ts`, create, with tests):
+  - `POST /api/sign-in`, JSON `{ organization }`, behind `isTokenRequestAllowed`. Anything
+    failing the guard gets the same empty `403` as `/api/token`, and no CORS headers are set.
+  - Validate the name the same way `token-endpoint.ts` does.
+  - Only an organization saved with `method: 'entra'` may start a flow. Anything else answers
+    `400 { error: 'not-entra' }`, so the page cannot make the CLI open arbitrary sign-ins.
+  - Answers `200 { url }` once the listener is up and `openBrowser(url)` was called. A failure
+    to open the browser still answers the `url`.
+  - An `EntraSignInRunner` keyed by tenant shares one in-flight flow and its `url`. The flow's
+    outcome is visible only through `/api/token`: success saves the refresh token and resets the
+    source's cache.
+  - The listener's 5-minute timeout ends the flow. Nothing persists between flows.
+  - The `url` returned to the page carries `state` and the PKCE challenge, never the verifier.
+    The page is already trusted with access tokens through the launch key.
 - **Args**: `--auth <entra|azure-cli|pat>`, `--device-code` and `--client-id <guid>` (setup
   only). Validate them; update the help text and `docs/cli.md`.
 - **Page**:
   - Add `'entra'` to `CredentialMethod`, both picklists and the indicator labels:
     "via Microsoft Entra" (en), "via Microsoft Entra" (ptBR), "mediante Microsoft Entra" (es).
-  - Handle `entra-signed-out` in `sign-in-state.tsx` with `problems.entraSignedOut`
-    ("Your Microsoft sign-in for {org} expired or was revoked." plus the setup command).
+  - Handle `entra-signed-out` in `sign-in-state.tsx` with `problems.entraSignedOut`: "Your
+    Microsoft sign-in for {org} expired or was revoked.", a primary **Sign in again** button,
+    and the setup command as a fallback.
+  - The button state machine (`idle → starting → waiting → done | failed | cancelled`) lives
+    in a small hook next to `sign-in-state.tsx`, using `POST /api/sign-in` and then polling
+    `/api/token` every 2 s for at most 5 minutes (decision 9).
+    - `waiting` shows "Finish signing in in your browser…", a link to the returned `url`
+      (`target="_blank"`, `rel="noopener noreferrer"`) and Cancel. Cancel stops the polling;
+      the CLI's listener times out by itself.
+    - `done` hands the new credential to the token holder and retries the failed queries.
+    - Every string in en, ptBR and es.
   - In `saved-settings.ts`, the check "can account-level calls work" becomes "any organization
     uses `azure-cli` or `entra`".
 - **Never log a token.** This rule covers the access token, refresh token, authorization code,
@@ -277,18 +332,21 @@ Run from the repository root.
 **In scope**:
 - `apps/cli/src/entra/*.ts` and tests (create).
 - `apps/cli/src/credentials.ts`, `settings.ts`, `setup.ts`, `args.ts`, `run.ts`, `main.ts`,
-  `config-command.ts`, `token-endpoint.ts` (only the method type), with their tests.
-- `apps/web/src/features/session/{token-holder,session,sign-in-state,session-indicator}.ts(x)`,
+  `config-command.ts`, `token-endpoint.ts` (only the method type), `server.ts` (register the
+  route only; CSP unchanged), with their tests.
+- `apps/cli/src/sign-in-endpoint.ts` and tests (create).
+- `apps/web/src/features/session/{token-holder,session,sign-in-state,session-indicator}.ts(x)`
+  and a new `use-sign-in-again.ts` hook, with tests,
   `apps/web/src/features/inbox/saved-settings.ts`, `apps/web/src/i18n/messages/session.tsx`.
 - `docs/sign-in-and-security.md` (new section "Signing in with Microsoft Entra": what is
   stored, the 90-day token, consent, admin consent link, bring your own app registration,
   device code), `docs/cli.md`, `README.md` (sign-in bullet), `apps/cli/README.md`.
-- `.factory/plans/README.md` (this plan's row; remove "In-browser Microsoft sign-in" from Deferred).
+- `.factory/plans/README.md` (this plan's row).
 
 **Out of scope** (do not touch):
 - The token guard, the launch key, the CSP and `ALLOWED_ORIGINS`.
-- Signing in from the page (a "Sign in again" button that starts the CLI flow). That is a
-  later plan; the page only shows the command.
+- Starting a sign-in from the page for an organization that is not saved as `entra`
+  (first-time sign-in stays in `npx azdiffs setup`), and device code from the page.
 - MSAL, OS keychain storage (deferred for PATs too), Conditional Access claims challenges,
   WAM/broker sign-in on Windows, sovereign clouds.
 - Narrower `vso.*` scopes (decision 5).
@@ -379,12 +437,22 @@ The wizard step, the non-interactive path, `--auth entra`, `--device-code`, `--c
 `describeSignIn`, `config --remove` forgetting an unused tenant, and the `checkSignIn` line.
 Tests in `setup.test.ts`, `args.test.ts`, `config-command.test.ts` and `run.test.ts` with fake
 flows injected through `SetupDependencies` / `run` deps (add `entraSignIn` beside `getAzCliToken`).
+Include the automatic start-up sign-in: expired with a terminal → flow runs, then serving
+continues; expired with `--no-open` or no terminal → command printed, server starts anyway.
 **Evidence**: `bun run typecheck` → exit 0; `bun run test` → all pass.
 
-### Step 5: The page
+### Step 5: The sign-in route and the page
 
-Method type, picklists, indicator label in three languages, and the `entra-signed-out` problem.
-Extend the session tests that cover `pat-missing`. Add an e2e case only if the e2e server can
+- `sign-in-endpoint.ts` with tests:
+  - the guard (`403` for anything failing it);
+  - `not-entra`;
+  - one shared flow per tenant;
+  - `url` returned even when `openBrowser` throws;
+  - success visible through `/api/token`;
+  - the timeout ends the flow.
+- Page: method type, picklists, the indicator label in three languages, the `entra-signed-out`
+  problem with **Sign in again**, and the hook's states. Extend the session tests that cover
+  `pat-missing`; test the hook with a fake clock (success, Cancel, the 5-minute limit). Add an e2e case only if the e2e server can
 be started with a saved `entra` organization without a real sign-in. A fake source behind the
 existing fake-az seam is enough; do not add an env var that points azdiffs at another authority.
 
@@ -397,11 +465,16 @@ Docs listed in Scope. Run every command in "Commands you will need".
 
 - Unit: as listed per step. No test talks to `login.microsoftonline.com`. Every test
   injects `fetch`.
-- Security review points: `state` check, a single-use listener bound to `127.0.0.1` only, no
+- Security review points: `POST /api/sign-in` behind the same guard as `/api/token` and only
+  for saved `entra` organizations, `state` check, a single-use listener bound to `127.0.0.1` only, no
   token in any log or error, file modes of `credentials.json` unchanged (0600), refresh token
   never sent to the browser (the page receives only `Bearer <access token>` as today).
-- Live: Step 0, then one manual `npx azdiffs setup --auth entra` → open a pull request → leave
-  a comment → restart a day later without signing in again.
+- Live: Step 0, then:
+  1. one manual `npx azdiffs setup --auth entra` → open a pull request → leave a comment →
+     restart a day later without signing in again;
+  2. remove the refresh token by hand while the page is open → the next refresh shows
+     **Sign in again** → pressing it signs in and the page continues with its draft intact;
+  3. start `npx azdiffs` with the token removed → the browser sign-in starts by itself.
 
 ## Things that need the owner
 
