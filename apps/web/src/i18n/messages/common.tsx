@@ -21,6 +21,8 @@ export const en = {
     image: 'Image',
     namedImage: (alt: string) => `Image: ${alt}`,
     openImage: (alt: string) => `Open ${alt} in a new tab`,
+    previewImage: (alt: string) => `Preview ${alt}`,
+    closePreview: 'Close preview',
   },
 }
 
@@ -44,6 +46,8 @@ export const ptBR: Translation<typeof en> = {
     image: 'Imagem',
     namedImage: (alt) => `Imagem: ${alt}`,
     openImage: (alt) => `Abrir ${alt} em uma nova aba`,
+    previewImage: (alt) => `Visualizar ${alt}`,
+    closePreview: 'Fechar visualização',
   },
 }
 
@@ -67,5 +71,7 @@ export const es: Translation<typeof en> = {
     image: 'Imagen',
     namedImage: (alt) => `Imagen: ${alt}`,
     openImage: (alt) => `Abrir ${alt} en una pestaña nueva`,
+    previewImage: (alt) => `Ver ${alt}`,
+    closePreview: 'Cerrar vista previa',
   },
 }

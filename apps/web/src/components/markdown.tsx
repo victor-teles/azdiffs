@@ -4,7 +4,8 @@
 // A caller may render fenced code blocks of its own (Plan 009: ```suggestion blocks) through
 // `codeBlock`; this file knows nothing about what they mean.
 // Images are links, unless a `MarkdownImagesProvider` says where an image's bytes come from
-// (Plan 017: the pull request's own attachments); those show inline from a `blob:` URL.
+// (Plan 017: the pull request's own attachments); those show inline from a `blob:` URL, and
+// pressing one previews it over the page.
 import { useQuery } from '@tanstack/react-query'
 import {
   createContext,
@@ -18,6 +19,7 @@ import {
 import ReactMarkdown, { type Components, defaultUrlTransform } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useT } from '../i18n/index.ts'
+import { ImagePreview } from './image-preview.tsx'
 
 interface MarkdownNode {
   type: string
@@ -169,8 +171,9 @@ function MarkdownImage({ src, alt }: { src: unknown; alt: string | undefined }) 
 
 /**
  * A fixed-height frame (the same before, during and after loading, so a thread card in the
- * virtualized diff never changes height when the image arrives). Pressing the image opens
- * it in a new tab; until it loads, or when it cannot, the frame holds the usual link.
+ * virtualized diff never changes height when the image arrives). Pressing the image previews
+ * it over the page (Cmd/Ctrl press still opens a tab); until it loads, or when it cannot, the
+ * frame holds the usual link.
  */
 function InlineImage({
   source,
@@ -196,6 +199,7 @@ function InlineImage({
   })
   const blob = query.data ?? null
   const [objectUrl, setObjectUrl] = useState<string | null>(null)
+  const [previewing, setPreviewing] = useState(false)
   useEffect(() => {
     if (blob === null) {
       setObjectUrl(null)
@@ -213,20 +217,32 @@ function InlineImage({
       data-state={objectUrl !== null ? 'loaded' : query.isPending ? 'loading' : 'link'}
     >
       {objectUrl !== null ? (
-        <a
-          href={objectUrl}
-          target="_blank"
-          rel="noopener"
-          title={t.common.markdown.openImage(alt)}
-          aria-label={t.common.markdown.openImage(alt)}
-          className="flex h-full max-w-full items-center"
-        >
-          <img
-            src={objectUrl}
-            alt={alt}
-            className="block h-auto max-h-full w-auto max-w-full object-contain"
-          />
-        </a>
+        <>
+          <a
+            href={objectUrl}
+            target="_blank"
+            rel="noopener"
+            title={t.common.markdown.previewImage(alt)}
+            aria-label={t.common.markdown.previewImage(alt)}
+            aria-haspopup="dialog"
+            onClick={(event) => {
+              // A plain press previews in place; Cmd/Ctrl/Shift or middle press still opens a tab.
+              if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return
+              event.preventDefault()
+              setPreviewing(true)
+            }}
+            className="flex h-full max-w-full cursor-zoom-in items-center"
+          >
+            <img
+              src={objectUrl}
+              alt={alt}
+              className="block h-auto max-h-full w-auto max-w-full object-contain"
+            />
+          </a>
+          {previewing ? (
+            <ImagePreview url={objectUrl} alt={alt} onClose={() => setPreviewing(false)} />
+          ) : null}
+        </>
       ) : (
         <a
           href={src}
