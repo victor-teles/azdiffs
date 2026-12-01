@@ -1,6 +1,6 @@
 // Turns the change set, loaded contents and threads into CodeView items. Diffs are
-// computed in time-boxed slices between frames so a burst of arrivals never freezes the
-// page; until a file's diff is ready it keeps a placeholder in its final position.
+// computed in workers (diff-compute.ts) so neither a burst of arrivals nor one large file
+// freezes the page; until a file's diff is ready it keeps a placeholder in its final position.
 // Switching "hide whitespace" recomputes from the contents in memory and keeps showing the
 // diff in the other mode until the new one is ready.
 import type { CommentThread } from '@azdiffs/azure-devops'
@@ -9,9 +9,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { messages } from '../../i18n/index.ts'
 import type { ComposerEntry } from '../pr-review/anchors.ts'
 import type { ChangedFile, ChangeSet } from './change-set.ts'
+import { computeFileDiff, type DiffJobResult } from './diff-compute.ts'
 import {
   buildDiffItem,
-  buildFileDiff,
   type CommentFilter,
   type DiffItem,
   diffStats,
@@ -23,17 +23,21 @@ import {
 } from './diff-items.ts'
 import type { FileSides } from './use-file-contents.ts'
 
-/** Main-thread time one slice of diff computation may take. */
-const SLICE_BUDGET_MS = 8
+/** Diffs waiting in the workers at once. */
+const IN_FLIGHT = 4
 
-interface Parsed {
-  id: number
+/** The inputs of one file's diff. */
+interface Job {
   old: SideContent
   new: SideContent
-  fileDiff: FileDiffMetadata | null
-  error: string | null
   /** Computed with whitespace-only changes left out. */
   hidden: boolean
+}
+
+interface Parsed extends Job {
+  id: number
+  fileDiff: FileDiffMetadata | null
+  error: string | null
   /** Hidden, and every change between the two (different) texts was whitespace. */
   whitespaceOnly: boolean
 }
@@ -118,6 +122,11 @@ export function useDiffItems({
   showWhitespaceFor?: ReadonlySet<string>
 }): DiffItems {
   const parsed = useRef(new Map<string, Parsed>())
+  /** Diffs being computed now, by path. */
+  const running = useRef(new Map<string, Job>())
+  /** Starts the next waiting diffs (the latest effect's queue). */
+  const startNext = useRef<() => void>(() => {})
+  const revisionTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const versions = useRef(new Map<string, { signature: string; item: DiffItem }>())
   const nextId = useRef(1)
   const [parseRevision, setParseRevision] = useState(0)
@@ -127,9 +136,11 @@ export function useDiffItems({
   if (changeSetRef.current !== changeSet) {
     changeSetRef.current = changeSet
     parsed.current = new Map()
+    running.current = new Map()
   }
 
-  // Compute diffs whose two sides have arrived, a time-boxed slice at a time.
+  // Compute diffs whose two sides have arrived, in the diff workers, the files on screen
+  // first. Only a few wait in the workers at once, so a scroll can still reorder the rest.
   useEffect(() => {
     if (changeSet === null) return
     const baseCommit = changeSet.baseCommit
@@ -137,16 +148,16 @@ export function useDiffItems({
     // Binary, added and deleted files look the same in both modes: a toggle skips them.
     const hideIn = (file: ChangedFile, state: FileSides) =>
       hideWhitespace && !showWhitespaceFor.has(file.path) && hasTwoTexts(file, state)
+    const sameJob = (job: Job | undefined, state: FileSides, hidden: boolean) =>
+      job !== undefined && job.old === state.old && job.new === state.new && job.hidden === hidden
     const todo = changeSet.files
       .filter((file) => {
         const state = sides.get(file.path)
         if (state === undefined || !isReady(state.old) || !isReady(state.new)) return false
-        const done = parsed.current.get(file.path)
+        const hidden = hideIn(file, state)
         return (
-          done === undefined ||
-          done.old !== state.old ||
-          done.new !== state.new ||
-          done.hidden !== hideIn(file, state)
+          !sameJob(parsed.current.get(file.path), state, hidden) &&
+          !sameJob(running.current.get(file.path), state, hidden)
         )
       })
       .sort((a, b) => {
@@ -156,51 +167,59 @@ export function useDiffItems({
         return (order.get(a.path) ?? 0) - (order.get(b.path) ?? 0)
       })
     if (todo.length === 0) return
-    let cancelled = false
-    let timer: ReturnType<typeof setTimeout> | null = null
-    const slice = () => {
-      const deadline = performance.now() + SLICE_BUDGET_MS
-      let changed = false
-      while (todo.length > 0 && performance.now() < deadline) {
+    let active = true
+    const start = () => {
+      while (active && todo.length > 0 && running.current.size < IN_FLIGHT) {
         const file = todo.shift() as ChangedFile
         const state = sides.get(file.path)
         if (state === undefined) continue
-        let fileDiff: FileDiffMetadata | null = null
-        let error: string | null = null
-        const hidden = hideIn(file, state)
-        if (fileNotice(state.old, state.new) === null) {
-          try {
-            fileDiff = buildFileDiff(file, state.old, state.new, baseCommit, {
-              hideWhitespace: hidden,
-            })
-          } catch (cause) {
-            error = cause instanceof Error ? cause.message : messages().files.errors.diffFailed
+        const job: Job = { old: state.old, new: state.new, hidden: hideIn(file, state) }
+        const jobs = running.current
+        const results = parsed.current
+        jobs.set(file.path, job)
+        const work: Promise<DiffJobResult> =
+          fileNotice(state.old, state.new) === null
+            ? computeFileDiff({ file, ...job, hideWhitespace: job.hidden, baseCommit })
+            : Promise.resolve({ ok: true, fileDiff: null })
+        void work.then((result) => {
+          // A newer job for this file, or another comparison, replaced this one.
+          if (jobs.get(file.path) !== job || parsed.current !== results) return
+          jobs.delete(file.path)
+          const fileDiff = result.ok ? result.fileDiff : null
+          results.set(file.path, {
+            id: nextId.current++,
+            ...job,
+            fileDiff,
+            error: result.ok ? null : (result.message ?? messages().files.errors.diffFailed),
+            whitespaceOnly:
+              job.hidden &&
+              fileDiff !== null &&
+              fileDiff.hunks.length === 0 &&
+              textOf(job.old) !== textOf(job.new),
+          })
+          // Arrivals within a frame become one render.
+          if (revisionTimer.current === null) {
+            revisionTimer.current = setTimeout(() => {
+              revisionTimer.current = null
+              setParseRevision((revision) => revision + 1)
+            }, 16)
           }
-        }
-        parsed.current.set(file.path, {
-          id: nextId.current++,
-          old: state.old,
-          new: state.new,
-          fileDiff,
-          error,
-          hidden,
-          whitespaceOnly:
-            hidden &&
-            fileDiff !== null &&
-            fileDiff.hunks.length === 0 &&
-            textOf(state.old) !== textOf(state.new),
+          startNext.current()
         })
-        changed = true
       }
-      if (changed && !cancelled) setParseRevision((revision) => revision + 1)
-      if (todo.length > 0 && !cancelled) timer = setTimeout(slice, 0)
     }
-    timer = setTimeout(slice, 0)
+    startNext.current = start
+    start()
     return () => {
-      cancelled = true
-      if (timer !== null) clearTimeout(timer)
+      active = false
     }
   }, [changeSet, sides, priority, hideWhitespace, showWhitespaceFor])
+  useEffect(
+    () => () => {
+      if (revisionTimer.current !== null) clearTimeout(revisionTimer.current)
+    },
+    [],
+  )
 
   const grouped = useMemo(() => threadsByPath(threads ?? []), [threads])
   const composersByPath = useMemo(() => {

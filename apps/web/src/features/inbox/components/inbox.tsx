@@ -130,7 +130,7 @@ function Inbox({
           stretch={true}
         />
       </div>
-      <div className="azd-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto px-2 pb-3">
+      <div className="azd-scrollbar relative min-h-0 flex-1 space-y-3 overflow-y-auto px-2 pb-3">
         {organizations.map((organization) => (
           <OrganizationInbox
             key={organization.name}

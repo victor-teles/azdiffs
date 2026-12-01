@@ -40,6 +40,8 @@ export interface ChoicesState {
 
 export type ChoiceAction =
   | { type: 'decide'; region: number; decision: Decision }
+  /** One decision for several regions (every conflict left), undone in one step. */
+  | { type: 'decide-many'; regions: readonly number[]; decision: Decision }
   | { type: 'toggle-line'; region: number; side: Side; index: number }
   | { type: 'whole-file'; side: Side | null }
   | { type: 'edit-file'; lines: string[] | null }
@@ -71,6 +73,16 @@ export function reduce(state: ChoicesState, action: ChoiceAction): ChoicesState 
         fileEdit: null,
         auto: without(current.auto, action.region),
       })
+    case 'decide-many': {
+      if (action.regions.length === 0) return state
+      const decisions = { ...current.decisions }
+      const auto = { ...current.auto }
+      for (const region of action.regions) {
+        decisions[region] = action.decision
+        delete auto[region]
+      }
+      return step(state, { decisions, wholeFile: null, fileEdit: null, auto })
+    }
     case 'fill': {
       if (action.fills.length === 0) return state
       const decisions = { ...current.decisions }

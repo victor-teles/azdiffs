@@ -4,8 +4,9 @@
 // conflict region the per-branch edits ("hunks") are kept, so the page can show what each
 // branch changed, combine edits that touch different lines, and build a result from lines
 // picked on either side.
-import { diffArrays, diffWordsWithSpace } from 'diff'
+import { diffWordsWithSpace } from 'diff'
 import { messages } from '../../i18n/index.ts'
+import { lineDiff } from './line-diff.ts'
 
 export type Side = 'source' | 'target'
 
@@ -47,7 +48,7 @@ function matches(base: readonly string[], next: readonly string[]): number[] {
   const baseToNext: number[] = new Array(base.length).fill(-1)
   let b = 0
   let n = 0
-  for (const change of diffArrays(base as string[], next as string[])) {
+  for (const change of lineDiff(base, next)) {
     const count = change.count ?? change.value.length
     if (change.added) n += count
     else if (change.removed) b += count
@@ -65,7 +66,7 @@ export function hunksOf(base: readonly string[], next: readonly string[]): Hunk[
   const hunks: Hunk[] = []
   let b = 0
   let current: Hunk | null = null
-  for (const change of diffArrays(base as string[], next as string[])) {
+  for (const change of lineDiff(base, next)) {
     const count = change.count ?? change.value.length
     if (!change.added && !change.removed) {
       if (current !== null) hunks.push(current)
@@ -195,7 +196,7 @@ export function merge2(source: readonly string[], target: readonly string[]): Re
     pendingSource = []
     pendingTarget = []
   }
-  for (const change of diffArrays(source as string[], target as string[])) {
+  for (const change of lineDiff(source, target)) {
     const lines = change.value as string[]
     if (change.removed || change.added) {
       if (pendingSource.length === 0 && pendingTarget.length === 0) pendingStart = targetLine

@@ -18,6 +18,9 @@ export const CONFLICT_BLOB_IDS = {
   notesBase: blobId('e1'),
   notesTarget: blobId('e3'),
   renamed: blobId('f1'),
+  lockBase: blobId('1a'),
+  lockSource: blobId('1b'),
+  lockTarget: blobId('1c'),
   logoBase: blobId('0a'),
   logoSource: blobId('0b'),
   logoTarget: blobId('0c'),
@@ -74,7 +77,55 @@ export const WINDOWS = {
   target: lines(['line one', 'welcome_message=Hello from dev', 'line three'], '\r\n'),
 }
 
+/** A lockfile-shaped file: one entry per package with its version. */
+const lockfile = (packages: number, version: (index: number) => string) => {
+  const entries = Array.from({ length: packages }, (_, index) => [
+    `    "node_modules/fixture-${index}": {`,
+    `      "version": "${version(index)}",`,
+    `      "resolved": "https://registry.example.test/fixture-${index}-${version(index)}.tgz"`,
+    '    },',
+  ]).flat()
+  return lines(['{', '  "packages": {', ...entries, '  }', '}'])
+}
+
+/**
+ * package-lock.json changed on both sides: the feature bumps every 7th package, main every 7th
+ * and every 11th, so each 7th package is a conflict of its own. 600 packages: 86 conflicts,
+ * more than the editor draws at first, in a file large enough for the anchored line diff.
+ */
+export const LOCKFILE = {
+  conflicts: Math.ceil(600 / 7),
+  base: lockfile(600, () => '1.0.0'),
+  source: lockfile(600, (index) => (index % 7 === 0 ? '2.0.0' : '1.0.0')),
+  target: lockfile(600, (index) => (index % 7 === 0 || index % 11 === 0 ? '3.0.0' : '1.0.0')),
+}
+
+/** A lockfile conflict (not in `conflicts()`: tests add it on their own). */
+export function lockfileConflict(
+  conflictId: number,
+  path: string,
+  source: string,
+  target: string,
+): Record<string, unknown> {
+  return {
+    conflictId,
+    conflictPath: path,
+    conflictType: 'editEdit',
+    mergeBaseCommit: { commitId: 'c'.repeat(40) },
+    mergeSourceCommit: { commitId: source },
+    mergeTargetCommit: { commitId: target },
+    mergeOrigin: {},
+    resolution: {},
+    baseBlob: blob(CONFLICT_BLOB_IDS.lockBase),
+    sourceBlob: blob(CONFLICT_BLOB_IDS.lockSource),
+    targetBlob: blob(CONFLICT_BLOB_IDS.lockTarget),
+  }
+}
+
 export const CONFLICT_BLOBS: Readonly<Record<string, string | Uint8Array>> = {
+  [CONFLICT_BLOB_IDS.lockBase]: LOCKFILE.base,
+  [CONFLICT_BLOB_IDS.lockSource]: LOCKFILE.source,
+  [CONFLICT_BLOB_IDS.lockTarget]: LOCKFILE.target,
   [CONFLICT_BLOB_IDS.settingsBase]: SETTINGS.base,
   [CONFLICT_BLOB_IDS.settingsSource]: SETTINGS.source,
   [CONFLICT_BLOB_IDS.settingsTarget]: SETTINGS.target,

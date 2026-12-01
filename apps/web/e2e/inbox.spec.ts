@@ -2,7 +2,7 @@
 // organizations (one with a default project), both lists with counts, filtering, the
 // capped per-project fallback, `/{org}`, and Cmd/Ctrl+K.
 import type { Page } from '@playwright/test'
-import { SECOND_ORGANIZATION, SECOND_PROJECT } from './fixtures/inbox.ts'
+import { listItem, SECOND_ORGANIZATION, SECOND_PROJECT } from './fixtures/inbox.ts'
 import { FIXTURE, FIXTURE_USER } from './support/mock-azure-devops.ts'
 import { expect, test, withKey } from './support/test.ts'
 
@@ -107,6 +107,41 @@ test('the inbox lists To review and Created by me for both saved organizations; 
   await expect(
     page.getByRole('heading', { level: 1, name: new RegExp(FIXTURE.title) }),
   ).toBeVisible()
+  expect(problems.list).toEqual([])
+})
+
+test('a long inbox scrolls inside the sidebar: the page itself never scrolls', async ({
+  page,
+  problems,
+  azureDevOps,
+}) => {
+  const many = Array.from({ length: 60 }, (_, index) =>
+    listItem({
+      id: 5000 + index,
+      title: `Generated pull request ${index}`,
+      project: 'Fixture Project',
+      repository: 'fixture-repo',
+      author: { id: '00000000-0000-4000-8000-0000000000e9', displayName: 'Lin Author' },
+      reviewers: [{ ...FIXTURE_USER, vote: index % 3 === 0 ? 10 : 0 }],
+      created: '2026-11-18T09:00:00Z',
+      isDraft: index % 5 === 0,
+    }),
+  )
+  azureDevOps.state.inbox[FIXTURE.organization]?.push(...many)
+  const pageHeights = () =>
+    page.evaluate(() => {
+      const root = document.scrollingElement as Element
+      return { scroll: root.scrollHeight, client: root.clientHeight }
+    })
+  for (const path of ['/', PR_PATH]) {
+    await page.goto(withKey(path))
+    await expect(page.getByTestId('inbox-row').nth(60)).toBeAttached()
+    // Each row's visually hidden state label stays inside the sidebar's scroll box.
+    const { scroll, client } = await pageHeights()
+    expect(scroll).toBe(client)
+    await page.getByTestId('inbox-row').last().scrollIntoViewIfNeeded()
+    expect(await page.evaluate(() => document.scrollingElement?.scrollTop)).toBe(0)
+  }
   expect(problems.list).toEqual([])
 })
 
