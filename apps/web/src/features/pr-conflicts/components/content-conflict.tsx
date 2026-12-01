@@ -2,9 +2,9 @@
 // (Plan 013). Choices live in a reducer, are saved as a browser draft on every change, and
 // reach Azure DevOps only through Mark resolved (one PATCH).
 import type { ConflictResolution, ContentConflict } from '@azdiffs/azure-devops'
-import { diffArrays } from 'diff'
 import {
   createRef,
+  memo,
   type RefObject,
   useEffect,
   useId,
@@ -32,6 +32,7 @@ import {
   regionResult,
 } from '../choices.ts'
 import { type ConflictDraftStore, fromDraft, toDraft } from '../drafts.ts'
+import { lineDiff } from '../line-diff.ts'
 import {
   type ConflictRegion,
   conflictRegions,
@@ -277,6 +278,33 @@ export function ContentConflictEditor({
     />
   )
 
+  /** Every conflict left gets one side, in one undo step; then on to Mark resolved. */
+  const decideRest = (side: Side) => {
+    dispatch({ type: 'decide-many', regions: result.undecided, decision: { kind: side } })
+    setExpanded(new Set())
+    window.setTimeout(() => markRef.current?.focus(), 0)
+  }
+  const restMenu =
+    choices.wholeFile === null && choices.fileEdit === null && result.undecided.length > 1 ? (
+      <MenuButton
+        label={words.allLeft}
+        entries={[
+          { kind: 'heading', label: words.allLeftHeading },
+          ...(['source', 'target'] as const).map((side) => ({
+            label: words.restWith(names.short[side], result.undecided.length),
+            onSelect: () => decideRest(side),
+            testId: `decide-rest-${side}`,
+          })),
+        ]}
+        trigger={(props) => (
+          <button type="button" {...props} ref={props.ref} className={GHOST_BUTTON}>
+            {words.allLeft}
+            <ChevronDownIcon className="size-3.5" />
+          </button>
+        )}
+      />
+    ) : null
+
   const progress =
     conflicts.length === 0 ? words.clean : words.progress(conflicts.length, decidedCount)
 
@@ -299,6 +327,7 @@ export function ContentConflictEditor({
               {t.conflicts.fill.one(fills.length)}
             </button>
           )}
+          {restMenu}
           {wholeFileMenu}
           <button
             type="button"
@@ -399,26 +428,7 @@ export function ContentConflictEditor({
   )
 }
 
-function Regions({
-  regions,
-  conflicts,
-  choices,
-  names,
-  active,
-  expanded,
-  original,
-  editing,
-  headerRef,
-  onFocus,
-  onDecide,
-  onToggleLine,
-  onUndo,
-  onToggleOriginal,
-  onExpand,
-  onEdit,
-  onEditDone,
-  autoMark,
-}: {
+interface RegionsProps {
   regions: readonly Region[]
   conflicts: readonly ConflictRegion[]
   choices: ChoicesState
@@ -437,15 +447,87 @@ function Regions({
   onEdit(index: number): void
   onEditDone(): void
   autoMark(index: number): string | undefined
-}) {
+}
+
+/** Region callbacks that never change identity, so an unchanged region skips rendering. */
+type RegionHandlers = Pick<
+  RegionsProps,
+  | 'onFocus'
+  | 'onDecide'
+  | 'onToggleLine'
+  | 'onUndo'
+  | 'onToggleOriginal'
+  | 'onExpand'
+  | 'onEdit'
+  | 'onEditDone'
+>
+
+/**
+ * Past this many conflicts (a lockfile), regions off screen skip layout and paint until they
+ * scroll into view.
+ */
+const LAZY_PAINT_CONFLICTS = 40
+
+/** Conflicts drawn at first in a large file; more follow as the reviewer scrolls or moves on. */
+const BATCH = 80
+
+function Regions(props: RegionsProps) {
+  const { regions, conflicts, choices, names, active, expanded, original, editing } = props
+  const words = useT().conflicts.content
+  const [limit, setLimit] = useState(BATCH)
+  // The conflict keys act on is always drawn, with some after it.
+  const shownConflicts = Math.min(conflicts.length, Math.max(limit, active + BATCH / 2))
+  const cut = useMemo(() => {
+    if (shownConflicts >= conflicts.length) return regions.length
+    const end = regions.findIndex(
+      (region) => region.kind === 'conflict' && region.index >= shownConflicts,
+    )
+    return end === -1 ? regions.length : end
+  }, [regions, conflicts.length, shownConflicts])
+  const more = useRef<HTMLButtonElement>(null)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: observed again after each batch, so a button still in view loads the next one.
+  useEffect(() => {
+    const button = more.current
+    if (button === null || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setLimit((value) => value + BATCH)
+      },
+      { rootMargin: '800px 0px' },
+    )
+    observer.observe(button)
+    return () => observer.disconnect()
+  }, [cut])
+  const latest = useRef<RegionHandlers>(props)
+  latest.current = props
+  const handlers = useMemo<RegionHandlers>(
+    () => ({
+      onFocus: (index) => latest.current.onFocus(index),
+      onDecide: (region, decision) => latest.current.onDecide(region, decision),
+      onToggleLine: (region, side, index) => latest.current.onToggleLine(region, side, index),
+      onUndo: () => latest.current.onUndo(),
+      onToggleOriginal: (index) => latest.current.onToggleOriginal(index),
+      onExpand: (index) => latest.current.onExpand(index),
+      onEdit: (index) => latest.current.onEdit(index),
+      onEditDone: () => latest.current.onEditDone(),
+    }),
+    [],
+  )
+  const lazy = conflicts.length > LAZY_PAINT_CONFLICTS
+  const canUndo = choices.history.length > 0
   return (
     <div className="@container">
-      {regions.map((region, position) =>
+      {regions.slice(0, cut).map((region, position) =>
         region.kind === 'clean' ? (
-          // biome-ignore lint/suspicious/noArrayIndexKey: regions of an immutable file.
-          <CleanRegionView key={`clean-${position}`} region={region} names={names} />
+          <CleanRegionView
+            // biome-ignore lint/suspicious/noArrayIndexKey: regions of an immutable file.
+            key={`clean-${position}`}
+            region={region}
+            names={names}
+            lazy={lazy}
+          />
         ) : (
-          <RegionView
+          <ConflictRegionItem
             key={`conflict-${region.index}`}
             region={region}
             count={conflicts.length}
@@ -457,37 +539,85 @@ function Regions({
               active === region.index ||
               choices.current.auto?.[region.index] !== undefined
             }
-            auto={autoMark(region.index)}
+            auto={props.autoMark(region.index)}
             showOriginal={original.has(region.index)}
             editing={editing === region.index}
-            canUndo={choices.history.length > 0}
-            headerRef={headerRef(region.index)}
-            intents={{
-              decide: (decision) => onDecide(region.index, decision),
-              toggleLine: (side, index) => onToggleLine(region.index, side, index),
-              focus: () => onFocus(region.index),
-              undo: onUndo,
-            }}
-            onToggleOriginal={() => onToggleOriginal(region.index)}
-            onExpand={() => onExpand(region.index)}
-            onEdit={() => onEdit(region.index)}
-            onEditDone={onEditDone}
+            canUndo={canUndo}
+            headerRef={props.headerRef(region.index)}
+            handlers={handlers}
+            lazy={lazy}
           />
         ),
+      )}
+      {cut < regions.length && (
+        <p className="flex items-center gap-3 px-3.5 py-3 text-xs text-muted">
+          {words.showMore(shownConflicts, conflicts.length)}
+          <button
+            ref={more}
+            type="button"
+            onClick={() => setLimit((value) => value + BATCH)}
+            className={GHOST_BUTTON}
+            data-testid="show-more-conflicts"
+          >
+            {words.showMoreButton}
+          </button>
+        </p>
       )}
     </div>
   )
 }
 
+/** Lets the browser skip an off-screen block (its size is remembered once drawn). */
+const LAZY_PAINT = '[content-visibility:auto] [contain-intrinsic-size:auto_9rem]'
+
+const ConflictRegionItem = memo(function ConflictRegionItem({
+  region,
+  handlers,
+  lazy,
+  ...rest
+}: Omit<
+  Parameters<typeof RegionView>[0],
+  'intents' | 'onToggleOriginal' | 'onExpand' | 'onEdit' | 'onEditDone'
+> & {
+  handlers: RegionHandlers
+  lazy: boolean
+}) {
+  const index = region.index
+  const intents = useMemo(
+    () => ({
+      decide: (decision: Decision) => handlers.onDecide(index, decision),
+      toggleLine: (side: Side, line: number) => handlers.onToggleLine(index, side, line),
+      focus: () => handlers.onFocus(index),
+      undo: handlers.onUndo,
+    }),
+    [handlers, index],
+  )
+  const view = (
+    <RegionView
+      {...rest}
+      region={region}
+      intents={intents}
+      onToggleOriginal={() => handlers.onToggleOriginal(index)}
+      onExpand={() => handlers.onExpand(index)}
+      onEdit={() => handlers.onEdit(index)}
+      onEditDone={handlers.onEditDone}
+    />
+  )
+  // The active region is always drawn: keys and focus land on it.
+  return lazy && !rest.active ? <div className={LAZY_PAINT}>{view}</div> : view
+})
+
 const CONTEXT_LINES = 3
 
 /** Lines nobody changed (collapsed beyond a few), or a one-sided change shown with its branch. */
-function CleanRegionView({
+const CleanRegionView = memo(function CleanRegionView({
   region,
   names,
+  lazy,
 }: {
   region: Extract<Region, { kind: 'clean' }>
   names: BranchNames
+  lazy: boolean
 }) {
   const words = useT().conflicts.content
   const [open, setOpen] = useState(false)
@@ -496,7 +626,10 @@ function CleanRegionView({
     const first = region.baseLine
     const count = region.lines.length
     return (
-      <div className="border-b border-border" data-testid="clean-change">
+      <div
+        className={`border-b border-border ${lazy ? LAZY_PAINT : ''}`}
+        data-testid="clean-change"
+      >
         <p className="flex flex-wrap items-center gap-x-2 px-3.5 pt-1.5 pb-1 text-xs text-muted">
           <span className="text-added" aria-hidden="true">
             ✓
@@ -522,7 +655,7 @@ function CleanRegionView({
   const lines = region.lines
   if (lines.length <= CONTEXT_LINES || open) {
     return (
-      <div className="border-b border-border bg-code py-0.5">
+      <div className={`border-b border-border bg-code py-0.5 ${lazy ? LAZY_PAINT : ''}`}>
         {lines.map((text, index) => (
           <CodeRow
             // biome-ignore lint/suspicious/noArrayIndexKey: lines of an immutable region.
@@ -547,7 +680,7 @@ function CleanRegionView({
       <span className="sr-only">{words.showThem}</span>
     </button>
   )
-}
+})
 
 function WholeFileNote({
   side,
@@ -694,9 +827,9 @@ function ReviewDiff({
 }) {
   const words = useT().conflicts.content
   const rows: { kind: 'same' | 'removed' | 'added'; text: string }[] = []
-  for (const change of diffArrays(target as string[], result as string[])) {
+  for (const change of lineDiff(target, result)) {
     const kind = change.added ? 'added' : change.removed ? 'removed' : 'same'
-    for (const text of change.value as string[]) rows.push({ kind, text })
+    for (const text of change.value) rows.push({ kind, text })
   }
   const changed = rows.some((row) => row.kind !== 'same')
   return (

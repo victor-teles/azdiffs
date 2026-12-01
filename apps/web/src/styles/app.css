@@ -111,6 +111,17 @@
     height: 100%;
   }
 
+  /*
+   * Every page is a full-height frame whose panes scroll by themselves; the document never
+   * does. An absolutely positioned element with no positioned ancestor (a visually hidden
+   * label in a long list) would otherwise be placed against the page and stretch it, so the
+   * whole app could scroll out of view. `clip` also keeps scrollIntoView from scrolling it.
+   */
+  #app {
+    position: relative;
+    overflow: clip;
+  }
+
   body {
     background: var(--color-canvas);
     color: var(--color-fg);

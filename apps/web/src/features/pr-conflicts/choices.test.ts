@@ -37,6 +37,23 @@ describe('choices', () => {
     expect(isComplete(conflicts, EMPTY_CHOICES)).toBe(false)
   })
 
+  test('one side for every conflict left: one step, undone at once, earlier choices kept', () => {
+    const first = run({ type: 'decide', region: 0, decision: { kind: 'target' } })
+    const all = reduce(first, {
+      type: 'decide-many',
+      regions: fileResult(regions, first.current, SIDES).undecided,
+      decision: { kind: 'source' },
+    })
+    expect(all.current.decisions).toEqual({ 0: { kind: 'target' }, 1: { kind: 'source' } })
+    expect(isComplete(conflicts, all.current)).toBe(true)
+    expect(all.history).toHaveLength(2)
+    expect(reduce(all, { type: 'undo' }).current).toEqual(first.current)
+    // Nothing left: nothing changes, and no undo step is added.
+    expect(reduce(all, { type: 'decide-many', regions: [], decision: { kind: 'target' } })).toBe(
+      all,
+    )
+  })
+
   test('deciding every region completes the file, with each line keeping its origin', () => {
     const state = run(
       { type: 'decide', region: 0, decision: { kind: 'combine' } },

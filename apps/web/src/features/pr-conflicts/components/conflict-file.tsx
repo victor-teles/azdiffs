@@ -14,6 +14,7 @@ import { ExternalLink } from '../../../components/external-link.tsx'
 import { GHOST_BUTTON, SECONDARY_BUTTON } from '../../../components/ui/controls.tsx'
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon } from '../../../components/ui/icons.tsx'
 import { type Locale, useLocale, useT } from '../../../i18n/index.ts'
+import { isGeneratedFile } from '../../pr-files/generated-files.ts'
 import type { FilesScope } from '../../pr-files/queries.ts'
 import type { PullRequestLocation } from '../../pull-request/queries.ts'
 import type { ConflictDraftStore } from '../drafts.ts'
@@ -126,6 +127,8 @@ function ContentFile({
   ])
   const failed = [base, source, target].find((query) => query.isError)
   const sides = textSides(conflict, base.data, source.data, target.data)
+  // A lockfile opens on "use one side, then regenerate", unless choices were already started.
+  const [perConflict, setPerConflict] = useState(() => store.read(conflict.path) !== null)
   if (failed !== undefined) {
     return (
       <FileCard
@@ -172,6 +175,17 @@ function ContentFile({
           ))}
         </div>
       </FileCard>
+    )
+  }
+  if (!('reason' in sides) && isGeneratedFile(conflict.path) && !perConflict) {
+    return (
+      <GeneratedFile
+        conflict={conflict}
+        names={names}
+        save={save}
+        footer={footer}
+        onPerConflict={() => setPerConflict(true)}
+      />
     )
   }
   if ('reason' in sides) {
@@ -428,6 +442,97 @@ function RenameFile({
       <div className="space-y-1 px-3.5 pb-3.5" data-testid="rename-note">
         <p className="text-xs text-muted">{words.renameWarning}</p>
         <Preview lines={lines} />
+      </div>
+    </FileCard>
+  )
+}
+
+/** The command that regenerates a lockfile, by file name (lowercase). */
+const REGENERATE: Readonly<Record<string, string>> = {
+  'package-lock.json': 'npm install',
+  'npm-shrinkwrap.json': 'npm install',
+  'yarn.lock': 'yarn install',
+  'pnpm-lock.yaml': 'pnpm install',
+  'bun.lock': 'bun install',
+  'bun.lockb': 'bun install',
+  'gemfile.lock': 'bundle install',
+  'composer.lock': 'composer update --lock',
+  'packages.lock.json': 'dotnet restore --force-evaluate',
+}
+
+/**
+ * A lockfile or another generated file: its conflicts are not worth deciding one by one. The
+ * real fix is regenerating it on the source branch (a resolution here never changes that
+ * branch); taking one side's file as it is stays possible, and so does the region editor.
+ */
+function GeneratedFile({
+  conflict,
+  names,
+  save,
+  footer,
+  onPerConflict,
+}: {
+  conflict: ContentConflict
+  names: BranchNames
+  save: SaveControl
+  footer: FooterProps
+  onPerConflict(): void
+}) {
+  const words = useT().conflicts.file
+  const [choice, setChoice] = useState<Side | null>(null)
+  const name = fileName(conflict.path).name
+  const command = REGENERATE[name.toLowerCase()]
+  const mono = (text: string) => <span className="font-mono text-fg">{text}</span>
+  const cards: ChoiceCard[] = [
+    {
+      value: 'source',
+      title: words.takeFile(names.short.source),
+      chip: <BranchChip side="source" names={names} short={true} />,
+      detail: words.keepSourceDetail(names.short.target),
+    },
+    {
+      value: 'target',
+      title: words.takeFile(names.short.target),
+      chip: <BranchChip side="target" names={names} short={true} />,
+      detail: words.keepTargetDetail(names.short.source),
+    },
+  ]
+  const mark = () => {
+    if (choice === null) return
+    save.run(choice === 'source' ? { kind: 'takeSource' } : { kind: 'takeTarget' })
+  }
+  useMarkShortcut(mark)
+  return (
+    <FileCard
+      conflict={conflict}
+      names={names}
+      save={save}
+      blockedReason={choice === null ? words.chooseOne : null}
+      onMarkResolved={mark}
+      footer={{ ...footer, regionKeys: false }}
+      tools={
+        <button
+          type="button"
+          onClick={onPerConflict}
+          className={GHOST_BUTTON}
+          data-testid="generated-per-conflict"
+        >
+          {words.perConflict}
+        </button>
+      }
+    >
+      <div data-testid="generated-file">
+        <div className="space-y-1.5 px-3.5 pt-3 text-[13px]">
+          <p className="text-fg">{words.generated(mono(name))}</p>
+          <p className="text-fg">
+            {command === undefined
+              ? words.regenerateAny(mono(names.target), mono(names.source))
+              : words.regenerate(mono(command), mono(names.target), mono(names.source))}
+          </p>
+          <p className="pt-2 text-muted">{words.keepOne}</p>
+        </div>
+        <ChoiceCards label={words.whichVersion} cards={cards} value={choice} onChange={setChoice} />
+        <p className="px-3.5 pb-3.5 text-xs text-muted">{words.afterKeep(mono(names.target))}</p>
       </div>
     </FileCard>
   )
