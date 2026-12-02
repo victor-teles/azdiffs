@@ -30,7 +30,13 @@ import { AppFrame, PageMessage } from '../../../app/shell.tsx'
 import { IconButton, LineCounts } from '../../../components/ui/controls.tsx'
 import { ConflictIcon, SearchIcon, SidebarIcon } from '../../../components/ui/icons.tsx'
 import { useT } from '../../../i18n/index.ts'
-import { DIFF_THEME, DIFF_UNSAFE_CSS } from '../../../lib/diffs/worker-pool.tsx'
+import { useColorSchemeMode } from '../../../lib/color-scheme.ts'
+import {
+  setSyntaxTheme,
+  useSyntaxTheme,
+  useSyntaxThemeProblem,
+} from '../../../lib/diffs/syntax-theme-store.ts'
+import { CODE_VIEW_CSS, codeBackgroundStyle, themesFor } from '../../../lib/diffs/syntax-themes.ts'
 import { useConflicts } from '../../pr-conflicts/queries.ts'
 import type { ComposerAnchor } from '../../pr-review/anchors.ts'
 import {
@@ -229,6 +235,9 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
   const changeSetData = source.kind === 'commit' ? source.changeSet : changeSet.data
   const contents = useFileContents(scope, changeSetData ?? null)
   const view = useViewState()
+  const syntaxTheme = useSyntaxTheme()
+  const syntaxThemeProblem = useSyntaxThemeProblem()
+  const colorMode = useColorSchemeMode()
 
   const viewedStore = useMemo(
     () =>
@@ -610,12 +619,12 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
     () => ({
       diffStyle: view.diffStyle,
       overflow: view.overflow,
-      theme: DIFF_THEME,
+      theme: syntaxTheme,
       themeType: 'system',
       stickyHeaders: true,
       itemMetrics: { diffHeaderHeight: FILE_HEADER_HEIGHT },
       layout: { paddingTop: 16, paddingBottom: 64, gap: 12 },
-      unsafeCSS: DIFF_UNSAFE_CSS,
+      unsafeCSS: CODE_VIEW_CSS,
       hunkSeparators: 'line-info',
       collapsedContextThreshold: COLLAPSED_CONTEXT_THRESHOLD,
       lineDiffType: 'word-alt',
@@ -640,7 +649,7 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
             },
           }),
     }),
-    [view.diffStyle, view.overflow, readOnly],
+    [view.diffStyle, view.overflow, readOnly, syntaxTheme],
   )
 
   const totals = useMemo(
@@ -751,7 +760,7 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
         options={options}
         onScroll={onScroll}
         className="azd-code-view azd-scrollbar min-h-0 flex-1 overflow-auto px-5 focus:outline-none"
-        style={{ height: '100%' }}
+        style={{ height: '100%', ...codeBackgroundStyle(syntaxTheme, colorMode) }}
         renderCustomHeader={(item) => {
           const summary = summaries.get(item.id)
           if (summary === undefined) return null
@@ -889,6 +898,11 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
                 onSinceChange={source.kind === 'pull-request' ? source.onSinceChange : () => {}}
                 commentFilter={view.commentFilter}
                 onCommentFilterChange={(commentFilter) => updateViewState({ commentFilter })}
+                themes={themesFor(colorMode)}
+                theme={syntaxTheme[colorMode]}
+                themeMode={colorMode}
+                onThemeChange={(id) => setSyntaxTheme(colorMode, id)}
+                themeProblem={syntaxThemeProblem}
                 onShowHelp={() => setHelpOpen(true)}
               />
             </>

@@ -7,6 +7,10 @@ candidate becomes a numbered plan only after the owner picks it.
 Picked on 2026-11-29: A1 is [Plan 014](014-team-assigned-reviews.md), A3 is
 [Plan 015](015-ignore-whitespace.md), A2 is [Plan 016](016-pending-reviews.md).
 
+Picked on 2026-12-01: B1 without reviewers, plus work item links, is
+[Plan 020](020-edit-pull-request.md). Syntax themes, which this roadmap did not list, are
+[Plan 019](019-syntax-themes.md).
+
 **How sure this is.** The gaps in azdiffs were checked against the code. What Microsoft
 shipped was read from its roadmap and blog on 2026-11-29. The demand ranking is my
 judgment: the repository has no issues from users yet, and I could not read the vote

@@ -56,35 +56,35 @@ describe('mergeActions: one case per row of the state table', () => {
       {},
       [check('passed'), check('failed', false), check('running', false)],
       'complete',
-      ['set-auto-complete', 'abandon'],
+      ['set-auto-complete', 'mark-draft', 'abandon'],
     ],
     [
       'a blocking check failing → Set auto-complete',
       {},
       [check('failed'), check('passed')],
       'set-auto-complete',
-      ['abandon'],
+      ['mark-draft', 'abandon'],
     ],
     [
       'a blocking check pending → Set auto-complete',
       {},
       [check('pending')],
       'set-auto-complete',
-      ['abandon'],
+      ['mark-draft', 'abandon'],
     ],
     [
       'a blocking check running → Set auto-complete',
       {},
       [check('running')],
       'set-auto-complete',
-      ['abandon'],
+      ['mark-draft', 'abandon'],
     ],
     [
       'conflicts → Resolve conflicts',
       { mergeStatus: 'conflicts' },
       [],
       'resolve-conflicts',
-      ['abandon'],
+      ['mark-draft', 'abandon'],
     ],
     [
       'auto-complete already set → Cancel auto-complete',
@@ -95,7 +95,14 @@ describe('mergeActions: one case per row of the state table', () => {
     ],
     ['abandoned → Reactivate', { status: 'abandoned' }, [], 'reactivate', []],
     ['completed → none', { status: 'completed' }, [check('failed')], null, []],
-    ['draft → none, explained', { isDraft: true }, [], null, ['abandon']],
+    ['draft → Publish, explained', { isDraft: true }, [], 'publish', ['abandon']],
+    [
+      'a draft with failing checks → still Publish',
+      { isDraft: true },
+      [check('failed')],
+      'publish',
+      ['abandon'],
+    ],
   ]
   for (const [name, overrides, checks, primary, secondary] of cases) {
     test(name, () => {
@@ -140,6 +147,29 @@ describe('mergeActions: one case per row of the state table', () => {
         currentUserId: ME,
       }).explanation,
     ).toBe('Required checks: 1 failing, 1 not finished. Auto-complete merges once they pass.')
+  })
+
+  test('Mark as draft is never offered while auto-complete is set, nor once closed', () => {
+    for (const overrides of [
+      { autoCompleteSetBy: { id: ME, displayName: 'Me' } },
+      { status: 'completed' as const },
+      { status: 'abandoned' as const },
+      { isDraft: true },
+    ]) {
+      const actions = mergeActions({ pullRequest: pr(overrides), checks: [], currentUserId: ME })
+      expect([actions.primary, ...actions.secondary]).not.toContain('mark-draft')
+    }
+  })
+
+  test('the draft explanation says how to go on', () => {
+    const actions = mergeActions({
+      pullRequest: pr({ isDraft: true }),
+      checks: [],
+      currentUserId: ME,
+    })
+    expect(actions.explanation).toBe(
+      'This is a draft. Publish it to ask for reviews and complete it.',
+    )
   })
 
   test('the current user not being the author: actions are still offered', () => {

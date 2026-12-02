@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 import { createAzureDevOpsClient, type FetchLike } from './client.ts'
 import { AzureDevOpsError } from './errors.ts'
+import { addPullRequestLabel, removePullRequestLabel } from './labels.ts'
+import {
+  PULL_REQUEST_DESCRIPTION_LIMIT,
+  setPullRequestDraft,
+  updatePullRequestText,
+} from './pull-requests.ts'
 import { setVote, VOTES } from './reviewers.ts'
 import {
   createThread,
@@ -319,5 +325,112 @@ describe('setVote', () => {
     expect(calls).toHaveLength(1)
     expect(calls[0]?.body).toEqual({ vote: 0 })
     expect((error as AzureDevOpsError).kind).toBe('forbidden')
+  })
+})
+
+const RAW_PULL_REQUEST = {
+  pullRequestId: 7,
+  title: 'Fixture pull request',
+  status: 'active',
+  createdBy: { id: 'me-id', displayName: 'Ada Example' },
+  creationDate: '2026-11-20T10:00:00Z',
+  sourceRefName: 'refs/heads/feature',
+  targetRefName: 'refs/heads/main',
+  repository: { id: REPO, name: 'api', project: { id: 'pid', name: 'Big Project' } },
+}
+
+describe('updatePullRequestText', () => {
+  test('sends only the fields given, in one PATCH', async () => {
+    for (const fields of [
+      { title: 'New title' },
+      { description: 'New **text**' },
+      { title: 'Both', description: '' },
+    ]) {
+      const { client, calls } = fake(() => json({ ...RAW_PULL_REQUEST, ...fields }))
+      const answer = await updatePullRequestText(client, { ...SCOPE, ...fields })
+      expect(calls).toHaveLength(1)
+      expect(calls[0]?.method).toBe('PATCH')
+      expect(calls[0]?.url).toBe(`${PR}?api-version=7.1`)
+      expect(calls[0]?.body).toEqual(fields)
+      expect(answer?.title).toBe(fields.title ?? RAW_PULL_REQUEST.title)
+    }
+  })
+
+  test('refuses no field, a blank title and a description over the limit, sending nothing', async () => {
+    const { client, calls } = fake(() => json(RAW_PULL_REQUEST))
+    for (const fields of [
+      {},
+      { title: '   ' },
+      { description: 'x'.repeat(PULL_REQUEST_DESCRIPTION_LIMIT + 1) },
+    ]) {
+      await expect(updatePullRequestText(client, { ...SCOPE, ...fields })).rejects.toBeInstanceOf(
+        AzureDevOpsError,
+      )
+    }
+    expect(calls).toEqual([])
+    // Exactly at the limit is fine.
+    await updatePullRequestText(client, {
+      ...SCOPE,
+      description: 'x'.repeat(PULL_REQUEST_DESCRIPTION_LIMIT),
+    })
+    expect(calls).toHaveLength(1)
+  })
+
+  test('an answer that cannot be read is null: written, re-read it', async () => {
+    const { client } = fake(() => json({ unexpected: true }))
+    expect(await updatePullRequestText(client, { ...SCOPE, title: 'T' })).toBeNull()
+  })
+})
+
+describe('setPullRequestDraft', () => {
+  test('sends { isDraft } only', async () => {
+    for (const isDraft of [true, false]) {
+      const { client, calls } = fake(() => json({ ...RAW_PULL_REQUEST, isDraft }))
+      const answer = await setPullRequestDraft(client, { ...SCOPE, isDraft })
+      expect(calls.map((call) => [call.method, call.body])).toEqual([['PATCH', { isDraft }]])
+      expect(answer?.isDraft).toBe(isDraft)
+    }
+  })
+})
+
+describe('labels', () => {
+  test('add: one POST with the trimmed name', async () => {
+    const { client, calls } = fake(() =>
+      json({ id: 'label-id', name: 'needs review', active: true, url: 'https://x' }),
+    )
+    const label = await addPullRequestLabel(client, { ...SCOPE, name: ' needs review ' })
+    expect(calls).toEqual([
+      {
+        method: 'POST',
+        url: `${PR}/labels?api-version=7.1`,
+        body: { name: 'needs review' },
+        contentType: 'application/json',
+      },
+    ])
+    expect(label).toEqual({ id: 'label-id', name: 'needs review' })
+  })
+
+  test('remove: DELETE with the name as one encoded segment; an empty answer is fine', async () => {
+    for (const answer of [
+      () => new Response(null, { status: 204 }),
+      () => new Response('', { status: 200 }),
+    ]) {
+      const { client, calls } = fake(answer)
+      await removePullRequestLabel(client, { ...SCOPE, name: 'web/ui fix' })
+      expect(calls.map((call) => [call.method, call.url])).toEqual([
+        ['DELETE', `${PR}/labels/web%2Fui%20fix?api-version=7.1`],
+      ])
+    }
+  })
+
+  test('a blank name sends nothing', async () => {
+    const { client, calls } = fake(() => json({}))
+    await expect(addPullRequestLabel(client, { ...SCOPE, name: ' ' })).rejects.toBeInstanceOf(
+      AzureDevOpsError,
+    )
+    await expect(removePullRequestLabel(client, { ...SCOPE, name: '' })).rejects.toBeInstanceOf(
+      AzureDevOpsError,
+    )
+    expect(calls).toEqual([])
   })
 })

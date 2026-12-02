@@ -54,6 +54,15 @@ numbers. A thread on a hidden line is listed at the top of its file. The `+n −
 cards, in the tree and in the top bar follow the option; the Overview always counts every
 change. The choice is remembered by this browser for every pull request.
 
+## Syntax theme
+
+**View options → Syntax theme** colors the code in the Files tab and in commit diffs.
+Dark mode and light mode each keep their own theme, and the list shows the themes of the
+mode your system is in now. The Pierre themes come first and keep azdiffs' code
+background; every other theme (GitHub, Dracula, Nord, Solarized, and more) brings its own.
+File headers, comments and the rest of the page keep azdiffs' colors, and added and
+removed lines keep their green and red. The choice is remembered by this browser.
+
 ## Writing comments and suggestions
 
 Every comment box (new thread, reply, edit, pull request comment) has a toolbar in its Write
@@ -114,15 +123,15 @@ the page never loads it.
 
 The **Merge** section of the Overview offers what the pull request's state allows:
 
-| State                                              | Primary action                         | Also offered               |
-| -------------------------------------------------- | -------------------------------------- | -------------------------- |
-| No conflicts, no required check failing or running | **Complete**                           | Set auto-complete, Abandon |
-| A required check failing, running or waiting       | **Set auto-complete**                  | Abandon                    |
-| Conflicts                                          | **Resolve conflicts** (opens the tab)  | Abandon                    |
-| Auto-complete already set (says by whom)           | **Cancel auto-complete**               | Abandon                    |
-| Draft                                              | none: publish it in Azure DevOps first | Abandon                    |
-| Abandoned                                          | **Reactivate**                         |                            |
-| Completed                                          | none                                   |                            |
+| State                                              | Primary action                        | Also offered                              |
+| -------------------------------------------------- | ------------------------------------- | ----------------------------------------- |
+| No conflicts, no required check failing or running | **Complete**                          | Set auto-complete, Mark as draft, Abandon |
+| A required check failing, running or waiting       | **Set auto-complete**                 | Mark as draft, Abandon                    |
+| Conflicts                                          | **Resolve conflicts** (opens the tab) | Mark as draft, Abandon                    |
+| Auto-complete already set (says by whom)           | **Cancel auto-complete**              | Abandon                                   |
+| Draft                                              | **Publish**                           | Abandon                                   |
+| Abandoned                                          | **Reactivate**                        |                                           |
+| Completed                                          | none                                  |                                           |
 
 Complete and Set auto-complete open a dialog: the merge type (only the types the target
 branch's "Require a merge strategy" policy allows; all four when there is no such policy),
@@ -133,9 +142,40 @@ per confirmation and carries the source commit the dialog showed: if someone pus
 Azure DevOps refuses it and azdiffs says "New changes were pushed. Review them, then
 complete." After the request is accepted the section shows "Completing…" and re-reads the
 pull request every 2 seconds for up to 2 minutes, until it says "Merged into {target}" or
-gives the reason it failed. Abandon asks for confirmation; Reactivate does not. azdiffs
+gives the reason it failed. Abandon and Mark as draft ask for confirmation; Publish and Reactivate do not. azdiffs
 never offers to bypass branch policies, and Azure DevOps decides who may do what: a
 refusal is shown as "Your account does not have permission to do this in {repository}."
+
+## Editing a pull request
+
+While a pull request is active, the Overview edits it in place. A completed or abandoned
+pull request shows no edit controls.
+
+- **Title.** The pencil next to the title opens a field. **Enter** saves, **Esc** cancels.
+  A title cannot be empty, and line breaks become spaces.
+- **Description.** **Edit** (or **Add a description**) opens the comment box with the
+  Markdown source: the same toolbar, shortcuts, preview and pasted images. The draft is
+  kept in this browser until you save or discard it, so a reload does not lose it. Azure
+  DevOps keeps at most 4,000 characters: a count shows from 3,600, and over the limit
+  **Save** is disabled. An empty description can be saved.
+- **Changed meanwhile.** Before it saves the title or the description, azdiffs reads the
+  pull request again. If someone else changed that field since you opened the editor,
+  nothing is sent: the editor says so, **Show theirs** shows their text, and **Save mine
+  anyway** replaces it.
+- **Work items.** The link button in **Work items** searches the project: the work items
+  assigned to you when the box is empty, an id (`4104` or `#4104`), or words of a title.
+  Items already linked are marked and cannot be chosen. The remove button next to a work
+  item unlinks it. Linking needs Work Items: Read & write; with a PAT that lacks it,
+  azdiffs says so and you stay signed in.
+- **Labels.** **Add a label** adds one (Azure DevOps creates it in the project when it is
+  new); a label that is already there, in any case, is not sent again. The remove button
+  on a label takes it off this pull request only.
+- **Draft.** A draft's primary action is **Publish**. **Mark as draft** (in the merge menu)
+  asks first, because Azure DevOps resets every reviewer's vote. It is not offered while
+  auto-complete is set.
+
+Each change is sent once, and shown only after Azure DevOps accepted it. A refused change
+keeps your text in the editor with the reason.
 
 ## Resolving conflicts
 

@@ -313,7 +313,8 @@ export function Popover({
     'aria-haspopup': 'dialog'
     onClick(): void
   }): ReactNode
-  children: ReactNode
+  /** A function gets `close` (focus returns to the trigger), for a choice that ends the popover. */
+  children: ReactNode | ((close: () => void) => ReactNode)
   align?: 'start' | 'end'
   testId?: string
 }) {
@@ -357,7 +358,12 @@ export function Popover({
           className={`${LAYER} z-50 w-72 rounded-[10px] border border-border bg-surface p-3 shadow-[var(--azd-shadow)]`}
           {...(testId === undefined ? {} : { 'data-testid': testId })}
         >
-          {children}
+          {typeof children === 'function'
+            ? children(() => {
+                setOpen(false)
+                triggerRef.current?.focus()
+              })
+            : children}
         </div>
       )}
     </div>

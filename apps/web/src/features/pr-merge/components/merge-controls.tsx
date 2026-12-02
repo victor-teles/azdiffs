@@ -1,5 +1,5 @@
 // Completion actions (the top bar's Merge button, the Overview's merge section): Complete,
-// Set / Cancel auto-complete, Abandon, Reactivate. Irreversible-action discipline: every
+// Set / Cancel auto-complete, Abandon, Reactivate, Publish and Mark as draft (Plan 020). Irreversible-action discipline: every
 // write is sent at most once per confirmation (a lock plus a disabled button, `retry: false`), nothing is shown as
 // completed before Azure DevOps says so, and the commit id sent is the one the dialog
 // displayed.
@@ -13,6 +13,7 @@ import {
   type PullRequest,
   reactivatePullRequest,
   setAutoComplete,
+  setPullRequestDraft,
 } from '@azdiffs/azure-devops'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -60,7 +61,7 @@ import { Modal } from './modal.tsx'
 type Write =
   | { action: 'complete'; commitId: string; choices: CompletionChoices }
   | { action: 'set-auto-complete'; userId: string; choices: CompletionChoices }
-  | { action: 'cancel-auto-complete' | 'abandon' | 'reactivate' }
+  | { action: 'cancel-auto-complete' | 'abandon' | 'reactivate' | 'publish' | 'mark-draft' }
 
 type Phase =
   | { kind: 'idle' }
@@ -71,7 +72,16 @@ type Phase =
 /** `text` is worded when shown, so it follows the page's language. */
 type Notice = { tone: 'error' | 'info'; text: () => string } | null
 
-type Dialog = { kind: CompletionMode; commitId: string | null } | { kind: 'abandon' } | null
+type Dialog =
+  | { kind: CompletionMode; commitId: string | null }
+  | { kind: 'abandon' | 'mark-draft' }
+  | null
+
+/** The writes that need nothing but a confirmation (or not even that). */
+type SimpleAction = 'cancel-auto-complete' | 'abandon' | 'reactivate' | 'publish' | 'mark-draft'
+
+/** Their dialogs, when they have one. */
+const CONFIRMED: ReadonlySet<SimpleAction> = new Set(['abandon', 'mark-draft'])
 
 export interface MergeController {
   /** Null while the first checks answer is pending (actions are not decided yet). */
@@ -177,6 +187,12 @@ export function MergeProvider({
           return abandonPullRequest(client, repositoryScope)
         case 'reactivate':
           return reactivatePullRequest(client, repositoryScope)
+        case 'publish':
+        case 'mark-draft':
+          return setPullRequestDraft(client, {
+            ...repositoryScope,
+            isDraft: write.action === 'mark-draft',
+          })
       }
     },
     onSettled: () => {
@@ -263,17 +279,17 @@ export function MergeProvider({
     }
   }
 
-  const simple = (action: 'cancel-auto-complete' | 'abandon' | 'reactivate') => {
+  const simple = (action: SimpleAction) => {
     send(
       { action },
       {
         onSuccess: (updated) => {
-          if (action === 'abandon') closeDialog()
+          if (CONFIRMED.has(action)) closeDialog()
           setPhase({ kind: 'idle' })
           store(updated)
         },
         onError: (error) => {
-          if (action === 'abandon') closeDialog()
+          if (CONFIRMED.has(action)) closeDialog()
           setNotice({ tone: 'error', text: () => explain(error) })
         },
       },
@@ -312,10 +328,12 @@ export function MergeProvider({
         setDialog({ kind: 'auto-complete', commitId: pullRequest.lastMergeSourceCommit })
         return
       case 'abandon':
-        setDialog({ kind: 'abandon' })
+      case 'mark-draft':
+        setDialog({ kind: action })
         return
       case 'cancel-auto-complete':
       case 'reactivate':
+      case 'publish':
         simple(action)
         return
     }
@@ -333,7 +351,7 @@ export function MergeProvider({
   return (
     <MergeContext.Provider value={controller}>
       {children}
-      {dialog !== null && dialog.kind !== 'abandon' && (
+      {dialog !== null && 'commitId' in dialog && (
         <CompletionDialog
           mode={dialog.kind}
           pullRequest={pullRequest}
@@ -352,6 +370,14 @@ export function MergeProvider({
           pullRequestId={pullRequest.pullRequestId}
           busy={busy}
           onConfirm={() => simple('abandon')}
+          onClose={closeDialog}
+        />
+      )}
+      {dialog?.kind === 'mark-draft' && (
+        <MarkDraftDialog
+          pullRequestId={pullRequest.pullRequestId}
+          busy={busy}
+          onConfirm={() => simple('mark-draft')}
           onClose={closeDialog}
         />
       )}
@@ -546,6 +572,51 @@ function AbandonDialog({
             data-testid="abandon-confirm"
           >
             {busy ? words.abandoning : words.confirm}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+/** Marking as draft resets every reviewer's vote (Azure DevOps does it), so it asks first. */
+function MarkDraftDialog({
+  pullRequestId,
+  busy,
+  onConfirm,
+  onClose,
+}: {
+  pullRequestId: number
+  busy: boolean
+  onConfirm(): void
+  onClose(): void
+}) {
+  const words = useT().merge.markDraft
+  const titleId = useId()
+  return (
+    <Modal titleId={titleId} busy={busy} onClose={onClose} testId="mark-draft-dialog">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (!busy) onConfirm()
+        }}
+        className="space-y-3"
+      >
+        <h2 id={titleId} className="text-[16px] font-semibold text-fg-strong">
+          {words.title(pullRequestId)}
+        </h2>
+        <p className="text-[13px] text-muted">{words.note}</p>
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} disabled={busy} className={SECONDARY_BUTTON}>
+            {words.cancel}
+          </button>
+          <button
+            type="submit"
+            disabled={busy}
+            className={PRIMARY_BUTTON}
+            data-testid="mark-draft-confirm"
+          >
+            {busy ? words.working : words.confirm}
           </button>
         </div>
       </form>

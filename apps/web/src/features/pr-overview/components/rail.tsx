@@ -2,6 +2,8 @@
 import type { PullRequest, Reviewer } from '@azdiffs/azure-devops'
 import type { ReactNode } from 'react'
 import { ExternalLink } from '../../../components/external-link.tsx'
+import { IconButton } from '../../../components/ui/controls.tsx'
+import { CloseIcon } from '../../../components/ui/icons.tsx'
 import { useT } from '../../../i18n/index.ts'
 import { type Check, type CheckState, summarizeChecks } from '../checks.ts'
 import type { ChecksResult, LinkedWorkItems } from '../queries.ts'
@@ -332,10 +334,21 @@ export function workItemUrl(organization: string, project: string, id: number): 
   return `https://dev.azure.com/${encodeURIComponent(organization)}/${encodeURIComponent(project)}/_workitems/edit/${id}`
 }
 
+/** Edit controls of the work items section; the Overview passes them for an active pull request. */
+export interface WorkItemControls {
+  /** The "Link a work item" trigger and its popover. */
+  link: ReactNode
+  pending: ReadonlyMap<number, 'linking' | 'unlinking'>
+  /** A refused link or unlink, worded. */
+  problem: string | null
+  onUnlink(id: number): void
+}
+
 export function WorkItemsSection({
   organization,
   project,
   query,
+  controls,
 }: {
   organization: string
   project: string
@@ -345,8 +358,13 @@ export function WorkItemsSection({
     isPending: boolean
     refetch(): unknown
   }
+  controls?: WorkItemControls | undefined
 }) {
   const words = useT().overview.workItems
+  // Being linked: not in the list until it is read again.
+  const linking = [...(controls?.pending ?? [])]
+    .filter(([id, kind]) => kind === 'linking' && !(query.data?.ids.includes(id) ?? false))
+    .map(([id]) => id)
   let body: ReactNode
   if (query.isPending) {
     body = <LoadingLines label={words.loading} lines={2} />
@@ -358,7 +376,7 @@ export function WorkItemsSection({
         onRetry={() => void query.refetch()}
       />
     )
-  } else if (query.data.ids.length === 0) {
+  } else if (query.data.ids.length === 0 && linking.length === 0) {
     body = <EmptyNote>{words.none}</EmptyNote>
   } else {
     const { ids, details, detailsProblem } = query.data
@@ -367,11 +385,36 @@ export function WorkItemsSection({
         <ul aria-label={words.list} className="space-y-1">
           {ids.map((id) => {
             const item = details?.get(id)
+            const unlinking = controls?.pending.get(id) === 'unlinking'
             return (
-              <li key={id} className="text-[13px]" data-testid="work-item">
+              <li
+                key={id}
+                className="group/row relative text-[13px]"
+                data-testid="work-item"
+                data-id={id}
+              >
+                {controls !== undefined && (
+                  <span className="absolute top-0 right-0">
+                    {unlinking ? (
+                      <span role="status" className="text-xs text-muted">
+                        {words.unlinking}
+                      </span>
+                    ) : (
+                      <IconButton
+                        label={words.unlink(id)}
+                        size="sm"
+                        className="-mt-1 size-6"
+                        onClick={() => controls.onUnlink(id)}
+                        data-testid="unlink-work-item"
+                      >
+                        <CloseIcon className="size-3.5" />
+                      </IconButton>
+                    )}
+                  </span>
+                )}
                 <ExternalLink
                   href={workItemUrl(organization, project, id)}
-                  className="group flex min-w-0 items-baseline gap-1.5 text-fg"
+                  className={`group flex min-w-0 items-baseline gap-1.5 text-fg ${controls === undefined ? '' : 'pr-7'}`}
                 >
                   <span className="shrink-0 font-mono text-xs text-muted group-hover:text-fg">
                     #{id}
@@ -390,6 +433,14 @@ export function WorkItemsSection({
               </li>
             )
           })}
+          {linking.map((id) => (
+            <li key={`linking-${id}`} className="text-[13px]" data-testid="work-item-linking">
+              <span className="font-mono text-xs text-muted">#{id}</span>{' '}
+              <span role="status" className="text-xs text-muted">
+                {words.linking}
+              </span>
+            </li>
+          ))}
         </ul>
         {details === null && (
           <p className="text-xs text-muted" data-testid="work-items-restricted">
@@ -399,38 +450,119 @@ export function WorkItemsSection({
       </div>
     )
   }
+  const count =
+    query.data !== undefined && query.data.ids.length > 0
+      ? String(query.data.ids.length)
+      : undefined
   return (
     <RailSection
       title={words.title}
       testId="work-items"
       aside={
-        query.data !== undefined && query.data.ids.length > 0
-          ? String(query.data.ids.length)
-          : undefined
+        controls === undefined ? (
+          count
+        ) : (
+          <span className="-my-1 flex items-center gap-1">
+            {count}
+            {controls.link}
+          </span>
+        )
       }
     >
       {body}
+      {controls?.problem != null && (
+        <p role="alert" className="mt-1.5 text-xs text-danger" data-testid="work-items-problem">
+          {controls.problem}
+        </p>
+      )}
     </RailSection>
   )
 }
 
 // --- Labels -------------------------------------------------------------------------
 
-export function LabelsSection({ labels }: { labels: readonly string[] }) {
-  const t = useT()
-  if (labels.length === 0) return null
+/** Edit controls of the labels section; the Overview passes them for an active pull request. */
+export interface LabelControls {
+  /** The "Add a label" trigger and its popover. */
+  add: ReactNode
+  /** Lower-cased name → what is in flight, and the name as typed. */
+  pending: ReadonlyMap<string, { kind: 'adding' | 'removing'; name: string }>
+  problem: string | null
+  onRemove(name: string): void
+}
+
+const CHIP =
+  'inline-flex items-center rounded-full bg-raised px-2.5 text-xs leading-6 text-fg shadow-[0_0_0_1px_var(--azd-border)]'
+
+export function LabelsSection({
+  labels,
+  controls,
+}: {
+  labels: readonly string[]
+  controls?: LabelControls | undefined
+}) {
+  const words = useT().overview.labels
+  // Without controls (a closed pull request) an empty section is not shown.
+  if (labels.length === 0 && controls === undefined) return null
+  const present = new Set(labels.map((label) => label.toLowerCase()))
+  const adding = [...(controls?.pending ?? [])]
+    .filter(([key, entry]) => entry.kind === 'adding' && !present.has(key))
+    .map(([, entry]) => entry.name)
   return (
-    <RailSection title={t.overview.labels.title} testId="labels">
-      <ul aria-label={t.overview.labels.title} className="flex flex-wrap gap-1">
-        {labels.map((label) => (
-          <li
-            key={label}
-            className="rounded-full bg-raised px-2.5 text-xs leading-6 text-fg shadow-[0_0_0_1px_var(--azd-border)]"
-          >
-            {label}
-          </li>
-        ))}
-      </ul>
+    <RailSection
+      title={words.title}
+      testId="labels"
+      aside={
+        controls === undefined ? undefined : <span className="-my-1 flex">{controls.add}</span>
+      }
+    >
+      {labels.length === 0 && adding.length === 0 ? (
+        <EmptyNote>{words.none}</EmptyNote>
+      ) : (
+        <ul aria-label={words.title} className="flex flex-wrap gap-1">
+          {labels.map((label) => {
+            const removing = controls?.pending.get(label.toLowerCase())?.kind === 'removing'
+            return (
+              <li
+                key={label}
+                className={`${CHIP} ${controls === undefined ? '' : 'pr-0.5'}`}
+                data-testid="label"
+              >
+                {label}
+                {controls !== undefined &&
+                  (removing ? (
+                    <span role="status" className="ml-1.5 pr-2 text-muted">
+                      {words.removing}
+                    </span>
+                  ) : (
+                    <IconButton
+                      label={words.remove(label)}
+                      size="sm"
+                      className="ml-0.5 size-5 rounded-full"
+                      onClick={() => controls.onRemove(label)}
+                      data-testid="remove-label"
+                    >
+                      <CloseIcon className="size-3" />
+                    </IconButton>
+                  ))}
+              </li>
+            )
+          })}
+          {adding.map((name) => (
+            <li key={`adding-${name}`} className={`${CHIP} text-muted`} data-testid="label-adding">
+              {name}
+              <span role="status" className="ml-1.5">
+                {words.adding}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {controls?.problem != null && (
+        <p role="alert" className="mt-1.5 text-xs text-danger" data-testid="labels-problem">
+          {controls.problem}
+        </p>
+      )}
     </RailSection>
   )
 }

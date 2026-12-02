@@ -476,13 +476,18 @@ test('a completed pull request offers no completion', async ({ page, problems, a
   expect(problems.list).toEqual([])
 })
 
-test('a draft offers no completion and says why', async ({ page, problems, azureDevOps }) => {
+test('a draft offers Publish instead of completion, and says why', async ({
+  page,
+  problems,
+  azureDevOps,
+}) => {
   azureDevOps.state.pullRequest.isDraft = true
   const merge = await openMerge(page)
   await expect(merge.getByTestId('merge-explanation')).toHaveText(
-    'This is a draft. Publish it in Azure DevOps before completing it.',
+    'This is a draft. Publish it to ask for reviews and complete it.',
   )
   await expect(page.getByTestId('merge-action-complete')).toHaveCount(0)
+  await expect(page.getByTestId('merge-action-publish')).toHaveAttribute('data-kind', 'primary')
   await openMergeMenu(page)
   await expect(page.getByTestId('merge-action-abandon')).toBeVisible()
   expect(problems.list).toEqual([])

@@ -1,5 +1,6 @@
 // Which completion actions the Merge section offers for a pull request (pure). The state
-// table in Plan 008 is its specification; merge.test.ts has one case per row. Azure DevOps
+// tables in Plan 008 and Plan 020 (draft and publish) are its specification; merge.test.ts
+// has one case per row. Azure DevOps
 // decides permissions: actions are offered to anyone and refusals are reported.
 import type { PullRequest } from '@azdiffs/azure-devops'
 import { messages } from '../../i18n/index.ts'
@@ -12,6 +13,8 @@ export type MergeAction =
   | 'cancel-auto-complete'
   | 'abandon'
   | 'reactivate'
+  | 'publish'
+  | 'mark-draft'
 
 export interface MergeActions {
   primary: MergeAction | null
@@ -51,11 +54,7 @@ export function mergeActions({
   if (pullRequest.status === 'abandoned') return { primary: 'reactivate', secondary: [] }
 
   if (pullRequest.isDraft) {
-    return {
-      primary: null,
-      secondary: ['abandon'],
-      explanation: words.draft,
-    }
+    return { primary: 'publish', secondary: ['abandon'], explanation: words.draft }
   }
 
   const setBy = pullRequest.autoCompleteSetBy
@@ -65,6 +64,7 @@ export function mergeActions({
       : setBy.displayName.length > 0
         ? setBy.displayName
         : words.someoneElse
+    // Never "Mark as draft" here: auto-complete would be left set on a draft.
     return {
       primary: 'cancel-auto-complete',
       secondary: ['abandon'],
@@ -76,7 +76,7 @@ export function mergeActions({
     const target = pullRequest.targetBranch
     return {
       primary: 'resolve-conflicts',
-      secondary: ['abandon'],
+      secondary: ['mark-draft', 'abandon'],
       explanation:
         conflictCount === null || conflictCount === 0
           ? words.conflicts(target)
@@ -90,10 +90,10 @@ export function mergeActions({
     const waiting = blocking.length - failing
     return {
       primary: 'set-auto-complete',
-      secondary: ['abandon'],
+      secondary: ['mark-draft', 'abandon'],
       explanation: words.requiredChecks(failing, waiting),
     }
   }
 
-  return { primary: 'complete', secondary: ['set-auto-complete', 'abandon'] }
+  return { primary: 'complete', secondary: ['set-auto-complete', 'mark-draft', 'abandon'] }
 }

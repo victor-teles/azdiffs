@@ -25,12 +25,15 @@ import {
 } from '../fixtures/pull-request-files.ts'
 import {
   ARTIFACT_ID,
+  ASSIGNED_WORK_ITEM_IDS,
   commit,
   commitChanges,
   commitPage,
   evaluations,
   overviewThreads,
   statuses,
+  UNLINKED_WORK_ITEMS,
+  WORK_ITEM_IDS,
   workItemRefs,
   workItemsBatch,
 } from '../fixtures/pull-request-overview.ts'
@@ -138,6 +141,12 @@ export interface AzureDevOpsScenario {
   attachmentDelayMs: number
   /** The next uploads answer this status (and a JSON error) instead of storing the file. */
   failAttachments: { status: number; times: number } | null
+  /** How work item writes fail (Plan 020): 403, or 401 without CORS headers. Null: applied. */
+  workItemWriteFailure: 'forbidden' | 'unauthorized-no-cors' | null
+  /** What a WIQL "assigned to me" query answers. Title searches match the fixtures' titles. */
+  wiqlIds: number[]
+  /** Applied at the next read of the small pull request: someone else edits it meanwhile. */
+  changeBeforeSave: { title?: string; description?: string } | null
 }
 
 /** The fake server's data, changed by writes. */
@@ -157,6 +166,18 @@ export interface AzureDevOpsState {
   conflicts: Record<string, unknown>[]
   /** The small pull request's attachments by name (uploads add to it; tests may seed it). */
   attachmentFiles: Record<string, Buffer>
+  /** Work items linked to the small pull request (Plan 020); `…/workitems` answers them. */
+  workItemLinks: number[]
+  /** Each work item's revision; writes increment it. */
+  workItemRevisions: Record<number, number>
+}
+
+/** One work item write or WIQL query (Plan 020). */
+export interface WorkItemRequest {
+  method: string
+  url: string
+  contentType: string | null
+  body: unknown
 }
 
 /** One attachment upload (Plan 017). */
@@ -188,6 +209,10 @@ export interface AzureDevOpsMock {
   pushes: PushRecord[]
   /** Attachment uploads, in order (not in `writes`). */
   attachments: AttachmentUpload[]
+  /** Work item PATCHes, in order (not in `writes`). */
+  workItemWrites: WorkItemRequest[]
+  /** WIQL queries, in order. */
+  wiql: WorkItemRequest[]
   /** `refs` reads (the head check). */
   refReads: string[]
   state: AzureDevOpsState
@@ -220,6 +245,9 @@ export async function mockAzureDevOps(page: Page): Promise<AzureDevOpsMock> {
       refuseResolutionsWithoutCors: false,
       attachmentDelayMs: 0,
       failAttachments: null,
+      workItemWriteFailure: null,
+      wiqlIds: [...ASSIGNED_WORK_ITEM_IDS],
+      changeBeforeSave: null,
     },
     requests: [],
     problems: [],
@@ -228,6 +256,8 @@ export async function mockAzureDevOps(page: Page): Promise<AzureDevOpsMock> {
     workItemBatches: [],
     pushes: [],
     attachments: [],
+    workItemWrites: [],
+    wiql: [],
     refReads: [],
     state: {
       threads: structuredClone([...threads().value, ...overviewThreads()]) as Record<
@@ -244,6 +274,8 @@ export async function mockAzureDevOps(page: Page): Promise<AzureDevOpsMock> {
       inbox: defaultInbox(),
       files: headFiles(),
       attachmentFiles: {},
+      workItemLinks: [...WORK_ITEM_IDS],
+      workItemRevisions: {},
     },
     lists: { inFlight: {}, maxInFlight: {}, urls: [] },
   }
@@ -304,10 +336,25 @@ export async function mockAzureDevOps(page: Page): Promise<AzureDevOpsMock> {
           contentType: request.headers()['content-type'] ?? null,
         }))
       } else if (request.method() === 'GET') {
+        if (isSmallPullRequest(url) && mock.scenario.changeBeforeSave !== null) {
+          editElsewhere(mock, mock.scenario.changeBeforeSave)
+          mock.scenario.changeBeforeSave = null
+        }
         if (isSmallPullRequest(url)) readsSinceCompletion++
         progressCompletion(mock, readsSinceCompletion)
         if (isSmallPullRequest(url)) progressRemerge(mock)
         answer = respond(mock, url)
+      } else if (workItemIdOf(url) !== null || isWiql(url)) {
+        const record = {
+          method: request.method(),
+          url: url.href,
+          contentType: request.headers()['content-type'] ?? null,
+          body: request.postData() === null ? undefined : (request.postDataJSON() as unknown),
+        }
+        if (mock.scenario.writeDelayMs > 0 && record.method === 'PATCH') {
+          await new Promise((resolve) => setTimeout(resolve, mock.scenario.writeDelayMs))
+        }
+        answer = isWiql(url) ? wiqlAnswer(mock, record) : workItemWrite(mock, record)
       } else if (isWorkItemsBatch(url)) {
         // A POST that only reads: not a write.
         const body: unknown = request.postDataJSON()
@@ -402,6 +449,10 @@ function respond(mock: AzureDevOpsMock, url: URL): Answer | null {
       value: names.map((name) => ({ id: `project-${name}`, name, state: 'wellFormed' })),
     })
   }
+
+  // _apis/wit/workitems/{id}?$expand=relations (Plan 020: before an unlink)
+  const workItemId = workItemIdOf(url)
+  if (workItemId !== null) return workItemAnswer(mock, workItemId, url)
 
   const [project] = rest
   const knownProject = project === FIXTURE.project || project === FIXTURE.repository
@@ -637,7 +688,7 @@ function repositoryAnswer(mock: AzureDevOpsMock, url: URL, path: string[]): Answ
   }
   if (tail.length === 1 && tail[0] === 'workitems') {
     if (scenario.failReads.has('workitems')) return json({ message: 'Fixture failure' }, 500)
-    return json(large ? { count: 0, value: [] } : workItemRefs())
+    return json(large ? { count: 0, value: [] } : workItemRefs(mock.state.workItemLinks))
   }
   if (tail.length === 1 && tail[0] === 'commits') {
     if (scenario.failReads.has('commits')) return json({ message: 'Fixture failure' }, 500)
@@ -950,6 +1001,17 @@ function write(mock: AzureDevOpsMock, method: string, url: URL, body: unknown): 
       state.status = input.status
       mock.scenario.pullRequestStatus = input.status
     }
+    // Plan 020: title, description, draft.
+    if (typeof input.title === 'string') {
+      state.title = input.title
+      renameInInbox(mock, input.title)
+    }
+    if (typeof input.description === 'string') state.description = input.description
+    if (typeof input.isDraft === 'boolean') {
+      state.isDraft = input.isDraft
+      // "Marking a PR as draft removes all existing votes."
+      if (input.isDraft) for (const reviewer of mock.state.reviewers) reviewer.vote = 0
+    }
     if (input.autoCompleteSetBy !== undefined) {
       const id = (input.autoCompleteSetBy as { id: string }).id
       state.autoCompleteSetBy =
@@ -961,6 +1023,8 @@ function write(mock: AzureDevOpsMock, method: string, url: URL, body: unknown): 
     const { completing: _completing, ...visible } = smallPullRequest(mock)
     return json(visible)
   }
+  // POST labels; DELETE labels/{name} (Plan 020)
+  if (tail[0] === 'labels') return labelWrite(mock, method, tail, input)
   // PUT reviewers/{id}
   if (method === 'PUT' && tail.length === 2 && tail[0] === 'reviewers') {
     const id = tail[1] ?? ''
@@ -1028,4 +1092,208 @@ function resolveConflictAnswer(
     mock.state.pullRequest.remergeReads = 0
   }
   return json(conflict)
+}
+
+// --- Plan 020: labels, work item links, WIQL ------------------------------------------
+
+/** Someone else edits the small pull request (the inbox shows the title too). */
+function editElsewhere(mock: AzureDevOpsMock, change: { title?: string; description?: string }) {
+  if (change.title !== undefined) {
+    mock.state.pullRequest.title = change.title
+    renameInInbox(mock, change.title)
+  }
+  if (change.description !== undefined) mock.state.pullRequest.description = change.description
+}
+
+function renameInInbox(mock: AzureDevOpsMock, title: string) {
+  for (const entry of mock.state.inbox[FIXTURE.organization] ?? []) {
+    if (entry.pullRequestId === FIXTURE.pullRequestId) entry.title = title
+  }
+}
+
+type RawLabel = { id: string; name: string; active: boolean }
+
+function labelWrite(
+  mock: AzureDevOpsMock,
+  method: string,
+  tail: string[],
+  input: Record<string, unknown>,
+): Answer | null {
+  const labels = structuredClone(smallPullRequest(mock).labels as RawLabel[])
+  const same = (label: RawLabel, name: string) => label.name.toLowerCase() === name.toLowerCase()
+  if (method === 'POST' && tail.length === 1) {
+    const name = String(input.name ?? '').trim()
+    if (name.length === 0) return json({ message: 'Fixture: a label needs a name' }, 400)
+    let label = labels.find((entry) => same(entry, name))
+    if (label === undefined) {
+      label = { id: `label-${labels.length + 1}`, name, active: true }
+      labels.push(label)
+    } else label.active = true
+    mock.state.pullRequest.labels = labels
+    return json({ ...label, url: 'https://dev.azure.com/fixture-org/_apis/label' })
+  }
+  if (method === 'DELETE' && tail.length === 2) {
+    const name = tail[1] ?? ''
+    const label = labels.find((entry) => entry.active && same(entry, name))
+    if (label === undefined) return json({ message: 'Fixture: label not found' }, 404)
+    mock.state.pullRequest.labels = labels.filter((entry) => entry !== label)
+    return { status: 204, contentType: 'text/plain', body: '' }
+  }
+  return null
+}
+
+/** `{org}/_apis/wit/workitems/{id}` (organization level): the id; null otherwise. */
+function workItemIdOf(url: URL): number | null {
+  const segments = url.pathname.split('/').slice(1).map(decodeURIComponent)
+  if (
+    url.host !== 'dev.azure.com' ||
+    segments.length !== 5 ||
+    segments[0] !== FIXTURE.organization ||
+    segments.slice(1, 4).join('/').toLowerCase() !== '_apis/wit/workitems'
+  ) {
+    return null
+  }
+  const id = Number(segments[4])
+  return Number.isSafeInteger(id) && id > 0 ? id : null
+}
+
+/** `{org}/{project}/_apis/wit/wiql`. */
+function isWiql(url: URL): boolean {
+  const segments = url.pathname.split('/').slice(1).map(decodeURIComponent)
+  return (
+    url.host === 'dev.azure.com' &&
+    segments.length === 5 &&
+    segments[0] === FIXTURE.organization &&
+    segments[1] === FIXTURE.project &&
+    segments.slice(2).join('/') === '_apis/wit/wiql'
+  )
+}
+
+const PULL_REQUEST_LINK = `vstfs:///Git/PullRequestId/${FIXTURE_PROJECT_ID}%2F${REPOSITORY_ID}%2F${FIXTURE.pullRequestId}`
+const isThisPullRequest = (url: unknown) =>
+  typeof url === 'string' &&
+  url.replace(/%2f/gi, '/').toLowerCase() === PULL_REQUEST_LINK.replace(/%2f/gi, '/').toLowerCase()
+
+/** A work item's relations: a parent, and the link to the small pull request when linked. */
+function relationsOf(mock: AzureDevOpsMock, id: number) {
+  const relations: { rel: string; url: string; attributes: Record<string, unknown> }[] = [
+    {
+      rel: 'System.LinkTypes.Hierarchy-Reverse',
+      url: 'https://dev.azure.com/fixture-org/_apis/wit/workItems/4000',
+      attributes: { isLocked: false, name: 'Parent' },
+    },
+  ]
+  if (mock.state.workItemLinks.includes(id)) {
+    relations.push({
+      rel: 'ArtifactLink',
+      url: PULL_REQUEST_LINK,
+      attributes: { name: 'Pull Request' },
+    })
+  }
+  return relations
+}
+
+const revisionOf = (mock: AzureDevOpsMock, id: number) => mock.state.workItemRevisions[id] ?? 3
+
+function workItemFailure(mock: AzureDevOpsMock): Answer | null {
+  const failure = mock.scenario.workItemWriteFailure
+  if (failure === 'forbidden') {
+    return json({ message: 'TF237111: You do not have permission to save this work item.' }, 403)
+  }
+  if (failure === 'unauthorized-no-cors') {
+    return { status: 401, contentType: 'text/plain', body: '', noCors: true }
+  }
+  return null
+}
+
+function workItemAnswer(mock: AzureDevOpsMock, id: number, url: URL): Answer {
+  const failure = workItemFailure(mock)
+  if (failure !== null) return failure
+  const known = [...WORK_ITEM_IDS, ...Object.keys(UNLINKED_WORK_ITEMS).map(Number)]
+  if (!known.includes(id))
+    return json({ message: `TF401232: Work item ${id} does not exist.` }, 404)
+  const relations =
+    url.searchParams.get('$expand') === 'relations' ? relationsOf(mock, id) : undefined
+  return json({
+    id,
+    rev: revisionOf(mock, id),
+    fields: {},
+    ...(relations === undefined ? {} : { relations }),
+  })
+}
+
+function workItemWrite(mock: AzureDevOpsMock, record: WorkItemRequest): Answer | null {
+  if (record.method !== 'PATCH') return null
+  mock.workItemWrites.push(record)
+  const failure = workItemFailure(mock)
+  if (failure !== null) return failure
+  const id = workItemIdOf(new URL(record.url)) ?? 0
+  if (record.contentType !== 'application/json-patch+json') {
+    return json({ message: 'Fixture: a work item update needs application/json-patch+json' }, 415)
+  }
+  const operations = (Array.isArray(record.body) ? record.body : []) as {
+    op?: string
+    path?: string
+    value?: unknown
+  }[]
+  const relations = relationsOf(mock, id)
+  for (const operation of operations) {
+    if (operation.op === 'test' && operation.path === '/rev') {
+      if (operation.value !== revisionOf(mock, id)) {
+        return json({ message: 'TF26071: This work item has been changed by someone else.' }, 400)
+      }
+    } else if (operation.op === 'add' && operation.path === '/relations/-') {
+      const value = (operation.value ?? {}) as { rel?: string; url?: unknown }
+      if (value.rel !== 'ArtifactLink' || !isThisPullRequest(value.url)) {
+        return json({ message: 'Fixture: unexpected relation' }, 400)
+      }
+      if (mock.state.workItemLinks.includes(id)) {
+        return json({ message: 'TF201035: The relation already exists.' }, 400)
+      }
+      mock.state.workItemLinks.push(id)
+    } else if (operation.op === 'remove' && operation.path?.startsWith('/relations/') === true) {
+      const removed = relations[Number(operation.path.slice('/relations/'.length))]
+      if (removed === undefined) return json({ message: 'Fixture: no such relation' }, 400)
+      if (!isThisPullRequest(removed.url)) {
+        return json({ message: 'Fixture: removed the wrong relation' }, 400)
+      }
+      mock.state.workItemLinks = mock.state.workItemLinks.filter((linked) => linked !== id)
+    } else {
+      return json({ message: 'Fixture: unexpected operation' }, 400)
+    }
+  }
+  mock.state.workItemRevisions[id] = revisionOf(mock, id) + 1
+  return json({ id, rev: revisionOf(mock, id) })
+}
+
+function wiqlAnswer(mock: AzureDevOpsMock, record: WorkItemRequest): Answer {
+  mock.wiql.push(record)
+  const query = String((record.body as { query?: unknown } | undefined)?.query ?? '')
+  const top = Number(new URL(record.url).searchParams.get('$top') ?? '200')
+  let ids: number[]
+  const contains = /CONTAINS '((?:[^']|'')*)'/.exec(query)
+  if (query.includes('[System.AssignedTo] = @Me')) {
+    ids = mock.scenario.wiqlIds
+  } else if (contains !== null) {
+    const text = (contains[1] ?? '').replaceAll("''", "'").toLowerCase()
+    const titles: Record<number, string> = {
+      4101: 'Retry failed requests with backoff',
+      4102: 'Client gives up after one attempt',
+      ...Object.fromEntries(
+        Object.entries(UNLINKED_WORK_ITEMS).map(([id, item]) => [id, item.title]),
+      ),
+    }
+    ids = Object.entries(titles)
+      .filter(([, title]) => title.toLowerCase().includes(text))
+      .map(([id]) => Number(id))
+  } else {
+    return json({ message: 'Fixture: unexpected WIQL' }, 400)
+  }
+  return json({
+    queryType: 'flat',
+    workItems: ids.slice(0, top).map((id) => ({
+      id,
+      url: `https://dev.azure.com/fixture-org/_apis/wit/workItems/${id}`,
+    })),
+  })
 }

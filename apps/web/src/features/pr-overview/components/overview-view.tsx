@@ -7,11 +7,24 @@ import type { PullRequest } from '@azdiffs/azure-devops'
 import { type ReactNode, useMemo, useRef, useState } from 'react'
 import { AppFrame } from '../../../app/shell.tsx'
 import { Markdown } from '../../../components/markdown.tsx'
-import { Avatar, LineCounts, PRIMARY_BUTTON } from '../../../components/ui/controls.tsx'
-import { ArrowLeftIcon, ChangeGlyph, CopyIcon } from '../../../components/ui/icons.tsx'
+import {
+  Avatar,
+  GHOST_BUTTON,
+  LineCounts,
+  PRIMARY_BUTTON,
+} from '../../../components/ui/controls.tsx'
+import { ArrowLeftIcon, ChangeGlyph, CopyIcon, PencilIcon } from '../../../components/ui/icons.tsx'
 import { useT } from '../../../i18n/index.ts'
 import { absoluteTime, relativeTime } from '../../../lib/relative-time.ts'
 import { CommitList } from '../../pr-commits/components/commits-view.tsx'
+import {
+  DescriptionEditor,
+  hasDescriptionDraft,
+} from '../../pr-edit/components/description-editor.tsx'
+import { LabelAdder } from '../../pr-edit/components/label-editor.tsx'
+import { PullRequestTitle } from '../../pr-edit/components/title-editor.tsx'
+import { WorkItemPicker } from '../../pr-edit/components/work-item-picker.tsx'
+import { useLabelEdits, useWorkItemEdits } from '../../pr-edit/use-rail-edits.ts'
 import type { ChangedFile } from '../../pr-files/change-set.ts'
 import { CHANGE_LABELS } from '../../pr-files/components/file-header.tsx'
 import { rememberedTotals, totalsKey } from '../../pr-files/diff-totals-cache.ts'
@@ -93,6 +106,11 @@ function OverviewBody({ section }: { section: OverviewSection }) {
   const checks = useChecks(scope)
   const workItems = useWorkItems(scope)
   const threads = useOverviewThreads(scope)
+  // Only an active pull request (published or draft) is edited (Plan 020, decision 4).
+  const editable = pullRequest.status === 'active'
+  const labelEdits = useLabelEdits(location, scope, pullRequest)
+  const workItemEdits = useWorkItemEdits(location, scope, pullRequest)
+  const linkedIds = useMemo(() => new Set(workItems.data?.ids ?? []), [workItems.data])
   const commentCount = useMemo(
     () =>
       threads.data === undefined
@@ -106,7 +124,7 @@ function OverviewBody({ section }: { section: OverviewSection }) {
       <div className="azd-scrollbar min-h-0 flex-1 overflow-auto" data-testid="overview">
         <div className="mx-auto grid w-full max-w-[1240px] gap-x-12 gap-y-10 px-8 pt-10 pb-20 xl:grid-cols-[minmax(0,1fr)_260px]">
           <div className="mx-auto w-full max-w-[820px] min-w-0">
-            <OverviewHeader pullRequest={pullRequest} />
+            <OverviewHeader pullRequest={pullRequest} editable={editable} />
             <SummaryCard />
             <SectionTabs
               location={location}
@@ -115,7 +133,9 @@ function OverviewBody({ section }: { section: OverviewSection }) {
               discussionCount={commentCount}
             />
             <div className="mt-5">
-              {section === 'description' && <Description pullRequest={pullRequest} />}
+              {section === 'description' && (
+                <Description pullRequest={pullRequest} review={review} editable={editable} />
+              )}
               {section === 'discussion' && (
                 <Discussion
                   scope={scope}
@@ -140,8 +160,37 @@ function OverviewBody({ section }: { section: OverviewSection }) {
               organization={location.organization}
               project={location.project}
               query={workItems}
+              controls={
+                editable
+                  ? {
+                      link: (
+                        <WorkItemPicker
+                          organization={location.organization}
+                          project={location.project}
+                          linked={linkedIds}
+                          onChoose={workItemEdits.link}
+                        />
+                      ),
+                      pending: workItemEdits.pending,
+                      problem: workItemEdits.problem?.() ?? null,
+                      onUnlink: workItemEdits.unlink,
+                    }
+                  : undefined
+              }
             />
-            <LabelsSection labels={pullRequest.labels} />
+            <LabelsSection
+              labels={pullRequest.labels}
+              controls={
+                editable
+                  ? {
+                      add: <LabelAdder edits={labelEdits} />,
+                      pending: labelEdits.pending,
+                      problem: labelEdits.problem?.() ?? null,
+                      onRemove: labelEdits.remove,
+                    }
+                  : undefined
+              }
+            />
           </aside>
         </div>
       </div>
@@ -149,7 +198,13 @@ function OverviewBody({ section }: { section: OverviewSection }) {
   )
 }
 
-function OverviewHeader({ pullRequest }: { pullRequest: PullRequest }) {
+function OverviewHeader({
+  pullRequest,
+  editable,
+}: {
+  pullRequest: PullRequest
+  editable: boolean
+}) {
   const words = useT().overview.header
   const status = statusOf(pullRequest)
   const { counts, scope } = usePullRequestPage()
@@ -159,10 +214,7 @@ function OverviewHeader({ pullRequest }: { pullRequest: PullRequest }) {
     latest === undefined ? undefined : rememberedTotals(totalsKey({ ...scope, iteration: latest }))
   return (
     <header className="space-y-3.5">
-      <h1 className="text-[28px] leading-[1.2] font-semibold tracking-[-0.02em] text-fg-strong [text-wrap:balance]">
-        {pullRequest.title}{' '}
-        <span className="font-normal text-muted tabular-nums">#{pullRequest.pullRequestId}</span>
-      </h1>
+      <PullRequestTitle pullRequest={pullRequest} editable={editable} />
       <dl className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[13px] text-muted">
         <div>
           <dt className="sr-only">{words.status}</dt>
@@ -344,46 +396,88 @@ function SectionTabs({
 const LONG_DESCRIPTION_CHARACTERS = 1500
 const LONG_DESCRIPTION_LINES = 30
 
-function Description({ pullRequest }: { pullRequest: PullRequest }) {
-  const words = useT().overview.description
+function Description({
+  pullRequest,
+  review,
+  editable,
+}: {
+  pullRequest: PullRequest
+  review: ReviewController
+  editable: boolean
+}) {
+  const t = useT()
+  const words = t.overview.description
   const text = pullRequest.description.trim()
   const long =
     text.length > LONG_DESCRIPTION_CHARACTERS || text.split('\n').length > LONG_DESCRIPTION_LINES
   const [expanded, setExpanded] = useState(false)
+  // A draft from before a reload reopens the editor with it.
+  const [editing, setEditing] = useState(() => editable && hasDescriptionDraft(review))
+  const opener = useRef<HTMLButtonElement>(null)
   const collapsed = long && !expanded
+  if (editing && editable) {
+    return (
+      <section aria-label={words.label} data-testid="description">
+        <DescriptionEditor
+          pullRequest={pullRequest}
+          review={review}
+          onClose={() => {
+            setEditing(false)
+            requestAnimationFrame(() => opener.current?.focus())
+          }}
+        />
+      </section>
+    )
+  }
   return (
-    <section aria-label={words.label} data-testid="description">
-      {text.length === 0 ? (
-        <p className="text-[14px] text-muted">{words.none}</p>
-      ) : (
-        <>
-          <div
-            id="overview-description-body"
-            className={`text-[14px] leading-[1.65] text-fg ${collapsed ? 'relative max-h-96 overflow-hidden' : ''}`}
-          >
-            <Markdown source={pullRequest.description} />
-            {collapsed && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[var(--azd-canvas)] to-transparent"
-              />
-            )}
-          </div>
-          {long && (
-            <button
-              type="button"
-              aria-expanded={expanded}
-              aria-controls="overview-description-body"
-              onClick={() => setExpanded((value) => !value)}
-              className="mt-2 text-[13px] font-medium text-muted hover:text-fg"
-            >
-              {expanded ? words.showLess : words.showFull}
-            </button>
-          )}
-        </>
+    <section aria-label={words.label} data-testid="description" className="flex items-start gap-3">
+      <div className="min-w-0 flex-1">{descriptionBody()}</div>
+      {editable && (
+        <button
+          ref={opener}
+          type="button"
+          onClick={() => setEditing(true)}
+          className={`${GHOST_BUTTON} -mt-1`}
+          data-testid="edit-description"
+        >
+          <PencilIcon className="size-3.5" />
+          {text.length === 0 ? t.overview.edit.addDescription : t.overview.edit.editDescription}
+        </button>
       )}
     </section>
   )
+
+  function descriptionBody() {
+    return text.length === 0 ? (
+      <p className="text-[14px] text-muted">{words.none}</p>
+    ) : (
+      <>
+        <div
+          id="overview-description-body"
+          className={`text-[14px] leading-[1.65] text-fg ${collapsed ? 'relative max-h-96 overflow-hidden' : ''}`}
+        >
+          <Markdown source={pullRequest.description} />
+          {collapsed && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[var(--azd-canvas)] to-transparent"
+            />
+          )}
+        </div>
+        {long && (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls="overview-description-body"
+            onClick={() => setExpanded((value) => !value)}
+            className="mt-2 text-[13px] font-medium text-muted hover:text-fg"
+          >
+            {expanded ? words.showLess : words.showFull}
+          </button>
+        )}
+      </>
+    )
+  }
 }
 
 function Discussion({

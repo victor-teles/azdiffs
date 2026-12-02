@@ -608,3 +608,52 @@ export async function reactivatePullRequest(
 ): Promise<PullRequest | null> {
   return updatePullRequest(client, scope, { status: 'active' })
 }
+
+/** Azure DevOps keeps at most this many characters of a description (JavaScript length). */
+export const PULL_REQUEST_DESCRIPTION_LIMIT = 4000
+
+export interface UpdatePullRequestTextParams extends PullRequestScope {
+  title?: string
+  description?: string
+}
+
+/**
+ * Changes the title, the description or both: only the fields given are sent. Refuses,
+ * without a request, no field, a blank title and a description over the limit.
+ */
+export async function updatePullRequestText(
+  client: AzureDevOpsClient,
+  { title, description, ...scope }: UpdatePullRequestTextParams,
+): Promise<PullRequest | null> {
+  if (title === undefined && description === undefined) {
+    throw new AzureDevOpsError('unexpected', 'Nothing to update')
+  }
+  if (title !== undefined && title.trim().length === 0) {
+    throw new AzureDevOpsError('unexpected', 'A pull request needs a title')
+  }
+  if (description !== undefined && description.length > PULL_REQUEST_DESCRIPTION_LIMIT) {
+    throw new AzureDevOpsError(
+      'unexpected',
+      `A description holds at most ${PULL_REQUEST_DESCRIPTION_LIMIT} characters`,
+    )
+  }
+  return updatePullRequest(client, scope, {
+    ...(title === undefined ? {} : { title }),
+    ...(description === undefined ? {} : { description }),
+  })
+}
+
+export interface SetPullRequestDraftParams extends PullRequestScope {
+  isDraft: boolean
+}
+
+/**
+ * Publishes a draft (`false`) or turns a pull request back into a draft (`true`), which
+ * resets every reviewer's vote.
+ */
+export async function setPullRequestDraft(
+  client: AzureDevOpsClient,
+  { isDraft, ...scope }: SetPullRequestDraftParams,
+): Promise<PullRequest | null> {
+  return updatePullRequest(client, scope, { isDraft })
+}

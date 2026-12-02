@@ -26,7 +26,14 @@ colors such as `bg-surface`, `text-muted`, `text-added`). Shared controls live i
   files), branch chips `target ← source` (mono, copy on source), the segmented
   `Description | Discussion n | Commits n` (links: `?section=discussion`, `/commits`),
   then "N files changed" with **Review changes**. Right rail 260px: Reviewers, Checks,
-  Branch (merge state, completion progress and notices), Work items, Labels.
+  Branch (merge state, completion progress and notices), Work items, Labels. While the
+  pull request is active (Plan 020): a ghost pencil after the title opens an inline field
+  in the same 28px/600 type; the description's ghost **Edit** opens the comment composer
+  in place (count from 3,600 characters); Work items and Labels get a 24px icon button in
+  the section header (link / plus) that opens a popover (combobox and listbox; name field),
+  and each row or chip a remove button; pending rows say "Linking…", "Adding…",
+  "Removing…". A field changed elsewhere shows a warning notice with "Show theirs" and
+  "Save mine anyway".
 - **Review mode** (`/files`, `/commits/{sha}`): review sidebar (Back, `Files n | Commits
   n`, filter box, the tree or the commits, collapsible Diff stats). Top bar: sidebar
   toggle, `repository / ⟟ title #id +a −d`, `3 / 4 viewed` ring, search in diff, View
@@ -96,9 +103,14 @@ Inter Variable (bundled, `@fontsource-variable/inter`, served from the page's or
 - **File tree** (`@pierre/trees`): rows fixed at 28px. Per-file `+n −m` and the viewed
   check go through `renderRowDecoration` (single-line lane that truncates), refreshed by
   `model.setLabels(sameLabels)`. Never inject CSS that can change a row's height.
-- **Diff engine** (`@pierre/diffs`): `pierre-dark`/`pierre-light` themes; `DIFF_UNSAFE_CSS`
-  (`lib/diffs/worker-pool.tsx`) sets only colors and fonts (code background `#131313`,
-  separators, Inter for headers and separators). Hunk separators are the engine's
+- **Diff engine** (`@pierre/diffs`): one syntax theme per color mode, picked in View
+  options (`lib/diffs/syntax-themes.ts`; default `pierre-dark`/`pierre-light`). The Pierre
+  themes keep azdiffs' code background (`#131313` dark, `#ffffff` light) and separators,
+  passed down as variables on the scroller; any other theme brings its own background.
+  Chrome (file headers, cards, threads) never follows the theme. `CODE_VIEW_CSS` sets only
+  colors and fonts (Inter for headers and separators, azdiffs' addition and deletion
+  colors) and never changes with the theme: the engine forgets measured heights when it
+  does. Hunk separators are the engine's
   `line-info` ("25 unmodified lines" with expand controls).
 - **Threads and composer**: 10px cards, 13px text, avatars as initials, status as a pill
   with its word; composer Write/Preview tabs, `⌘↵` to send.
