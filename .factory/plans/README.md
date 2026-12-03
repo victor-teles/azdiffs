@@ -36,6 +36,8 @@ npx azdiffs https://dev.azure.com/contoso/Payments/_git/payments-api/pullrequest
 | [016](016-pending-reviews.md) | Write review comments first, then publish them all with a vote in one step | P1 | M | 006, 007, 009; run after 015 | TODO |
 | [017](017-paste-images-in-comments.md) | Reviewers can paste, drop or attach images in comments, and see them inline | P2 | M | 006, 007, 009 | DONE (2026-11-29, uncommitted in worktree t3-68a52f34: unit, full e2e and the new spec pass; W1–W4 verified live on skox00 PR 32 with the built CLI) |
 | [018](018-entra-sign-in.md) | Sign in with Microsoft Entra in the browser (loopback PKCE or device code), without the Azure CLI or a PAT; expired sign-ins renew automatically at start-up or with "Sign in again" on the page | P1 | L | 002, 003 | TODO (live check E1–E8 needs the owner and an Entra-backed organization; app registration `f54fabea-…` created 2026-11-29) |
+| [019](019-syntax-themes.md) | Reviewers can choose the syntax theme of the code view: 28 dark and 19 light themes, one choice per mode, each with its own code background | P2 | M | 005, 015 | DONE (2026-12-01, verified with mocked Azure DevOps: typecheck, lint, unit tests (351 web + 331 cli) and pack:check green; themes.spec.ts 8 passed, 24/24 with --repeat-each 3; full e2e 153 passed, 1 failed: summary.spec.ts "summarize with Claude Code", a pre-existing flake that also fails 3 of 5 on clean 4cc428c; deviation: the theme-dependent CSS moved out of unsafeCSS (see the plan's Status); Safari and Firefox NOT RUN) |
+| [020](020-edit-pull-request.md) | The Overview can edit a pull request: title, description, work item links, labels, draft or published | P2 | L | 006, 007, 008, 009, 017 | DONE — live check pending (built 2026-12-01 against the mock: typecheck, lint, unit 358 web / 291 package / 331 CLI, `edit.spec.ts` 15 tests ×3, full e2e 167 passed + 2 load flakes that pass alone, pack:check; L1–L4 need `AZDO_ONLY=edit` with the owner) |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJECTED (with one-line rationale)
 
@@ -58,6 +60,9 @@ Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJE
 - 016 reverses one rule of Plan 006 on purpose ("Do not add a pending-review or batch-submit concept"). It is MED risk: partial publication is new, and whether Azure DevOps accepts a thread posted on an older update is unverified until the owner's live check.
 - 017 comes from roadmap A6 (image paste), asked for by the owner on 2026-11-29. It is independent of 014–016; if 016 lands first, its composer and controller changes are routine drift. It is MED risk: a new write (pull request attachments), an authenticated image read gated by one URL rule, and four wire facts (W1–W4) settled only by the owner's live check in its Step 0.
 - 018 was asked for by the owner on 2026-11-29. It is independent of 014–017 (CLI sign-in, settings, the page's session code). It is HIGH risk: azdiffs starts storing a refresh token that works for every organization in a tenant, and runs a second local listener for the sign-in redirect. It cannot be proven on `skox00` while that organization uses personal Microsoft accounts.
+- 019 and 020 were asked for by the owner on 2026-12-01. They are independent of each other and of 014, 016 and 018. 019 changes the Files view's code options and View options; 020 changes the Overview, the merge controller and the composer (two optional props). If 016 lands first, its changes to `files-view.tsx` and `composer.tsx` are routine drift for both.
+- 019 is LOW risk (display only) and adds one dependency, `@shikijs/themes`, at the version Shiki already installs. The owner decided: syntax colors only for now, a theme brings its own code background, one theme per light or dark mode.
+- 020 is roadmap B1 without reviewers, plus work item links. It is MED risk: every change is a write other people see, a description save replaces the whole text, and marking as draft resets votes. Three wire facts (L1 `isDraft` in the PATCH, L2 labels in the pull request read, L3 the work item link's url) are settled only by the owner's live check. Adding and removing reviewers is left for its own plan: it needs an identity search on a host azdiffs does not call today.
 
 ## Product decisions (inlined in each plan; listed here for one view)
 
@@ -95,8 +100,8 @@ Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJE
   can only be proven live against another organization with a token the owner
   supplies. Otherwise it ships on automated tests alone.
 - **Write checks** (006), the **completion check** (008), the **suggestion check** (009),
-  the **resolve check** (013), the **team reviewer check** (014, L6) and the **review publish
-  check** (016) change real pull requests. They need explicit approval and a scratch pull request or repository.
+  the **resolve check** (013), the **team reviewer check** (014, L6), the **review publish
+  check** (016) and the **edit check** (020, which also changes a scratch work item) change real pull requests. They need explicit approval and a scratch pull request or repository.
 - **Publishing**: no executor runs `npm publish` (Plan 010 only dry-runs). The first manual publish and the npm Trusted Publisher setting are owner actions listed in Plan 010. Plan 001 produces and tests the tarball.
 
 ## Deferred (not planned yet)
@@ -108,7 +113,8 @@ Candidates for the next plans, with research, effort and a recommended order:
 - Storing the PAT in the OS keychain instead of a file; PAT expiry reminders.
 - In-page Microsoft sign-in without the CLI (MSAL in the browser), which a hosted version would need. Plan 018's page button asks the CLI to sign in.
 - Suggested changes, comment likes, mention autocomplete, image upload.
-- Reviewer management, editing title/description, draft publish, creating pull requests.
+- Reviewer management (add, remove, required or optional; needs an identity search), creating pull requests. (Title, description, work items, labels, draft and publish: Plan 020.)
+- Theming azdiffs' own surfaces, an in-app light/dark switch, imported VS Code themes. (Syntax themes: Plan 019.)
 - File grouping by kind (docs / code / tests / dependencies / generated) as pulls.review offers. (AI summaries: Plan 012.)
 - Cross-session content cache, image diffs, Azure DevOps Server (on-premises).
 

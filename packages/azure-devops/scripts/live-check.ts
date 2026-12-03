@@ -60,6 +60,10 @@
 // Conflict modes (Plan 013): AZDO_ONLY=conflicts reads; AZDO_ONLY=resolve AZDO_ALLOW_WRITES=1
 // AZDO_ALLOW_RESOLVE=1 saves one resolution on a scratch/ pull request. See
 // live-check-conflicts.ts.
+//
+// Edit mode (Plan 020): AZDO_ONLY=edit AZDO_ALLOW_WRITES=1 AZDO_WORK_ITEM=<id> changes the
+// pull request's draft state, labels, title and description and links the work item, then
+// restores all of it. See live-check-edit.ts.
 
 import { getAzCliAccessToken, isAzCliError } from '../src/az-cli/index.ts'
 import {
@@ -117,6 +121,7 @@ import {
   type Vote,
 } from '../src/index.ts'
 import { conflictsReadSection, resolveSection } from './live-check-conflicts.ts'
+import { editSection } from './live-check-edit.ts'
 
 const prUrl = process.env.AZDO_PR_URL
 if (prUrl === undefined || prUrl.length === 0) {
@@ -174,8 +179,19 @@ if (resolveMode || process.env.AZDO_ALLOW_RESOLVE === '1') {
     process.exit(2)
   }
 }
+const editMode = process.env.AZDO_ONLY === 'edit'
+if (editMode && process.env.AZDO_ALLOW_WRITES !== '1') {
+  console.error(
+    'Refusing to edit: edit mode changes the pull request and a work item (and restores them). It needs AZDO_ONLY=edit and AZDO_ALLOW_WRITES=1, and only on an operator-approved pull request.',
+  )
+  process.exit(2)
+}
 const writeMode =
-  process.env.AZDO_ALLOW_WRITES === '1' && !completeMode && !suggestMode && !resolveMode
+  process.env.AZDO_ALLOW_WRITES === '1' &&
+  !completeMode &&
+  !suggestMode &&
+  !resolveMode &&
+  !editMode
 if (process.env.AZDO_ONLY === 'write' && !writeMode) {
   console.error(
     'Refusing to write: write mode changes the pull request. Set AZDO_ALLOW_WRITES=1, and only on an approved scratch pull request.',
@@ -243,6 +259,18 @@ if (onlyConflicts) {
 }
 if (resolveMode) {
   const code = await resolveSection(conflictContext)
+  printAnswers()
+  process.exit(code)
+}
+if (editMode) {
+  const code = await editSection({
+    org,
+    ref,
+    authorization: valid,
+    answers,
+    section,
+    describeError,
+  })
   printAnswers()
   process.exit(code)
 }

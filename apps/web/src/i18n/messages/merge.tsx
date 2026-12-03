@@ -9,10 +9,12 @@ export const en = {
     'cancel-auto-complete': 'Cancel auto-complete',
     abandon: 'Abandon',
     reactivate: 'Reactivate',
+    publish: 'Publish',
+    'mark-draft': 'Mark as draft',
   },
   /** Why the actions are limited, in the merge section. */
   explanations: {
-    draft: 'This is a draft. Publish it in Azure DevOps before completing it.',
+    draft: 'This is a draft. Publish it to ask for reviews and complete it.',
     you: 'you',
     someoneElse: 'someone else',
     autoCompleteSetBy: (who: string) =>
@@ -94,6 +96,13 @@ export const en = {
     abandoning: 'Abandoning…',
     confirm: 'Abandon',
   },
+  markDraft: {
+    title: (id: number) => `Mark #${id} as draft?`,
+    note: "Reviewers' votes are reset, and it cannot be completed until it is published again.",
+    cancel: 'Cancel',
+    working: 'Marking…',
+    confirm: 'Mark as draft',
+  },
 }
 
 export const ptBR: Translation<typeof en> = {
@@ -104,9 +113,11 @@ export const ptBR: Translation<typeof en> = {
     'cancel-auto-complete': 'Cancelar conclusão automática',
     abandon: 'Abandonar',
     reactivate: 'Reativar',
+    publish: 'Publicar',
+    'mark-draft': 'Marcar como rascunho',
   },
   explanations: {
-    draft: 'Este pull request é um rascunho. Publique no Azure DevOps antes de concluir.',
+    draft: 'Este pull request é um rascunho. Publique para pedir revisão e concluir.',
     you: 'você',
     someoneElse: 'outra pessoa',
     autoCompleteSetBy: (who) =>
@@ -185,6 +196,13 @@ export const ptBR: Translation<typeof en> = {
     abandoning: 'Abandonando…',
     confirm: 'Abandonar',
   },
+  markDraft: {
+    title: (id) => `Marcar o #${id} como rascunho?`,
+    note: 'Os votos dos revisores são zerados, e ele só pode ser concluído depois de publicado de novo.',
+    cancel: 'Cancelar',
+    working: 'Marcando…',
+    confirm: 'Marcar como rascunho',
+  },
 }
 
 export const es: Translation<typeof en> = {
@@ -195,9 +213,11 @@ export const es: Translation<typeof en> = {
     'cancel-auto-complete': 'Cancelar completado automático',
     abandon: 'Abandonar',
     reactivate: 'Reactivar',
+    publish: 'Publicar',
+    'mark-draft': 'Marcar como borrador',
   },
   explanations: {
-    draft: 'Esta pull request es un borrador. Publícala en Azure DevOps antes de completarla.',
+    draft: 'Esta pull request es un borrador. Publícala para pedir revisiones y completarla.',
     you: 'ti',
     someoneElse: 'otra persona',
     autoCompleteSetBy: (who) =>
@@ -275,5 +295,12 @@ export const es: Translation<typeof en> = {
     cancel: 'Cancelar',
     abandoning: 'Abandonando…',
     confirm: 'Abandonar',
+  },
+  markDraft: {
+    title: (id) => `¿Marcar la #${id} como borrador?`,
+    note: 'Los votos de los revisores se reinician, y no se puede completar hasta publicarla de nuevo.',
+    cancel: 'Cancelar',
+    working: 'Marcando…',
+    confirm: 'Marcar como borrador',
   },
 }

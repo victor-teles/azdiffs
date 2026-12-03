@@ -43,9 +43,9 @@ export const PAT_ENV = 'AZDIFFS_PAT'
 export const CANCELLED_EXIT_CODE = 130
 
 export const PAT_SCOPES = [
-  'Code: Read & write (to comment, vote and complete pull requests)',
+  'Code: Read & write (to comment, vote, edit and complete pull requests)',
   'Code: Read (enough for read-only use)',
-  'Work Items: Read (optional: shows work item titles)',
+  'Work Items: Read & write (optional: shows work item titles and lets you link work items)',
 ] as const
 
 const METHOD_NAMES: Record<AuthMethodChoice, string> = {

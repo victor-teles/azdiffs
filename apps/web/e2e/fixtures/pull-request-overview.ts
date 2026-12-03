@@ -238,10 +238,20 @@ export function commitChanges(commitId: string) {
 
 export const WORK_ITEM_IDS = [4101, 4102] as const
 
-export function workItemRefs() {
+/** Work items that exist but are not linked (Plan 020's picker). */
+export const UNLINKED_WORK_ITEMS = {
+  4103: { title: 'Log every retry attempt', state: 'New', type: 'Task' },
+  4104: { title: "Document O'Brien's retry settings", state: 'Active', type: 'Task' },
+  4105: { title: 'Cap the retry delay', state: 'Active', type: 'User Story' },
+} as const
+
+/** What "assigned to you" answers, most recently changed first. */
+export const ASSIGNED_WORK_ITEM_IDS = [4103, 4101, 4105] as const
+
+export function workItemRefs(ids: readonly number[] = WORK_ITEM_IDS) {
   return {
-    count: 2,
-    value: WORK_ITEM_IDS.map((id) => ({
+    count: ids.length,
+    value: ids.map((id) => ({
       id: String(id),
       url: `https://dev.azure.com/fixture-org/_apis/wit/workItems/${id}`,
     })),
@@ -250,6 +260,16 @@ export function workItemRefs() {
 
 export function workItemsBatch(ids: readonly number[]) {
   const known: Record<number, Record<string, string>> = {
+    ...Object.fromEntries(
+      Object.entries(UNLINKED_WORK_ITEMS).map(([id, item]) => [
+        id,
+        {
+          'System.Title': item.title,
+          'System.State': item.state,
+          'System.WorkItemType': item.type,
+        },
+      ]),
+    ),
     4101: {
       'System.Title': 'Retry failed requests with backoff',
       'System.State': 'Active',

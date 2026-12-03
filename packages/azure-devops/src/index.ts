@@ -96,6 +96,11 @@ export {
   listIterations,
   type PullRequestScope,
 } from './iterations.ts'
+export {
+  addPullRequestLabel,
+  type PullRequestLabelParams,
+  removePullRequestLabel,
+} from './labels.ts'
 export { branchName, isoDate, listOf, parseResponse } from './parse.ts'
 export {
   type ListPolicyEvaluationsParams,
@@ -124,6 +129,7 @@ export {
   listPullRequestsForReviewer,
   MERGE_STATUSES,
   type MergeStatus,
+  PULL_REQUEST_DESCRIPTION_LIMIT,
   PULL_REQUEST_STATUSES,
   type PullRequest,
   type PullRequestCompletionOptions,
@@ -136,7 +142,11 @@ export {
   type ReviewerListResult,
   reactivatePullRequest,
   type SetAutoCompleteParams,
+  type SetPullRequestDraftParams,
   setAutoComplete,
+  setPullRequestDraft,
+  type UpdatePullRequestTextParams,
+  updatePullRequestText,
 } from './pull-requests.ts'
 export {
   branchRefName,
@@ -208,9 +218,18 @@ export {
 export {
   type GetWorkItemsParams,
   getWorkItems,
+  isPullRequestArtifactUrl,
+  type LinkWorkItemParams,
+  linkWorkItem,
   listPullRequestWorkItems,
+  type PullRequestArtifact,
+  pullRequestArtifactUrl,
+  type SearchWorkItemsParams,
+  searchWorkItems,
+  unlinkWorkItem,
   WORK_ITEM_FIELDS,
   WORK_ITEMS_BATCH_SIZE,
   type WorkItemRef,
   type WorkItemSummary,
+  workItemSearchQuery,
 } from './work-items.ts'

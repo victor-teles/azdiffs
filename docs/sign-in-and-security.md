@@ -66,9 +66,10 @@ comparable to `~/.npmrc` or the Azure CLI's own token cache: anyone who can read
 user account's files can use it until it expires. Create it at
 `https://dev.azure.com/{organization}/_usersSettings/tokens` for that one organization,
 with the shortest expiry you accept and only the scopes azdiffs needs: **Code: Read &
-write** to comment, vote and complete (**Code: Read** is enough for read-only use;
-**Work Items: Read** optionally shows work item titles). With a PAT, a refused write may
-mean the token lacks Code: Read & write. Remove it with `npx azdiffs config --remove <org>`
+write** to comment, vote, edit and complete (**Code: Read** is enough for read-only use;
+**Work Items: Read & write** optionally shows work item titles and lets you link work
+items, and **Work Items: Read** only shows the titles). With a PAT, a refused write may
+mean the token lacks Code: Read & write, or Work Items: Read & write for a work item link. Remove it with `npx azdiffs config --remove <org>`
 and revoke it in Azure DevOps when you stop using it.
 
 The PAT is sent only to `https://dev.azure.com` (the REST client refuses to send a

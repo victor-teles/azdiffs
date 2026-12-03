@@ -9,9 +9,9 @@ const GRAMMARS = fileURLToPath(new URL('./src/lib/diffs/grammars.ts', import.met
 /**
  * The diff engine can load every Shiki grammar and theme, a second highlighter, and a
  * WebAssembly regex engine, each as its own chunks (about 17 MB). azdiffs uses the
- * Shiki JavaScript engine with two themes (registered in lib/diffs/worker-pool.tsx) and
- * the grammars in grammars.ts, so the engine's other entry points get stubs that are
- * never called. The worker never resolves grammars (they arrive pre-resolved), so it
+ * Shiki JavaScript engine with the themes of lib/diffs/syntax-themes.ts (each its own lazy
+ * chunk, registered in lib/diffs/worker-pool.tsx) and the grammars in grammars.ts, so the
+ * engine's other entry points get stubs that are never called. The worker never resolves grammars (they arrive pre-resolved), so it
  * gets an empty grammar map.
  */
 const STUBS: Readonly<Record<string, string>> = {

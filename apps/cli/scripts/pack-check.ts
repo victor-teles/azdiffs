@@ -110,9 +110,14 @@ try {
   const notices = await readFile(join(packageDir, 'THIRD_PARTY_NOTICES.md'), 'utf8')
   check(
     files.includes('THIRD_PARTY_NOTICES.md') &&
-      ['@pierre/diffs', '@pierre/trees', '@pierre/theme', 'Apache License', 'headless-tree'].every(
-        (marker) => notices.includes(marker),
-      ),
+      [
+        '@pierre/diffs',
+        '@pierre/trees',
+        '@pierre/theme',
+        '@shikijs/themes',
+        'Apache License',
+        'headless-tree',
+      ].every((marker) => notices.includes(marker)),
     'the tarball contains THIRD_PARTY_NOTICES.md with the @pierre licenses and notices',
   )
 

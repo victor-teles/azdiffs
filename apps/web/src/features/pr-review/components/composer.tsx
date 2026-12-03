@@ -80,6 +80,12 @@ export interface ComposerProps {
   suggestion?: { original: readonly string[] } | undefined
   /** Accept images (upload them to the pull request). */
   images?: ComposerImages | undefined
+  /** Send with empty text (the pull request description may be emptied). */
+  allowEmpty?: boolean
+  /** Shown next to the buttons, from the current text (a character count). */
+  footer?: ((text: string) => ReactNode) | undefined
+  /** False keeps the submit buttons disabled while the text stays editable. */
+  canSubmit?: ((text: string) => boolean) | undefined
 }
 
 /** Puts the textarea in `next`'s state through the editing commands, keeping undo history. */
@@ -143,6 +149,9 @@ export function Composer({
   testId = 'composer',
   suggestion,
   images,
+  allowEmpty = false,
+  footer,
+  canSubmit,
 }: ComposerProps) {
   const t = useT()
   const words = t.review.composer
@@ -190,10 +199,11 @@ export function Composer({
 
   const empty = text.trim().length === 0
   const uploading = uploads > 0
+  const blocked = (empty && !allowEmpty) || (canSubmit !== undefined && !canSubmit(text))
   // The controller refuses a second send while one is in flight for this key; an image
   // still uploading would send its placeholder.
   const send = (action: (text: string) => void) => {
-    if (busy || empty || uploading) return
+    if (busy || blocked || uploading) return
     action(text)
   }
 
@@ -319,7 +329,7 @@ export function Composer({
   }
   const cancel = () => {
     if (busy) return
-    if (empty || text === initialText) discard()
+    if (text === initialText || (empty && !allowEmpty)) discard()
     else setConfirming(true)
   }
 
@@ -528,6 +538,7 @@ export function Composer({
               {busy ? words.sending : uploading ? words.uploading : words.hint(shortcut)}
             </span>
             <span className="ml-auto flex items-center gap-2">
+              {footer?.(text)}
               <button type="button" className={BUTTON} onClick={cancel} disabled={busy}>
                 {words.cancel}
               </button>
@@ -536,7 +547,7 @@ export function Composer({
                   type="button"
                   className={BUTTON}
                   onClick={() => send(secondary.onSubmit)}
-                  disabled={busy || empty || uploading}
+                  disabled={busy || blocked || uploading}
                 >
                   {secondary.label}
                 </button>
@@ -545,7 +556,7 @@ export function Composer({
                 type="button"
                 className={PRIMARY}
                 onClick={() => send(onSubmit)}
-                disabled={busy || empty || uploading}
+                disabled={busy || blocked || uploading}
               >
                 {submitLabel}
               </button>

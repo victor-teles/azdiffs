@@ -1,7 +1,8 @@
 import { type FileContents, parseDiffFromFile } from '@pierre/diffs'
 import { CodeView, type CodeViewItem } from '@pierre/diffs/react'
 import { type ReactNode, useMemo, useState } from 'react'
-import { DIFF_THEME, DiffsWorkerPool } from '../lib/diffs/worker-pool.tsx'
+import { useSyntaxTheme } from '../lib/diffs/syntax-theme-store.ts'
+import { DiffsWorkerPool } from '../lib/diffs/worker-pool.tsx'
 
 // Development and e2e only: three hard-coded diffs for exercising the diff engine.
 // Keep it small; it is also where diff engine bugs get reproduced.
@@ -113,9 +114,10 @@ export default function DiffFixture() {
   const [diffStyle, setDiffStyle] = useState<DiffStyle>('split')
   const [overflow, setOverflow] = useState<Overflow>('scroll')
 
+  const theme = useSyntaxTheme()
   const options = useMemo(
-    () => ({ diffStyle, overflow, themeType: 'system' as const, theme: DIFF_THEME }),
-    [diffStyle, overflow],
+    () => ({ diffStyle, overflow, themeType: 'system' as const, theme }),
+    [diffStyle, overflow, theme],
   )
 
   return (

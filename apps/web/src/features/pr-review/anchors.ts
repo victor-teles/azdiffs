@@ -38,6 +38,11 @@ export function parseNewThreadKey(key: string, since: number): ComposerAnchor | 
 
 /** The draft of a new pull-request-level comment (the Overview's composer). */
 export const PULL_REQUEST_COMPOSER_KEY = 'new|pull-request'
+/**
+ * The unsaved pull request description (Plan 020). No `|`, so it cannot be read as a
+ * thread, reply, edit or new-thread key.
+ */
+export const DESCRIPTION_DRAFT_KEY = 'description'
 
 export const replyKey = (threadId: number): string => `reply|${threadId}`
 export const editKey = (threadId: number, commentId: number): string =>

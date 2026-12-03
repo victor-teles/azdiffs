@@ -1,11 +1,13 @@
 // The review top bar's "View options" popover: layout, long lines, whitespace changes,
-// which comments show, and which changes are compared (all, or since an earlier update).
+// the syntax theme, which comments show, and which changes are compared (all, or since an
+// earlier update).
 import type { Iteration } from '@azdiffs/azure-devops'
-import type { ReactNode } from 'react'
+import { type ReactNode, useId } from 'react'
 import { IconButton, Segmented } from '../../../components/ui/controls.tsx'
 import { KeyboardIcon, SlidersIcon } from '../../../components/ui/icons.tsx'
 import { Popover } from '../../../components/ui/menu.tsx'
 import { type Messages, useT } from '../../../i18n/index.ts'
+import type { SyntaxTheme, ThemeMode } from '../../../lib/diffs/syntax-themes.ts'
 import { absoluteTime } from '../../../lib/relative-time.ts'
 import type { CommentFilter } from '../diff-items.ts'
 import type { DiffStyle, Overflow, Whitespace } from '../view-state.ts'
@@ -24,8 +26,18 @@ export interface ViewOptionsProps {
   onSinceChange(since: number | null): void
   commentFilter: CommentFilter
   onCommentFilterChange(filter: CommentFilter): void
+  /** The syntax themes of the color mode in effect, and that mode's choice. */
+  themes: readonly Pick<SyntaxTheme, 'id' | 'label' | 'family'>[]
+  theme: string
+  themeMode: ThemeMode
+  onThemeChange(id: string): void
+  /** The label of a theme that could not be loaded, or null. */
+  themeProblem: string | null
   onShowHelp(): void
 }
+
+const SELECT =
+  'h-7 w-full min-w-0 rounded-md border border-border bg-raised px-1.5 text-xs text-fg hover:border-border-strong focus:border-[var(--azd-focus)] focus:outline-none'
 
 export function ViewOptions(props: ViewOptionsProps) {
   const t = useT()
@@ -60,7 +72,7 @@ export function ViewOptions(props: ViewOptionsProps) {
                 const value = event.currentTarget.value
                 props.onSinceChange(value === '' ? null : Number(value))
               }}
-              className="h-7 w-full min-w-0 rounded-md border border-border bg-raised px-1.5 text-xs text-fg hover:border-border-strong focus:border-[var(--azd-focus)] focus:outline-none"
+              className={SELECT}
               data-testid="since-select"
             >
               <option value="">{words.allChanges}</option>
@@ -108,6 +120,7 @@ export function ViewOptions(props: ViewOptionsProps) {
             ]}
           />
         </Row>
+        <SyntaxThemeRow {...props} />
         {!props.readOnly && (
           <Row label={words.comments}>
             <Segmented<CommentFilter>
@@ -136,6 +149,57 @@ export function ViewOptions(props: ViewOptionsProps) {
         </div>
       </div>
     </Popover>
+  )
+}
+
+function SyntaxThemeRow({
+  themes,
+  theme,
+  themeMode,
+  onThemeChange,
+  themeProblem,
+}: ViewOptionsProps) {
+  const words = useT().files.viewOptions
+  const hintId = useId()
+  const groups = [
+    { label: words.pierreThemes, themes: themes.filter((entry) => entry.family === 'pierre') },
+    { label: words.moreThemes, themes: themes.filter((entry) => entry.family === 'other') },
+  ]
+  return (
+    <div className="space-y-1">
+      <Row label={words.syntaxTheme}>
+        <select
+          aria-label={words.syntaxTheme}
+          aria-describedby={hintId}
+          value={theme}
+          onChange={(event) => onThemeChange(event.currentTarget.value)}
+          className={SELECT}
+          data-testid="syntax-theme-select"
+        >
+          {groups.map((group) => (
+            <optgroup key={group.label} label={group.label}>
+              {group.themes.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.label}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </Row>
+      <p id={hintId} className="pl-[calc(5.5rem+0.5rem)] text-xs text-muted">
+        {themeMode === 'dark' ? words.themeForDark : words.themeForLight}
+      </p>
+      {themeProblem !== null && (
+        <p
+          role="alert"
+          className="pl-[calc(5.5rem+0.5rem)] text-xs text-danger"
+          data-testid="syntax-theme-problem"
+        >
+          {words.themeLoadFailed(themeProblem)}
+        </p>
+      )}
+    </div>
   )
 }
 

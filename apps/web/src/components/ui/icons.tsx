@@ -70,6 +70,12 @@ export const CheckIcon = (props: IconProps) => (
   </Icon>
 )
 
+export const PlusIcon = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M8 3.25v9.5M3.25 8h9.5" />
+  </Icon>
+)
+
 export const CloseIcon = (props: IconProps) => (
   <Icon {...props}>
     <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
