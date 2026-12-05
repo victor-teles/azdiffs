@@ -267,6 +267,13 @@ test('viewed marks: counter, collapse, reload, and un-viewed after a new push', 
   // The tree marks it with a check titled "Viewed" next to its line counts.
   await expect(viewedMark(page, 'src/client/retry.ts')).toHaveText(/✓$/)
 
+  // Picking it in the tree opens it again; it stays viewed.
+  await page.locator('file-tree-container [data-item-path="src/client/retry.ts"]').click()
+  await expect(retry.getByRole('button', { name: 'Collapse src/client/retry.ts' })).toBeVisible()
+  await expect(retry.getByText('export const delayMs = 250').first()).toBeVisible()
+  await expect(retry.getByRole('checkbox', { name: 'Viewed src/client/retry.ts' })).toBeChecked()
+  await expect(counter).toContainText('1 / 6')
+
   await page.reload()
   await expect(page.getByTestId('viewed-count')).toContainText('1 / 6')
   await expect(

@@ -405,6 +405,18 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
     setOverrides((previous) => new Map(previous).set(path, value))
   }, [])
 
+  // Picking a file in the tree means "show me this file": a collapsed card (viewed,
+  // generated or collapsed by hand) opens, so it is not a lone header among others.
+  // Expanding grows the card downwards, so its top (the scroll target) stays put.
+  const openFromTree = useCallback(
+    (path: string) => {
+      const file = files.find((entry) => entry.path === path)
+      if (file !== undefined && isCollapsed(file)) setCollapsed(path, false)
+      scrollToFile(path)
+    },
+    [files, isCollapsed, setCollapsed, scrollToFile],
+  )
+
   /**
    * Viewed collapses the file to its header in place (unviewed expands it). The scroll stays
    * anchored to the card: if its header was stuck at the top (the reviewer was inside the
@@ -819,7 +831,7 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
             stats={treeStats}
             currentPath={current}
             filter={filter}
-            onSelect={scrollToFile}
+            onSelect={openFromTree}
           />
         )
       }
