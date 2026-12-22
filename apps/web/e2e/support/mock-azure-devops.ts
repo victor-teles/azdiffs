@@ -824,6 +824,12 @@ function attachmentNameOf(url: URL): string | null {
   return tail !== null && tail.length === 2 && tail[0] === 'attachments' ? (tail[1] ?? null) : null
 }
 
+/** A 1×1 image to serve as an attachment. */
+export const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+)
+
 /** The URL Azure DevOps answers for an attachment (with the project's id, as it does). */
 export function attachmentUrl(name: string): string {
   return `https://dev.azure.com/${FIXTURE.organization}/${FIXTURE_PROJECT_ID}/_apis/git/repositories/${REPOSITORY_ID}/pullRequests/${FIXTURE.pullRequestId}/attachments/${encodeURIComponent(name)}`

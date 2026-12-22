@@ -154,10 +154,20 @@ Inter Variable (bundled, `@fontsource-variable/inter`, served from the page's or
   Measured contrast of the side colors: dark 8.4:1 / 9.3:1 on `surface`; light 6.3:1 /
   5.7:1 on white; chip text on its 12% tint ≥ 4.75:1 in both themes.
 
+**Story** (`story-view.tsx`): **Before** and **After** as two bordered panels, side by side from 640px
+of card (760px with 4 actors), stacked below that. Each has the actors in equal columns with a thin
+line under each, then one row per step: the message in a 21px label centered on its arrow, the
+explanation, and its source in small muted text (**View change** with the line, "Inferred", or "Same before
+and after"). A label never leaves its panel. The selected step uses the selected background and
+the accent for its arrow; good and bad outcomes have a sign (✓, !) as well as a color. The rows are
+text in reading order and the arrows are hidden from screen readers.
+
 ## Motion
 
 Minimal: color transitions on hover; the viewed ring animates its arc (off with
 `prefers-reduced-motion`). Loading uses a slow pulse that also stops with reduced motion.
+In a story, the message of a step the reviewer selects moves from its sender (`.azd-pass`, 240 ms,
+only without reduced motion). Nothing plays by itself.
 
 ## Checklist for new UI
 

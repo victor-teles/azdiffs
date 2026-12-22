@@ -1,17 +1,19 @@
 // The Overview (Million Review's layout): the inbox on the left; in the center the title,
-// state, author, branches, the AI summary when a tool is installed, then
-// Description | Discussion | Commits and the changed files
-// with "Review changes"; on the right reviewers, checks, merge state, work items, labels.
+// state, author, branches, the review map and the AI summary when a tool is installed, then
+// Description | Discussion | Commits and the changed files with "Review changes" (and
+// "Since my review" when there is a point to compare with); on the right reviewers, checks,
+// merge state, work items, labels.
 // Every section has its own loading, empty and error state.
 import type { PullRequest } from '@azdiffs/azure-devops'
 import { type ReactNode, useMemo, useRef, useState } from 'react'
 import { AppFrame } from '../../../app/shell.tsx'
-import { Markdown } from '../../../components/markdown.tsx'
+import { documentImages, Markdown } from '../../../components/markdown.tsx'
 import {
   Avatar,
   GHOST_BUTTON,
   LineCounts,
   PRIMARY_BUTTON,
+  SECONDARY_BUTTON,
 } from '../../../components/ui/controls.tsx'
 import { ArrowLeftIcon, ChangeGlyph, CopyIcon, PencilIcon } from '../../../components/ui/icons.tsx'
 import { useT } from '../../../i18n/index.ts'
@@ -29,6 +31,7 @@ import type { ChangedFile } from '../../pr-files/change-set.ts'
 import { CHANGE_LABELS } from '../../pr-files/components/file-header.tsx'
 import { rememberedTotals, totalsKey } from '../../pr-files/diff-totals-cache.ts'
 import { type FilesScope, useChangeSet, useIterations } from '../../pr-files/queries.ts'
+import { useReviewPoint } from '../../pr-files/use-review-point.ts'
 import { updateViewState } from '../../pr-files/view-state.ts'
 import { MergeStatus } from '../../pr-merge/components/merge-controls.tsx'
 import { PULL_REQUEST_COMPOSER_KEY } from '../../pr-review/anchors.ts'
@@ -42,7 +45,7 @@ import {
 } from '../../pr-review/review-controller.tsx'
 import { useReviewUi } from '../../pr-review/review-store.ts'
 import { SummaryCard } from '../../pr-summary/summary-card.tsx'
-import { PullRequestLink } from '../../pull-request/links.tsx'
+import { PullRequestLink, usePullRequestNavigate } from '../../pull-request/links.tsx'
 import {
   PullRequestInboxSidebar,
   PullRequestTopBar,
@@ -60,6 +63,8 @@ import {
   summarizeFileComments,
   type TimelineEntry,
 } from '../timeline.ts'
+import { CompareScreenshots } from './compare-screenshots.tsx'
+import { CopyFeedback } from './copy-feedback.tsx'
 import { EmptyNote, LoadingLines, SectionError } from './parts.tsx'
 import {
   ChecksSection,
@@ -119,13 +124,26 @@ function OverviewBody({ section }: { section: OverviewSection }) {
     [threads.data],
   )
 
+  const go = usePullRequestNavigate(location, shortForm)
+  const openDiscussion = () => {
+    // The discussion's composer opens with whatever was already typed there.
+    review.store.update(() => ({ focus: PULL_REQUEST_COMPOSER_KEY }))
+    go({ tab: 'discussion' })
+  }
+  const images = useMemo(() => documentImages(pullRequest.description), [pullRequest.description])
+  // Only next to the description, which has loaded the same images.
+  const screenshots =
+    section === 'description' ? (
+      <CompareScreenshots images={images} onDiscuss={openDiscussion} />
+    ) : null
+
   return (
     <ReviewProvider controller={review}>
       <div className="azd-scrollbar min-h-0 flex-1 overflow-auto" data-testid="overview">
         <div className="mx-auto grid w-full max-w-[1240px] gap-x-12 gap-y-10 px-8 pt-10 pb-20 xl:grid-cols-[minmax(0,1fr)_260px]">
           <div className="mx-auto w-full max-w-[820px] min-w-0">
             <OverviewHeader pullRequest={pullRequest} editable={editable} />
-            <SummaryCard />
+            <SummaryCard evidence={{ checks, screenshots }} />
             <SectionTabs
               location={location}
               shortForm={shortForm}
@@ -134,7 +152,12 @@ function OverviewBody({ section }: { section: OverviewSection }) {
             />
             <div className="mt-5">
               {section === 'description' && (
-                <Description pullRequest={pullRequest} review={review} editable={editable} />
+                <Description
+                  pullRequest={pullRequest}
+                  review={review}
+                  editable={editable}
+                  screenshots={screenshots}
+                />
               )}
               {section === 'discussion' && (
                 <Discussion
@@ -400,10 +423,13 @@ function Description({
   pullRequest,
   review,
   editable,
+  screenshots,
 }: {
   pullRequest: PullRequest
   review: ReviewController
   editable: boolean
+  /** The way to compare the description's images. */
+  screenshots: ReactNode
 }) {
   const t = useT()
   const words = t.overview.description
@@ -464,17 +490,20 @@ function Description({
             />
           )}
         </div>
-        {long && (
-          <button
-            type="button"
-            aria-expanded={expanded}
-            aria-controls="overview-description-body"
-            onClick={() => setExpanded((value) => !value)}
-            className="mt-2 text-[13px] font-medium text-muted hover:text-fg"
-          >
-            {expanded ? words.showLess : words.showFull}
-          </button>
-        )}
+        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 empty:hidden">
+          {long && (
+            <button
+              type="button"
+              aria-expanded={expanded}
+              aria-controls="overview-description-body"
+              onClick={() => setExpanded((value) => !value)}
+              className="text-[13px] font-medium text-muted hover:text-fg"
+            >
+              {expanded ? words.showLess : words.showFull}
+            </button>
+          )}
+          {screenshots}
+        </div>
       </>
     )
   }
@@ -556,6 +585,7 @@ function Discussion({
         <h2 id="overview-discussion" className="sr-only">
           {words.heading}
         </h2>
+        <CopyFeedback scope={scope} threads={threads.data} />
         {activityCount > 0 && (
           <button
             type="button"
@@ -613,10 +643,12 @@ function TimelineItem({ entry }: { entry: TimelineEntry }) {
 function PullRequestComposer({ review }: { review: ReviewController }) {
   const words = useT().overview.composer
   const key = PULL_REQUEST_COMPOSER_KEY
-  const [open, setOpen] = useState(false)
+  // Open from the start when another section sent the reviewer here to write.
+  const [open, setOpen] = useState(() => review.store.get().focus === key)
   const busy = useReviewUi(review.store, (state) => state.busy.has(key))
   const error = useReviewUi(review.store, (state) => state.errors.get(key))
   const focus = useReviewUi(review.store, (state) => state.focus === key)
+  const prefilled = useReviewUi(review.store, (state) => state.prefilled)
   const opener = useRef<HTMLButtonElement>(null)
   const hasDraft = review.drafts.read(key).length > 0
   // A failed send reopens with its text; a draft from before a reload stays open. While
@@ -641,6 +673,8 @@ function PullRequestComposer({ review }: { review: ReviewController }) {
   }
   return (
     <Composer
+      // An open composer keeps its own text: it starts again from a draft put there for it.
+      key={prefilled}
       drafts={review.drafts}
       images={review.images}
       draftKey={key}
@@ -678,7 +712,8 @@ const FILE_PREVIEW = 12
 
 /** "N files changed", a short list, and the way into review mode. */
 function ChangedFiles() {
-  const words = useT().overview.changedFiles
+  const t = useT()
+  const words = t.overview.changedFiles
   const { location, shortForm, pullRequest, scope } = usePullRequestPage()
   const iterations = useIterations(pullRequest.supportsIterations ? scope : null)
   const latest = iterations.data?.at(-1)
@@ -688,29 +723,54 @@ function ChangedFiles() {
   )
   const changeSet = useChangeSet(pullRequest.supportsIterations ? scope : null, comparison)
   const files = changeSet.data?.files
+  const reviewPoint = useReviewPoint(scope, iterations.data)
   return (
     <section
       aria-labelledby="overview-files"
       className="mt-12 border-t border-border pt-6"
       data-testid="changed-files"
     >
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2
           id="overview-files"
-          className="text-[18px] font-semibold tracking-[-0.01em] text-fg-strong"
+          className="mr-auto text-[18px] font-semibold tracking-[-0.01em] text-fg-strong"
         >
           {files === undefined ? words.heading : words.count(files.length)}
         </h2>
+        {reviewPoint.state.kind === 'behind' && (
+          <PullRequestLink
+            location={location}
+            shortForm={shortForm}
+            page={{ tab: 'files-since', since: reviewPoint.state.update }}
+            className={SECONDARY_BUTTON}
+            testId="since-review-point"
+          >
+            {t.reviewPoint.since(reviewPoint.state.update)}
+          </PullRequestLink>
+        )}
         <PullRequestLink
           location={location}
           shortForm={shortForm}
           page={{ tab: 'files' }}
-          className={`${PRIMARY_BUTTON} ml-auto`}
+          className={PRIMARY_BUTTON}
           testId="review-changes"
         >
           {words.review}
         </PullRequestLink>
       </div>
+      {reviewPoint.state.kind === 'broken' && (
+        <p role="status" className="mt-2 text-[13px] text-muted" data-testid="review-point-broken">
+          {t.reviewPoint.broken(reviewPoint.state.update)}{' '}
+          <button
+            type="button"
+            aria-label={t.reviewPoint.clearPoint}
+            onClick={reviewPoint.clear}
+            className="font-medium text-fg hover:underline"
+          >
+            {t.reviewPoint.clear}
+          </button>
+        </p>
+      )}
       {files !== undefined && files.length > 0 && (
         <ul className="mt-4 overflow-hidden rounded-[10px] border border-border bg-surface">
           {files.slice(0, FILE_PREVIEW).map((file) => (

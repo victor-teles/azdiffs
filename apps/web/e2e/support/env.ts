@@ -127,12 +127,14 @@ function readlinkOrNull(path: string): string | null {
   }
 }
 
-/** Sets the fake `claude`'s mode and clears its run count and the last slow run's id. */
-export function setFakeClaude(files: FakeClaudeFiles, mode: FakeClaudeMode): void {
-  writeFileSync(
-    files.state,
-    JSON.stringify({ mode, runs: files.runs, prompt: files.prompt, pid: files.pid }),
-  )
+/**
+ * Sets the fake `claude`'s mode and its answer to "Analyze changes" (JSON unless it is a
+ * text), and clears its run count and the last slow run's id.
+ */
+export function setFakeClaude(files: FakeClaudeFiles, mode: FakeClaudeMode, guide?: unknown): void {
+  const { runs, prompt, pid } = files
+  const answer = typeof guide === 'string' ? guide : JSON.stringify(guide)
+  writeFileSync(files.state, JSON.stringify({ mode, runs, prompt, pid, guide: answer ?? null }))
   writeFileSync(files.runs, '')
   rmSync(files.pid, { force: true })
 }

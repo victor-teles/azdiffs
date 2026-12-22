@@ -45,6 +45,7 @@ describe('summary text', () => {
       'Claude Code is not signed in. Run claude once in a terminal to sign in.',
     )
     expect(errorText('timeout', claude)).toContain('3 minutes')
+    expect(errorText('timeout', claude, 'guide')).toContain('5 minutes')
   })
 
   describe('in other languages', () => {

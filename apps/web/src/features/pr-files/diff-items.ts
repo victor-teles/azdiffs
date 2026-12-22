@@ -201,6 +201,24 @@ export function isLineRendered(
   return total - previousEnd <= threshold
 }
 
+/** Whether the diff shows this line as added or removed (not as context, not hidden). */
+export function isChangedLine(
+  fileDiff: FileDiffMetadata,
+  side: DiffSide,
+  lineNumber: number,
+): boolean {
+  return fileDiff.hunks.some((hunk) =>
+    hunk.hunkContent.some((content) => {
+      if (content.type !== 'change') return false
+      const [start, count] =
+        side === 'additions'
+          ? [content.additionLineIndex, content.additions]
+          : [content.deletionLineIndex, content.deletions]
+      return lineNumber > start && lineNumber <= start + count
+    }),
+  )
+}
+
 /** The first changed line of a diff, where `c` opens a composer without a selection. */
 export function firstChangedLine(
   fileDiff: FileDiffMetadata,

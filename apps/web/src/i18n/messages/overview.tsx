@@ -40,6 +40,21 @@ export const en = {
     showLess: 'Show less',
     showFull: 'Show full description',
   },
+  screenshots: {
+    open: 'Compare screenshots',
+    source: 'From PR description',
+    close: 'Close comparison',
+    side: (name: string) => `Image ${name}`,
+    /** In the picker: the image's place in the description and its caption. */
+    option: (position: number, caption: string) => `${position}. ${caption}`,
+    unnamed: (position: number) => `Image ${position}`,
+    caution:
+      'The author uploaded these images. They do not say which version of the code they show.',
+    swap: 'Swap sides',
+    discuss: 'Discuss',
+    failed: 'This image could not be loaded.',
+    openOriginal: 'Open it in Azure DevOps',
+  },
   discussion: {
     heading: 'Discussion',
     loading: 'Loading the discussion',
@@ -232,6 +247,19 @@ export const ptBR: Translation<typeof en> = {
     showLess: 'Mostrar menos',
     showFull: 'Mostrar a descrição completa',
   },
+  screenshots: {
+    open: 'Comparar capturas de tela',
+    source: 'Da descrição do PR',
+    close: 'Fechar comparação',
+    side: (name) => `Imagem ${name}`,
+    option: (position, caption) => `${position}. ${caption}`,
+    unnamed: (position) => `Imagem ${position}`,
+    caution: 'Quem abriu o PR enviou estas imagens. Elas não dizem qual versão do código mostram.',
+    swap: 'Trocar os lados',
+    discuss: 'Comentar',
+    failed: 'Não foi possível carregar esta imagem.',
+    openOriginal: 'Abrir no Azure DevOps',
+  },
   discussion: {
     heading: 'Discussão',
     loading: 'Carregando a discussão',
@@ -421,6 +449,20 @@ export const es: Translation<typeof en> = {
     none: 'Sin descripción.',
     showLess: 'Mostrar menos',
     showFull: 'Mostrar la descripción completa',
+  },
+  screenshots: {
+    open: 'Comparar capturas de pantalla',
+    source: 'De la descripción del PR',
+    close: 'Cerrar la comparación',
+    side: (name) => `Imagen ${name}`,
+    option: (position, caption) => `${position}. ${caption}`,
+    unnamed: (position) => `Imagen ${position}`,
+    caution:
+      'Estas imágenes las subió quien abrió el PR. No dicen qué versión del código muestran.',
+    swap: 'Cambiar los lados',
+    discuss: 'Comentar',
+    failed: 'No se pudo cargar esta imagen.',
+    openOriginal: 'Abrir en Azure DevOps',
   },
   discussion: {
     heading: 'Discusión',

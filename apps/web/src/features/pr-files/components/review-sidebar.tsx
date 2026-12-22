@@ -1,5 +1,6 @@
 // The review sidebar (Million Review's review mode): back to the Overview, Files | Commits,
-// the filter box and the file tree (or the commits), and DiffsHub-style diff stats.
+// the filter box and the file tree (or the review guide, or the commits), and
+// DiffsHub-style diff stats.
 import { type ReactNode, type RefObject, useId, useState } from 'react'
 import { SidebarLayout } from '../../../app/shell.tsx'
 import { Segmented, type SegmentedChoice } from '../../../components/ui/controls.tsx'
@@ -40,6 +41,10 @@ export function ReviewSidebar({
   onFilterChange,
   filterRef,
   tree,
+  guide,
+  guideShown,
+  onGuideShownChange,
+  notice,
   totals,
   currentCommit,
   panel,
@@ -51,6 +56,12 @@ export function ReviewSidebar({
   filterRef: RefObject<HTMLInputElement | null>
   /** The file tree (or its loading state). */
   tree: ReactNode
+  /** The review guide of the comparison on screen; null when there is none (no switch then). */
+  guide: ReactNode | null
+  guideShown: boolean
+  onGuideShownChange(shown: boolean): void
+  /** Above the tree: why a guide that was asked for is not shown. */
+  notice: ReactNode | null
   totals: DiffTotals | null
   /** The commit whose diff is shown, if any. */
   currentCommit: string | null
@@ -60,6 +71,7 @@ export function ReviewSidebar({
   const t = useT()
   const { location, shortForm, scope } = usePullRequestPage()
   const filterId = useId()
+  const showGuide = panel === 'files' && guide !== null && guideShown
   return (
     <SidebarLayout
       top={
@@ -77,7 +89,19 @@ export function ReviewSidebar({
     >
       <div className="shrink-0 space-y-2 px-3 pb-2">
         <ReviewTabs value={panel} onChange={onPanelChange} filesCount={filesCount} />
-        {panel === 'files' && (
+        {panel === 'files' && guide !== null && (
+          <Segmented<'guide' | 'tree'>
+            label={t.guide.panel.label}
+            value={guideShown ? 'guide' : 'tree'}
+            onChange={(value) => onGuideShownChange(value === 'guide')}
+            stretch={true}
+            choices={[
+              { value: 'guide', label: t.guide.panel.guide, testId: 'show-guide' },
+              { value: 'tree', label: t.guide.panel.tree, testId: 'show-tree' },
+            ]}
+          />
+        )}
+        {panel === 'files' && !showGuide && (
           <div className="relative">
             <label className="sr-only" htmlFor={filterId}>
               {t.files.sidebar.filterLabel}
@@ -111,7 +135,16 @@ export function ReviewSidebar({
         )}
       </div>
       {panel === 'files' ? (
-        <div className="flex min-h-0 flex-1 flex-col px-1">{tree}</div>
+        <div className="flex min-h-0 flex-1 flex-col px-1">
+          {showGuide ? (
+            guide
+          ) : (
+            <>
+              {notice}
+              {tree}
+            </>
+          )}
+        </div>
       ) : (
         <div className="azd-scrollbar min-h-0 flex-1 overflow-y-auto pb-3">
           <CommitList

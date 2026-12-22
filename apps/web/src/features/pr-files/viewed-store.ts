@@ -10,6 +10,15 @@ export interface KeyValueStorage {
   removeItem(key: string): void
 }
 
+/** Null where the browser blocks storage. */
+export function localStorageOrNull(): KeyValueStorage | null {
+  try {
+    return globalThis.localStorage ?? null
+  } catch {
+    return null
+  }
+}
+
 export interface ViewedScope {
   organization: string
   /** The repository id (a GUID), not its name: names can be reused. */

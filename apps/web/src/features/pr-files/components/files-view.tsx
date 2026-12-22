@@ -27,8 +27,8 @@ import {
   useSyncExternalStore,
 } from 'react'
 import { AppFrame, PageMessage } from '../../../app/shell.tsx'
-import { IconButton, LineCounts } from '../../../components/ui/controls.tsx'
-import { ConflictIcon, SearchIcon, SidebarIcon } from '../../../components/ui/icons.tsx'
+import { IconButton, LineCounts, SMALL_BUTTON } from '../../../components/ui/controls.tsx'
+import { CloseIcon, ConflictIcon, SearchIcon, SidebarIcon } from '../../../components/ui/icons.tsx'
 import { useT } from '../../../i18n/index.ts'
 import { useColorSchemeMode } from '../../../lib/color-scheme.ts'
 import {
@@ -49,6 +49,8 @@ import {
   SuggestionProvider,
   useSuggestionEnvironment,
 } from '../../pr-review/suggestion-context.tsx'
+import type { CitedLine } from '../../pr-summary/changed-lines.ts'
+import { useGuide } from '../../pr-summary/guide-store.ts'
 import { PullRequestLink } from '../../pull-request/links.tsx'
 import {
   PullRequestInboxSidebar,
@@ -69,6 +71,7 @@ import {
 } from '../diff-items.ts'
 import { rememberTotals, totalsKey } from '../diff-totals-cache.ts'
 import { isGeneratedFile } from '../generated-files.ts'
+import type { JumpProblem } from '../guide-jump.ts'
 import { useShortcuts } from '../keyboard.ts'
 import {
   type Comparison,
@@ -80,11 +83,15 @@ import {
 import { type DiffSide, normalizeSelection, type SelectedLines } from '../thread-anchors.ts'
 import { sumTotals, useDiffItems } from '../use-diff-items.ts'
 import { useFileContents } from '../use-file-contents.ts'
+import { useGuideReview } from '../use-guide-review.ts'
+import { useReviewPoint } from '../use-review-point.ts'
 import { PANEL_MAX_WIDTH, PANEL_MIN_WIDTH, updateViewState, useViewState } from '../view-state.ts'
-import { createViewedStore, type KeyValueStorage } from '../viewed-store.ts'
+import { createViewedStore, localStorageOrNull } from '../viewed-store.ts'
 import { AnnotationView } from './annotations.tsx'
 import { FILE_HEADER_HEIGHT, FileCardHeader } from './file-header.tsx'
 import { FileTreePanel, type TreeStats } from './file-tree-panel.tsx'
+import { GuideFallback, GuidePanel } from './guide-panel.tsx'
+import { ReviewPointOptions } from './review-point-options.tsx'
 import { ReviewSidebar, type SidebarPanel } from './review-sidebar.tsx'
 import { ShortcutHelp } from './shortcut-help.tsx'
 import { ViewOptions } from './view-options.tsx'
@@ -97,9 +104,11 @@ export interface FilesViewProps {
   /** `?since=k`: compare with update k instead of the merge base. */
   since: number | null
   onSinceChange(since: number | null): void
-  /** The sidebar panel to open with (`?panel=commits` from the Conflicts tab). */
-  initialPanel?: SidebarPanel
+  /** What the sidebar opens with (`?panel=commits` from the Conflicts tab, `guide` from the map). */
+  initialPanel?: InitialPanel
 }
+
+type InitialPanel = SidebarPanel | 'guide'
 
 /** Where the workspace's files come from. */
 export type DiffSource =
@@ -107,7 +116,7 @@ export type DiffSource =
       kind: 'pull-request'
       since: number | null
       onSinceChange(since: number | null): void
-      initialPanel?: SidebarPanel
+      initialPanel?: InitialPanel
     }
   | {
       /** One commit against its first parent: read-only. */
@@ -170,14 +179,6 @@ function ConflictPill({ path }: { path: string }) {
   )
 }
 
-function localStorageOrNull(): KeyValueStorage | null {
-  try {
-    return globalThis.localStorage ?? null
-  } catch {
-    return null
-  }
-}
-
 /** Whether an error means "sign in again" rather than "this request failed". */
 function isSignInProblem(error: unknown): boolean {
   return isSessionError(error) || isAzureDevOpsError(error, 'unauthorized')
@@ -195,7 +196,11 @@ export interface FilesWorkspaceProps {
 /** The diff surface: a pull request comparison (Files tab) or one commit (read-only). */
 export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspaceProps) {
   const t = useT()
+  const { shortForm } = usePullRequestPage()
   const readOnly = source.kind === 'commit'
+  const compareSince = (update: number | null) => {
+    if (source.kind === 'pull-request') source.onSinceChange(update)
+  }
   const since = source.kind === 'pull-request' ? source.since : null
   const scope = useMemo<FilesScope>(
     () => ({
@@ -311,6 +316,8 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
     () => setWhitespaceShownFor((paths) => (paths.size === 0 ? paths : new Set())),
     [changeSetData, view.whitespace],
   )
+  const showWhitespaceIn = (path: string) =>
+    setWhitespaceShownFor((paths) => new Set(paths).add(path))
   const toggleWhitespace = () =>
     updateViewState({ whitespace: view.whitespace === 'hide' ? 'show' : 'hide' })
 
@@ -343,9 +350,8 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
   const filterRef = useRef<HTMLInputElement>(null)
   const [filter, setFilter] = useState('')
   const [helpOpen, setHelpOpen] = useState(false)
-  const [panel, setPanel] = useState<SidebarPanel>(
-    source.kind === 'pull-request' ? (source.initialPanel ?? 'files') : 'files',
-  )
+  const initialPanel = source.kind === 'pull-request' ? source.initialPanel : undefined
+  const [panel, setPanel] = useState<SidebarPanel>(initialPanel === 'commits' ? 'commits' : 'files')
 
   // A file the reviewer jumped to stays current while it is on screen, even when it cannot
   // reach the top (the last files of the diff).
@@ -448,6 +454,56 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
     },
     [viewedStore, files],
   )
+
+  // The review guide covers the whole latest update: no other comparison shows it.
+  const guideLookup = useGuide({ scope, pullRequest, latest: comparison?.iteration })
+  const comparesAll = comparison !== null && comparison.since === null
+  const guide = comparesAll ? guideLookup.record : null
+  const [guideShown, setGuideShown] = useState(initialPanel === 'guide')
+  const guidePanel = useRef<HTMLElement>(null)
+  const guideReview = useGuideReview({
+    record: guide,
+    viewed,
+    items,
+    summaries,
+    threadsLoading: threads.isLoading,
+    openFile: openFromTree,
+    scrollTo: useCallback((path: string, cited: CitedLine | null) => {
+      pinned.current = path
+      setCurrentPath(path)
+      handle.current?.scrollTo(
+        cited === null
+          ? { type: 'item', id: path, align: 'start' }
+          : {
+              type: 'line',
+              id: path,
+              lineNumber: cited.line,
+              side: cited.side,
+              align: 'center',
+            },
+      )
+    }, []),
+    showWhitespace: showWhitespaceIn,
+  })
+  // Asking for the guide shows it, even with the sidebar hidden.
+  useEffect(() => {
+    if (initialPanel === 'guide') updateViewState({ panelCollapsed: false })
+  }, [initialPanel])
+  const guideOnScreen = guide !== null && guideShown && panel === 'files' && !view.panelCollapsed
+  useEffect(() => {
+    // The link that was followed here is gone; the guide takes the focus, once.
+    if (guideOnScreen && document.activeElement === document.body) {
+      guidePanel.current?.focus({ preventScroll: true })
+    }
+  }, [guideOnScreen])
+
+  const reviewPoint = useReviewPoint(scope, iterations.data)
+  /** The update whose files are on screen: only that one can be saved. */
+  const shownUpdate = changeSetData === undefined ? null : (comparison?.iteration ?? null)
+  const sinceReviewPoint =
+    reviewPoint.state.kind === 'behind' && comparison?.since?.id === reviewPoint.state.update
+      ? reviewPoint.state
+      : null
 
   const threadCursor = useRef<number | null>(null)
   const goToThread = useCallback(
@@ -609,6 +665,7 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
     t: () => {
       if (view.panelCollapsed) updateViewState({ panelCollapsed: false })
       setPanel('files')
+      setGuideShown(false)
       requestAnimationFrame(() => filterRef.current?.focus())
     },
     '?': () => setHelpOpen(true),
@@ -801,7 +858,7 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
               retry: () => contents.retry(item.id),
               loadLarge: () => contents.loadLarge(item.id),
               load: () => prioritize([item.id]),
-              showWhitespace: () => setWhitespaceShownFor((paths) => new Set(paths).add(item.id)),
+              showWhitespace: () => showWhitespaceIn(item.id),
             }}
             returnFocus={returnFocus}
           />
@@ -819,6 +876,21 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
       filterRef={filterRef}
       panel={panel}
       onPanelChange={setPanel}
+      guide={
+        guide === null ? null : (
+          <GuidePanel
+            ref={guidePanel}
+            record={guide}
+            viewed={viewed}
+            currentPath={current}
+            onOpenFile={guideReview.goToFile}
+            onOpenFinding={guideReview.goToLine}
+          />
+        )
+      }
+      guideShown={guideShown}
+      onGuideShownChange={setGuideShown}
+      notice={guideShown && guide === null ? guideFallback() : null}
       currentCommit={source.kind === 'commit' ? source.commitId : null}
       totals={changeSetData === undefined || files.length === 0 ? null : totals}
       tree={
@@ -837,6 +909,40 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
       }
     />
   )
+  /** A guide was asked for and this comparison has none: the tree, and why. */
+  function guideFallback(): ReactNode {
+    const words = t.guide.panel
+    if (comparison !== null && comparison.since !== null) {
+      return (
+        <GuideFallback>
+          {words.sinceComparison}{' '}
+          <button
+            type="button"
+            className="font-medium text-fg hover:underline"
+            onClick={() => compareSince(null)}
+          >
+            {words.showAll}
+          </button>
+        </GuideFallback>
+      )
+    }
+    if (guideLookup.loading) return null
+    return (
+      <GuideFallback>
+        {words.missing(
+          <PullRequestLink
+            location={location}
+            shortForm={shortForm}
+            page={{ tab: 'overview' }}
+            className="font-medium text-fg hover:underline"
+          >
+            {words.analyzeAgain}
+          </PullRequestLink>,
+        )}
+      </GuideFallback>
+    )
+  }
+
   const partial = totals.ready < totals.files
   const workspace = (
     <AppFrame
@@ -907,7 +1013,18 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
                 onWhitespaceChange={(whitespace) => updateViewState({ whitespace })}
                 iterations={iterations.data ?? []}
                 since={comparison?.since?.id ?? null}
-                onSinceChange={source.kind === 'pull-request' ? source.onSinceChange : () => {}}
+                onSinceChange={compareSince}
+                reviewPoint={
+                  readOnly ? null : (
+                    <ReviewPointOptions
+                      point={reviewPoint}
+                      shown={shownUpdate?.sourceCommit == null ? null : shownUpdate.id}
+                      files={{ total: files.length, viewed: viewed.size }}
+                      onCompare={compareSince}
+                      onSave={() => shownUpdate !== null && reviewPoint.save?.(shownUpdate)}
+                    />
+                  )
+                }
                 commentFilter={view.commentFilter}
                 onCommentFilterChange={(commentFilter) => updateViewState({ commentFilter })}
                 themes={themesFor(colorMode)}
@@ -940,6 +1057,29 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
             />
           </div>
         )}
+        {sinceReviewPoint !== null && (
+          <NoticeBar testId="since-review">
+            <p className="min-w-0 flex-1">
+              {t.reviewPoint.comparing(sinceReviewPoint.update, sinceReviewPoint.latest)}
+              {sinceReviewPoint.baseChanged && (
+                <span className="text-warning">
+                  {' '}
+                  {t.reviewPoint.baseChanged(sinceReviewPoint.update)}
+                </span>
+              )}
+            </p>
+            <button type="button" className={SMALL_BUTTON} onClick={() => compareSince(null)}>
+              {t.reviewPoint.allChanges}
+            </button>
+          </NoticeBar>
+        )}
+        {guideReview.notice !== null && (
+          <JumpNoticeBar
+            problem={guideReview.notice.problem}
+            onReveal={guideReview.reveal}
+            onDismiss={guideReview.dismissNotice}
+          />
+        )}
         <div className="flex min-h-0 flex-1 flex-col">{body}</div>
       </section>
       <ShortcutHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
@@ -952,6 +1092,45 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
     <ReviewProvider controller={review}>
       <SuggestionProvider value={suggestions}>{workspace}</SuggestionProvider>
     </ReviewProvider>
+  )
+}
+
+/** A line of text with actions above the diff. */
+function NoticeBar({ testId, children }: { testId: string; children: ReactNode }) {
+  return (
+    <div
+      role="status"
+      className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border bg-surface px-5 py-2 text-[13px] text-fg"
+      data-testid={testId}
+    >
+      {children}
+    </div>
+  )
+}
+
+/** A cited line is not on screen: why, and the way to it when there is one. */
+function JumpNoticeBar({
+  problem,
+  onReveal,
+  onDismiss,
+}: {
+  problem: JumpProblem
+  onReveal(): void
+  onDismiss(): void
+}) {
+  const words = useT().guide.jump
+  return (
+    <NoticeBar testId="jump-notice">
+      <p className="min-w-0 flex-1">{words[problem]}</p>
+      {problem === 'hidden' && (
+        <button type="button" className={SMALL_BUTTON} onClick={onReveal}>
+          {words.reveal}
+        </button>
+      )}
+      <IconButton label={words.dismiss} size="sm" onClick={onDismiss}>
+        <CloseIcon />
+      </IconButton>
+    </NoticeBar>
   )
 }
 

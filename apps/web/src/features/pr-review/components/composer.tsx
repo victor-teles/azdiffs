@@ -181,7 +181,10 @@ export function Composer({
 
   useEffect(() => {
     if (!autoFocus) return
-    textarea.current?.focus()
+    const field = textarea.current
+    field?.focus()
+    // Writing goes on after the text that is already there.
+    field?.setSelectionRange(field.value.length, field.value.length)
     onFocused?.()
   }, [autoFocus, onFocused])
 

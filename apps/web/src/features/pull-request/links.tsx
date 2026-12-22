@@ -14,6 +14,10 @@ export type PullRequestPage =
   | { tab: 'conflicts'; file?: string }
   /** The Files tab with the sidebar on its Commits panel (`?panel=commits`). */
   | { tab: 'files-commits' }
+  /** The Files tab with the review guide in its sidebar (`?panel=guide`). */
+  | { tab: 'files-guide' }
+  /** The Files tab comparing the latest update with an earlier one (`?since=3`). */
+  | { tab: 'files-since'; since: number }
 
 const LONG = '/$organization/$project/_git/$repository/pullrequest/$pullRequestId' as const
 const SHORT = '/$organization/_git/$repository/pullrequest/$pullRequestId' as const
@@ -27,6 +31,8 @@ const PATHS = {
     commit: `${LONG}/commits/$commitId`,
     conflicts: `${LONG}/conflicts`,
     'files-commits': `${LONG}/files`,
+    'files-guide': `${LONG}/files`,
+    'files-since': `${LONG}/files`,
   },
   short: {
     overview: SHORT,
@@ -36,12 +42,16 @@ const PATHS = {
     commit: `${SHORT}/commits/$commitId`,
     conflicts: `${SHORT}/conflicts`,
     'files-commits': `${SHORT}/files`,
+    'files-guide': `${SHORT}/files`,
+    'files-since': `${SHORT}/files`,
   },
 } as const
 
-function searchOf(page: PullRequestPage): Record<string, string> {
+function searchOf(page: PullRequestPage): Record<string, string | number> {
   if (page.tab === 'discussion') return { section: 'discussion' }
   if (page.tab === 'files-commits') return { panel: 'commits' }
+  if (page.tab === 'files-guide') return { panel: 'guide' }
+  if (page.tab === 'files-since') return { since: page.since }
   if (page.tab === 'conflicts' && page.file !== undefined) return { file: page.file }
   return {}
 }

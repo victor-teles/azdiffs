@@ -34,9 +34,10 @@ export const en = {
     toolMissing: (tool: string) => `${tool} was not found. Install it, then try again.`,
     notSignedIn: (tool: string, command: string) =>
       `${tool} is not signed in. Run ${command} once in a terminal to sign in.`,
-    timeout: (tool: string) => `${tool} took longer than 3 minutes and was stopped.`,
+    timeout: (tool: string, minutes: number) =>
+      `${tool} took longer than ${minutes} minutes and was stopped.`,
     tooLarge: 'These changes are too large to summarize.',
-    busy: 'Another summary is running. Try again when it is done.',
+    busy: 'Another summary or analysis is running. Try again when it is done.',
     failed: (tool: string) => `${tool} could not summarize these changes.`,
     nothingToSummarize:
       'Nothing to summarize: every changed file was left out or could not be loaded.',
@@ -79,9 +80,9 @@ export const ptBR: Translation<typeof en> = {
     toolMissing: (tool) => `${tool} não foi encontrado. Instale e tente de novo.`,
     notSignedIn: (tool, command) =>
       `${tool} não está conectado. Rode ${command} uma vez num terminal para entrar.`,
-    timeout: (tool) => `${tool} levou mais de 3 minutos e foi interrompido.`,
+    timeout: (tool, minutes) => `${tool} levou mais de ${minutes} minutos e foi interrompido.`,
     tooLarge: 'Estas alterações são grandes demais para resumir.',
-    busy: 'Já existe outro resumo em andamento. Tente de novo quando ele terminar.',
+    busy: 'Já existe outro resumo ou análise em andamento. Tente de novo quando terminar.',
     failed: (tool) => `${tool} não conseguiu resumir estas alterações.`,
     nothingToSummarize:
       'Nada para resumir: todos os arquivos alterados ficaram de fora ou não puderam ser carregados.',
@@ -122,9 +123,9 @@ export const es: Translation<typeof en> = {
     toolMissing: (tool) => `No se encontró ${tool}. Instálalo y vuelve a intentarlo.`,
     notSignedIn: (tool, command) =>
       `${tool} no tiene una sesión iniciada. Ejecuta ${command} una vez en una terminal para iniciar sesión.`,
-    timeout: (tool) => `${tool} tardó más de 3 minutos y se detuvo.`,
+    timeout: (tool, minutes) => `${tool} tardó más de ${minutes} minutos y se detuvo.`,
     tooLarge: 'Estos cambios son demasiado grandes para resumirlos.',
-    busy: 'Hay otro resumen en curso. Vuelve a intentarlo cuando termine.',
+    busy: 'Hay otro resumen o análisis en curso. Vuelve a intentarlo cuando termine.',
     failed: (tool) => `${tool} no pudo resumir estos cambios.`,
     nothingToSummarize:
       'No hay nada que resumir: todos los archivos modificados quedaron fuera o no se pudieron cargar.',

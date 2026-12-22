@@ -4,6 +4,7 @@ import { type ComponentProps, createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import {
   type CodeBlockInfo,
+  documentImages,
   Markdown,
   type MarkdownImageSource,
   MarkdownImagesProvider,
@@ -68,6 +69,43 @@ describe('Markdown', () => {
     expect(html).toContain('<aside>#1</aside>')
     expect(html).toContain('const b = 2')
     expect(html).not.toContain('data-azd')
+  })
+})
+
+describe('documentImages', () => {
+  test('inline, linked and reference images in document order, with their alt text', () => {
+    expect(
+      documentImages(
+        [
+          '![Before](https://example.test/a.png)',
+          '[![After](https://example.test/b.png)](https://example.test/page)',
+          '- item ![](https://example.test/c.png "A title")',
+          '![Reference][shot]',
+          '[shot]: https://example.test/a.png',
+        ].join('\n\n'),
+      ),
+    ).toEqual([
+      { src: 'https://example.test/a.png', alt: 'Before' },
+      { src: 'https://example.test/b.png', alt: 'After' },
+      { src: 'https://example.test/c.png', alt: '' },
+      { src: 'https://example.test/a.png', alt: 'Reference' },
+    ])
+  })
+
+  test('examples, raw HTML, comments, plain links and unsafe addresses are no images', () => {
+    expect(
+      documentImages(
+        [
+          '```md\n![fenced](https://example.test/a.png)\n```',
+          '`![code](https://example.test/a.png)`',
+          '<img src="https://example.test/a.png">',
+          '<!-- ![hidden](https://example.test/a.png) -->',
+          '[a link](https://example.test/a.png)',
+          '![script](javascript:alert(1)) ![data](data:image/png;base64,AAAA)',
+          '![missing][nowhere]',
+        ].join('\n\n'),
+      ),
+    ).toEqual([])
   })
 })
 
