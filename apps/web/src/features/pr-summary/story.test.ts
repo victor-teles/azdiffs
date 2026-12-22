@@ -30,9 +30,6 @@ const story = (extra: object = {}) => ({
     beat('page', 'ana', 'Offers a reset', { outcome: 'good', evidence: EVIDENCE }),
     beat('ana', 'page', 'Clears'),
   ],
-  takeaway: 'An empty search is no dead end.',
-  tryIt: 'Search for a word that does not exist.',
-  unsure: ['Whether the filters are saved.'],
   ...extra,
 })
 
@@ -82,7 +79,6 @@ describe('a story', () => {
       quote: '  fixed()',
     })
     expect(told?.before[1]?.cited).toBeNull()
-    expect(told?.unsure).toEqual(['Whether the filters are saved.'])
   })
 
   test('is not needed: a behavior without one is complete', () => {
@@ -96,8 +92,8 @@ describe('a story', () => {
   const one = beat('ana', 'page', 'Searches')
   const actor = (id: string, extra: object = {}) => ({ id, name: id, role: 'Acts', ...extra })
   for (const [what, extra] of [
-    ['a missing text', { takeaway: undefined }],
-    ['a blank text', { tryIt: '  ' }],
+    ['a missing text', { example: undefined }],
+    ['a blank text', { example: '  ' }],
     ['a text that is too long', { example: 'x'.repeat(201) }],
     ['a text that reads as something else', { example: 'Ana \u202eopens it' }],
     ['one actor', { actors: [actor('ana')] }],
@@ -149,12 +145,6 @@ describe('a story', () => {
       expect(hasCitation(told as Story)).toBe(false)
     }
     expect(hasCitation(tell().story as Story)).toBe(true)
-  })
-
-  test('keeps three unknowns; a bad one and the rest are counted', () => {
-    const { story: told, discarded } = tell({ unsure: ['One', '', 'Two', 'Three', 'Four'] })
-    expect(told?.unsure).toEqual(['One', 'Two', 'Three'])
-    expect(discarded).toBe(2)
   })
 
   test('at most six: the behaviors after them keep their steps', () => {

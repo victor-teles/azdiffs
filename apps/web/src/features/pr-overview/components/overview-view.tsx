@@ -1,5 +1,5 @@
 // The Overview (Million Review's layout): the inbox on the left; in the center the title,
-// state, author, branches, the review map and the AI summary when a tool is installed, then
+// state, author, branches, the AI review and summary when a tool is installed, then
 // Description | Discussion | Commits and the changed files with "Review changes" (and
 // "Since my review" when there is a point to compare with); on the right reviewers, checks,
 // merge state, work items, labels.
@@ -100,11 +100,22 @@ function OverviewBody({ section }: { section: OverviewSection }) {
   const t = useT()
   const { location, shortForm, pullRequest, scope } = usePullRequestPage()
   const threadsKey = useMemo(() => overviewKeys.threads(scope), [scope])
+  // A comment on a line the AI review points to is written against the latest update.
+  const latest = useIterations(pullRequest.supportsIterations ? scope : null).data?.at(-1)
+  const changes = useMemo(
+    () => (latest === undefined ? null : { iteration: latest, since: null }),
+    [latest],
+  )
+  const changeSet = useChangeSet(pullRequest.supportsIterations ? scope : null, changes)
+  const comparison = useMemo(
+    () => (latest === undefined ? null : { iteration: latest.id, since: 0 }),
+    [latest],
+  )
   const review = useReviewController({
     scope,
-    comparison: null,
+    comparison,
     repositoryName: pullRequest.repository.name,
-    files: NO_FILES,
+    files: changeSet.data?.files ?? NO_FILES,
     lineText: noLineText,
     threadsKey,
   })
@@ -130,12 +141,6 @@ function OverviewBody({ section }: { section: OverviewSection }) {
     review.store.update(() => ({ focus: PULL_REQUEST_COMPOSER_KEY }))
     go({ tab: 'discussion' })
   }
-  const images = useMemo(() => documentImages(pullRequest.description), [pullRequest.description])
-  // Only next to the description, which has loaded the same images.
-  const screenshots =
-    section === 'description' ? (
-      <CompareScreenshots images={images} onDiscuss={openDiscussion} />
-    ) : null
 
   return (
     <ReviewProvider controller={review}>
@@ -143,7 +148,7 @@ function OverviewBody({ section }: { section: OverviewSection }) {
         <div className="mx-auto grid w-full max-w-[1240px] gap-x-12 gap-y-10 px-8 pt-10 pb-20 xl:grid-cols-[minmax(0,1fr)_260px]">
           <div className="mx-auto w-full max-w-[820px] min-w-0">
             <OverviewHeader pullRequest={pullRequest} editable={editable} />
-            <SummaryCard evidence={{ checks, screenshots }} />
+            <SummaryCard />
             <SectionTabs
               location={location}
               shortForm={shortForm}
@@ -156,7 +161,7 @@ function OverviewBody({ section }: { section: OverviewSection }) {
                   pullRequest={pullRequest}
                   review={review}
                   editable={editable}
-                  screenshots={screenshots}
+                  onDiscuss={openDiscussion}
                 />
               )}
               {section === 'discussion' && (
@@ -423,17 +428,18 @@ function Description({
   pullRequest,
   review,
   editable,
-  screenshots,
+  onDiscuss,
 }: {
   pullRequest: PullRequest
   review: ReviewController
   editable: boolean
-  /** The way to compare the description's images. */
-  screenshots: ReactNode
+  /** Opens the discussion, to write about the images compared. */
+  onDiscuss(): void
 }) {
   const t = useT()
   const words = t.overview.description
   const text = pullRequest.description.trim()
+  const images = useMemo(() => documentImages(pullRequest.description), [pullRequest.description])
   const long =
     text.length > LONG_DESCRIPTION_CHARACTERS || text.split('\n').length > LONG_DESCRIPTION_LINES
   const [expanded, setExpanded] = useState(false)
@@ -502,7 +508,7 @@ function Description({
               {expanded ? words.showLess : words.showFull}
             </button>
           )}
-          {screenshots}
+          <CompareScreenshots images={images} onDiscuss={onDiscuss} />
         </div>
       </>
     )
@@ -648,7 +654,6 @@ function PullRequestComposer({ review }: { review: ReviewController }) {
   const busy = useReviewUi(review.store, (state) => state.busy.has(key))
   const error = useReviewUi(review.store, (state) => state.errors.get(key))
   const focus = useReviewUi(review.store, (state) => state.focus === key)
-  const prefilled = useReviewUi(review.store, (state) => state.prefilled)
   const opener = useRef<HTMLButtonElement>(null)
   const hasDraft = review.drafts.read(key).length > 0
   // A failed send reopens with its text; a draft from before a reload stays open. While
@@ -673,8 +678,6 @@ function PullRequestComposer({ review }: { review: ReviewController }) {
   }
   return (
     <Composer
-      // An open composer keeps its own text: it starts again from a draft put there for it.
-      key={prefilled}
       drafts={review.drafts}
       images={review.images}
       draftKey={key}

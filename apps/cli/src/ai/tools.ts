@@ -17,6 +17,12 @@ export interface AiToolInfo {
   provider: string
 }
 
+/** A model the reviewer can pick. `id` is what the tool takes. */
+export interface AiModel {
+  id: string
+  name: string
+}
+
 export interface AiAdapter extends AiToolInfo {
   /** The executable name looked up on PATH. Never user input. */
   command: string
@@ -30,6 +36,11 @@ export interface AiAdapter extends AiToolInfo {
    * Claude Code's JSON envelope. Absent when the tool cannot: the prompt alone asks then.
    */
   schemaArgs?(schema: string): readonly string[]
+  /**
+   * The models to offer besides the tool's own default, passed with `--model`. Only these
+   * ids ever reach the command line. Empty: the tool's default is used.
+   */
+  models: readonly AiModel[]
   /** Fixed variables added to the tool's environment. */
   env?: Readonly<Record<string, string>>
   answer: 'stdout' | 'file'
@@ -72,6 +83,12 @@ export const AI_ADAPTERS: readonly AiAdapter[] = [
     command: 'claude',
     args: () => claudeArgs('text'),
     schemaArgs: (schema) => [...claudeArgs('json'), '--json-schema', schema],
+    // Aliases for the latest of each, so the list does not age.
+    models: [
+      { id: 'opus', name: 'Opus' },
+      { id: 'sonnet', name: 'Sonnet' },
+      { id: 'haiku', name: 'Haiku' },
+    ],
     // Without safe mode the user's CLAUDE.md files shape the answer, and their hooks run:
     // a UserPromptSubmit hook receives the whole prompt, diff included. Sign-in still works.
     // The variable, not `--safe-mode`: versions before 2.1.169 refuse the unknown flag.
@@ -104,6 +121,7 @@ export const AI_ADAPTERS: readonly AiAdapter[] = [
       answerFile,
       '-',
     ],
+    models: [],
     answer: 'file',
     signInHint: /codex login|not logged in|log in|unauthorized|authenticat/i,
     verifiedOn: '0.170.0',
@@ -139,6 +157,9 @@ export const AI_ADAPTERS: readonly AiAdapter[] = [
       '--disable-builtin-mcps',
       '--available-tools=azdiffs-no-tools',
     ],
+    // Which models it takes depends on the plan: on the one tested, 1.0.18 refused every
+    // one of six from its own help (2026-12-22). `COPILOT_MODEL` still reaches it.
+    models: [],
     answer: 'stdout',
     signInHint: /copilot login|not logged in|log in|authenticat/i,
     verifiedOn: '1.0.18',

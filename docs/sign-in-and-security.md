@@ -130,22 +130,26 @@ code to the local server and to an AI provider. One click sends one request:
 3. The tool sends that text to its provider (Anthropic or GitHub) with the account it is
    signed in to. The provider's terms apply to it.
 
+The page can also name a model. The server accepts only the ones on its own list and passes the
+choice to the tool as one argument.
+
 The server stops the tool after 5 minutes for **Analyze changes** and after 3 for **Summarize
 changes**.
 
 The server never adds the Azure DevOps credential, comments, work items or images. The pull
 request's text is marked as data in the prompt, and the page treats the answer as untrusted: it
-never renders HTML from it, and in a review map it drops every file and line reference that does
+never renders HTML from it, and in a review it drops every file and line reference that does
 not match the diff.
 
-A summary stays in the server's memory until azdiffs stops. A review map stays in the page's
-memory only. azdiffs writes neither to disk. **Ask the author** copies a behavior's title and question
-into a comment draft, which the tab keeps like any other draft. Nothing is posted until you send it.
+A summary stays in the server's memory until azdiffs stops. A review stays in the page's
+memory only. azdiffs writes neither to disk. **Comment on the line** starts a comment with a text from the
+answer, in which azdiffs disables links, images, mentions and work item references. The tab keeps your
+edited text like any other draft. Nothing is posted until you send it.
 
 ## What the browser keeps
 
 Besides the launch key, the page keeps your choices in the browser's `localStorage` (the view
-options, the language, the AI tool), the Viewed marks, conflict choices you have not saved yet,
+options, the language, the AI tool and its model), the Viewed marks, conflict choices you have not saved yet,
 and the review point. Drafts of comments and descriptions are in `sessionStorage`, so they end
 with the tab. A review point holds an update's number and commit, under a key with the
 organization, the repository id, the pull request id and your Azure DevOps user id. It holds no

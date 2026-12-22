@@ -1,34 +1,42 @@
 import type { ReactNode } from 'react'
 import type { Translation } from '../types.ts'
 
-/** The review map on the Overview, its findings, and the guide in the Files sidebar. */
+/** The review on the Overview, and the same guide in the Files sidebar. */
 export const en = {
-  heading: 'Review map',
+  heading: 'Review',
   analyze: 'Analyze changes',
   running: (tool: string) => `Analyzing with ${tool}…`,
   runningNote: 'A large pull request can take a few minutes.',
   start: 'Start guided review',
-  inferred: 'Inferred from the diff',
-  inferredTitle:
-    'The AI tool named these steps and relations from the changed lines. They do not prove how the program behaves when it runs.',
-  view: {
-    label: 'Show the behavior as',
-    story: 'Story',
-    map: 'Map',
-    list: 'List',
-    /** Why only the list is shown. */
-    noMap: {
-      'no-links': 'No map: the diff shows no relation between these steps.',
-      dense: 'No map: too many steps or relations to draw clearly.',
-      cycle: 'No map: these steps lead back to each other.',
-      'no-fit': 'No map: it does not fit in this width.',
-    },
+  /** `5 behaviors changed. 2 need your attention.` */
+  headline: (total: number, attention: number, points: number) =>
+    `${total} ${total === 1 ? 'behavior' : 'behaviors'} changed. ${
+      points === 0
+        ? 'Nothing was pointed out.'
+        : attention === 0
+          ? 'None pending.'
+          : `${attention} ${attention === 1 ? 'needs' : 'need'} your attention.`
+    }`,
+  note: 'Deduced from the diff by AI, which can be wrong or miss problems. Check before you comment.',
+  unverified:
+    'The tool reported problems, but none of them points to a line that changed, so they are not shown.',
+  tag: {
+    points: (count: number) => `${count} ${count === 1 ? 'point' : 'points'}`,
+    commented: (count: number) => `${count} commented`,
+    right: 'Looks right',
+    none: 'No points',
+    sensitive: 'Sensitive file',
+    unseen: (count: number) => `${count} not analyzed`,
   },
-  behaviors: {
-    label: 'Behavior',
-    /** `Behavior 1 of 3` */
-    position: (position: number, total: number) => `Behavior ${position} of ${total}`,
-    choose: (title: string) => `Behavior: ${title}. Choose another one`,
+  cases: {
+    when: 'Scenario',
+    before: 'Before',
+    after: 'After',
+    same: 'Same',
+    /** For screen readers, before what happens now. */
+    change: { better: 'better', worse: 'problem' },
+    inferred: 'Inferred',
+    inferredTitle: 'No changed line shows this directly. Try it before you rely on it.',
   },
   story: {
     before: 'Before',
@@ -43,42 +51,10 @@ export const en = {
     next: 'Next',
     step: (step: number, total: number) => `Step ${step} of ${total}`,
     steps: (total: number) => `${total} steps`,
-    takeaway: 'What it means',
-    tryIt: 'Try it',
-    unsure: 'Not in this diff',
   },
-  evidence: {
-    tests: 'Tests changed',
-    noTests: 'No test changed for this behavior',
-    checks: 'Checks for the whole pull request',
-    checksLoading: 'Loading…',
-    checksFailed: 'Could not be loaded',
-    checksIncomplete: 'Some could not be loaded.',
-    noChecks: 'None',
-    failed: (count: number) => `${count} failed`,
-    waiting: (count: number) => `${count} waiting`,
-    passed: (count: number) => `${count} passed`,
-    showChecks: 'Show checks',
-  },
-  answer: {
-    label: 'Your answer',
-    right: 'Looks right',
-    tried: 'I tried it',
-    asked: 'Asked',
-    ask: 'Ask the author',
-    askAgain: 'Ask again',
-    note: 'Your own note, kept in this tab for this analysis only. It is not a vote.',
-    unsent: 'You have an unsent comment in the discussion. It was not changed.',
-    openUnsent: 'Open it',
-    progress: (answered: number, total: number) =>
-      `${answered} of ${total} ${total === 1 ? 'behavior' : 'behaviors'} answered`,
-    all: (unopened: number) =>
-      `You answered every behavior.${unopened > 0 ? ` ${unopened} to read in code not opened from here.` : ''}`,
-  },
-  mustRead: {
-    heading: 'Read this in code',
-    text: 'A mistake here is costly or hard to notice in the product. The rest of the change is not proven safe.',
-    none: 'Nothing was singled out. That does not mean the change is safe.',
+  points: {
+    heading: 'What to raise with the author',
+    toRead: 'Worth reading',
     topic: {
       access: 'Access',
       secrets: 'Secrets',
@@ -87,36 +63,55 @@ export const en = {
       concurrency: 'Timing',
       external: 'Data sent out',
     },
-    unseen: 'Not analyzed',
-    unseenWhy: {
+    verify: 'How to check',
+    comment: 'Comment on the line',
+    viewCode: 'View in code',
+    dismiss: 'Not a problem',
+    dismissed: 'Not a problem',
+    reopen: 'Reopen',
+    commented: 'Commented',
+    sending: 'Sending…',
+    viewComment: 'View comment',
+    suggested: 'Suggested text. It is published as soon as you send it.',
+  },
+  sensitive: {
+    pipeline: 'Changes how the project is built or released.',
+    database: 'Changes the database.',
+    dependencies: 'Changes what the project depends on.',
+    infrastructure: 'Changes where or how the product runs.',
+    credentials: 'Its name suggests sign-in, permissions or secrets.',
+  },
+  tryIt: 'How to test',
+  unsure: 'The diff does not show',
+  extra: {
+    label: 'More about this behavior',
+    story: 'Step by step',
+    map: 'Map',
+    files: (count: number) => `Files (${count})`,
+    unlinked: (count: number) =>
+      `${count} ${count === 1 ? 'file' : 'files'} without a relation in the diff ${count === 1 ? 'is' : 'are'} only in Files.`,
+  },
+  right: 'Looks right',
+  rightTitle: 'Your own note, kept in this tab for this analysis only. It is not a vote.',
+  other: {
+    title: (count: number) => `${count} ${count === 1 ? 'file' : 'files'} in no behavior`,
+    unseen: {
+      generated: 'Generated file, left out on purpose.',
       binary: 'A binary file. The AI tool did not see it.',
       'too-large': 'Its changes are too large. The AI tool did not see them.',
       'over-budget': 'The changes before it filled the limit. The AI tool did not see it.',
       unavailable: 'It could not be loaded. The AI tool did not see it.',
     },
-    sensitive: 'Sensitive file',
-    sensitiveWhy: {
-      pipeline: 'Changes how the project is built or released.',
-      database: 'Changes the database.',
-      dependencies: 'Changes what the project depends on.',
-      infrastructure: 'Changes where or how the product runs.',
-      credentials: 'Its name suggests sign-in, permissions or secrets.',
-    },
-    ungrouped: 'In no behavior',
-    ungroupedWhy: (count: number) =>
-      `${count} changed ${count === 1 ? 'file is' : 'files are'} in no behavior, so no question covers ${count === 1 ? 'it' : 'them'}.`,
-    showAll: (count: number) => `Show all ${count}`,
-    opened: 'Opened',
+    seen: 'Analyzed, but it fits no behavior.',
+  },
+  footer: {
+    comments: (count: number) =>
+      `${count} ${count === 1 ? 'comment' : 'comments'} of yours on these points`,
+    wait: 'Wait for author',
+    waiting: 'Waiting for author',
   },
   steps: 'Steps',
-  findingCount: (count: number) => `${count} ${count === 1 ? 'finding' : 'findings'}`,
-  noFindingsHere: 'No findings',
-  counts: {
-    grouped: (grouped: number, total: number, other: number) =>
-      `${grouped} of ${total} ${total === 1 ? 'file' : 'files'} grouped${other > 0 ? ` · ${other} other` : ''}`,
-    analyzed: (included: number, skipped: number) =>
-      `${included} analyzed${skipped > 0 ? ` · ${skipped} skipped` : ''}`,
-  },
+  findingCount: (count: number) => `${count} ${count === 1 ? 'point' : 'points'}`,
   /** On a connector, and before a step in the list. */
   relation: { calls: 'calls', supplies: 'supplies', tests: 'tests' },
   relationOut: {
@@ -139,45 +134,14 @@ export const en = {
   impact: { high: 'High impact', medium: 'Medium impact', low: 'Low impact' },
   detail: {
     step: 'Selected step',
-    suggestion: 'AI suggestion · needs verification',
-    trigger: 'When',
-    consequence: 'What may happen',
-    evidence: 'Changed line',
-    verify: 'How to check',
-    /** `line 42, new version` */
-    line: (line: number, side: 'additions' | 'deletions') =>
-      `line ${line}, ${side === 'additions' ? 'new' : 'old'} version`,
     related: 'Related steps',
-    findings: 'Findings',
   },
   viewChange: 'View change',
   openFile: 'Open file',
-  findings: {
-    heading: 'Findings',
-    filter: 'Show',
-    all: 'All',
-    none: 'No findings in the analyzed changes',
-    noneText: 'This is not a safety check: the tool only read the diff, and it can miss problems.',
-    unverified: 'Could not verify the references',
-    unverifiedText:
-      'The tool reported findings, but none of them points to a line that changed in this update.',
-    emptyFilter: 'No findings match this filter.',
-    reset: 'Show all findings',
-    showDismissed: (count: number) => `Show dismissed (${count})`,
-    hideDismissed: 'Hide dismissed',
-  },
-  mark: {
-    check: 'Mark as checked',
-    dismiss: 'Dismiss',
-    reopen: 'Reopen',
-    checked: 'Checked',
-    dismissed: 'Dismissed',
-    note: 'Kept in this tab for this analysis only.',
-  },
   partial: (count: number) =>
     `${count} ${count === 1 ? 'item' : 'items'} of the answer did not match the changes and ${count === 1 ? 'was' : 'were'} left out.`,
   truncated: (count: number) =>
-    `${count} more ${count === 1 ? 'finding was' : 'findings were'} left out: at most 12 are shown.`,
+    `${count} more ${count === 1 ? 'point was' : 'points were'} left out: at most 12 are shown.`,
   /** Why a file was not analyzed; next to its name. */
   skipped: {
     generated: 'generated',
@@ -221,30 +185,38 @@ export const en = {
 }
 
 export const ptBR: Translation<typeof en> = {
-  heading: 'Mapa da revisão',
+  heading: 'Revisão',
   analyze: 'Analisar alterações',
   running: (tool) => `Analisando com ${tool}…`,
   runningNote: 'Um pull request grande pode levar alguns minutos.',
   start: 'Iniciar revisão guiada',
-  inferred: 'Deduzido do diff',
-  inferredTitle:
-    'A ferramenta de IA deu nome a estas etapas e relações a partir das linhas alteradas. Elas não provam como o programa se comporta quando roda.',
-  view: {
-    label: 'Mostrar o comportamento como',
-    story: 'História',
-    map: 'Mapa',
-    list: 'Lista',
-    noMap: {
-      'no-links': 'Sem mapa: o diff não mostra relação entre estas etapas.',
-      dense: 'Sem mapa: há etapas ou relações demais para desenhar com clareza.',
-      cycle: 'Sem mapa: estas etapas levam de volta umas às outras.',
-      'no-fit': 'Sem mapa: ele não cabe nesta largura.',
-    },
+  headline: (total, attention, points) =>
+    `${total} ${total === 1 ? 'comportamento mudou' : 'comportamentos mudaram'}. ${
+      points === 0
+        ? 'Nada foi apontado.'
+        : attention === 0
+          ? 'Nenhum pendente.'
+          : `${attention} ${attention === 1 ? 'precisa' : 'precisam'} da sua atenção.`
+    }`,
+  note: 'Deduzido do diff por IA, que pode errar ou deixar problemas passar. Confira antes de comentar.',
+  unverified:
+    'A ferramenta relatou problemas, mas nenhum aponta para uma linha alterada, então eles não são mostrados.',
+  tag: {
+    points: (count) => `${count} ${count === 1 ? 'ponto' : 'pontos'}`,
+    commented: (count) => `${count} ${count === 1 ? 'comentado' : 'comentados'}`,
+    right: 'Está certo',
+    none: 'Sem pontos',
+    sensitive: 'Arquivo sensível',
+    unseen: (count) => `${count} não ${count === 1 ? 'analisado' : 'analisados'}`,
   },
-  behaviors: {
-    label: 'Comportamento',
-    position: (position, total) => `Comportamento ${position} de ${total}`,
-    choose: (title) => `Comportamento: ${title}. Escolher outro`,
+  cases: {
+    when: 'Cenário',
+    before: 'Antes',
+    after: 'Depois',
+    same: 'Igual',
+    change: { better: 'melhor', worse: 'problema' },
+    inferred: 'Deduzido',
+    inferredTitle: 'Nenhuma linha alterada mostra isto diretamente. Teste antes de confiar.',
   },
   story: {
     before: 'Antes',
@@ -259,42 +231,10 @@ export const ptBR: Translation<typeof en> = {
     next: 'Próximo',
     step: (step, total) => `Passo ${step} de ${total}`,
     steps: (total) => `${total} passos`,
-    takeaway: 'O que significa',
-    tryIt: 'Experimente',
-    unsure: 'Não está neste diff',
   },
-  evidence: {
-    tests: 'Testes alterados',
-    noTests: 'Nenhum teste mudou para este comportamento',
-    checks: 'Verificações do pull request inteiro',
-    checksLoading: 'Carregando…',
-    checksFailed: 'Não foi possível carregar',
-    checksIncomplete: 'Algumas não puderam ser carregadas.',
-    noChecks: 'Nenhuma',
-    failed: (count) => `${count} ${count === 1 ? 'falhou' : 'falharam'}`,
-    waiting: (count) => `${count} em espera`,
-    passed: (count) => `${count} ${count === 1 ? 'passou' : 'passaram'}`,
-    showChecks: 'Mostrar verificações',
-  },
-  answer: {
-    label: 'Sua resposta',
-    right: 'Parece certo',
-    tried: 'Eu testei',
-    asked: 'Perguntado',
-    ask: 'Perguntar ao autor',
-    askAgain: 'Perguntar de novo',
-    note: 'Anotação sua, que fica só nesta aba, para esta análise. Não é um voto.',
-    unsent: 'Você tem um comentário não enviado na discussão. Ele não foi alterado.',
-    openUnsent: 'Abrir',
-    progress: (answered, total) =>
-      `${answered} de ${total} ${total === 1 ? 'comportamento respondido' : 'comportamentos respondidos'}`,
-    all: (unopened) =>
-      `Você respondeu a todos os comportamentos.${unopened > 0 ? ` ${unopened} para ler no código, ainda não ${unopened === 1 ? 'aberto' : 'abertos'} por aqui.` : ''}`,
-  },
-  mustRead: {
-    heading: 'Leia isto no código',
-    text: 'Um erro aqui custa caro ou é difícil de notar no produto. O resto da alteração não está provado como seguro.',
-    none: 'Nada foi destacado. Isso não significa que a alteração é segura.',
+  points: {
+    heading: 'O que apontar para o autor',
+    toRead: 'Vale ler',
     topic: {
       access: 'Acesso',
       secrets: 'Segredos',
@@ -303,38 +243,57 @@ export const ptBR: Translation<typeof en> = {
       concurrency: 'Concorrência',
       external: 'Dados enviados',
     },
-    unseen: 'Não analisado',
-    unseenWhy: {
+    verify: 'Como verificar',
+    comment: 'Comentar na linha',
+    viewCode: 'Ver no código',
+    dismiss: 'Não é problema',
+    dismissed: 'Não é problema',
+    reopen: 'Reabrir',
+    commented: 'Comentado',
+    sending: 'Enviando…',
+    viewComment: 'Ver comentário',
+    suggested: 'Texto sugerido. Ele é publicado assim que você enviar.',
+  },
+  sensitive: {
+    pipeline: 'Muda como o projeto é compilado ou publicado.',
+    database: 'Muda o banco de dados.',
+    dependencies: 'Muda as dependências do projeto.',
+    infrastructure: 'Muda onde ou como o produto roda.',
+    credentials: 'O nome sugere login, permissões ou segredos.',
+  },
+  tryIt: 'Como testar',
+  unsure: 'O diff não mostra',
+  extra: {
+    label: 'Mais sobre este comportamento',
+    story: 'Passo a passo',
+    map: 'Mapa',
+    files: (count) => `Arquivos (${count})`,
+    unlinked: (count) =>
+      count === 1
+        ? '1 arquivo sem relação no diff está só em Arquivos.'
+        : `${count} arquivos sem relação no diff estão só em Arquivos.`,
+  },
+  right: 'Está certo',
+  rightTitle: 'Anotação sua, que fica só nesta aba, para esta análise. Não é um voto.',
+  other: {
+    title: (count) => `${count} ${count === 1 ? 'arquivo' : 'arquivos'} fora destes comportamentos`,
+    unseen: {
+      generated: 'Arquivo gerado, deixado de fora de propósito.',
       binary: 'Arquivo binário. A ferramenta de IA não o viu.',
       'too-large': 'As alterações são grandes demais. A ferramenta de IA não as viu.',
       'over-budget': 'As alterações anteriores ocuparam o limite. A ferramenta de IA não o viu.',
       unavailable: 'Não foi possível carregar. A ferramenta de IA não o viu.',
     },
-    sensitive: 'Arquivo sensível',
-    sensitiveWhy: {
-      pipeline: 'Muda como o projeto é compilado ou publicado.',
-      database: 'Muda o banco de dados.',
-      dependencies: 'Muda as dependências do projeto.',
-      infrastructure: 'Muda onde ou como o produto roda.',
-      credentials: 'O nome sugere login, permissões ou segredos.',
-    },
-    ungrouped: 'Fora dos comportamentos',
-    ungroupedWhy: (count) =>
-      count === 1
-        ? '1 arquivo alterado está fora dos comportamentos, então nenhuma pergunta o cobre.'
-        : `${count} arquivos alterados estão fora dos comportamentos, então nenhuma pergunta os cobre.`,
-    showAll: (count) => `Mostrar todos (${count})`,
-    opened: 'Aberto',
+    seen: 'Analisado, mas não faz parte de nenhum comportamento.',
+  },
+  footer: {
+    comments: (count) =>
+      `${count} ${count === 1 ? 'comentário seu' : 'comentários seus'} nestes pontos`,
+    wait: 'Aguardar o autor',
+    waiting: 'Aguardando o autor',
   },
   steps: 'Etapas',
-  findingCount: (count) => `${count} ${count === 1 ? 'achado' : 'achados'}`,
-  noFindingsHere: 'Nenhum achado',
-  counts: {
-    grouped: (grouped, total, other) =>
-      `${grouped} de ${total} ${total === 1 ? 'arquivo agrupado' : 'arquivos agrupados'}${other > 0 ? ` · ${other} ${other === 1 ? 'outro' : 'outros'}` : ''}`,
-    analyzed: (included, skipped) =>
-      `${included} ${included === 1 ? 'analisado' : 'analisados'}${skipped > 0 ? ` · ${skipped} ${skipped === 1 ? 'ignorado' : 'ignorados'}` : ''}`,
-  },
+  findingCount: (count) => `${count} ${count === 1 ? 'ponto' : 'pontos'}`,
   relation: { calls: 'chama', supplies: 'fornece', tests: 'testa' },
   relationOut: {
     calls: (step) => <>chama {step}</>,
@@ -356,48 +315,18 @@ export const ptBR: Translation<typeof en> = {
   impact: { high: 'Impacto alto', medium: 'Impacto médio', low: 'Impacto baixo' },
   detail: {
     step: 'Etapa selecionada',
-    suggestion: 'Sugestão de IA · precisa de verificação',
-    trigger: 'Quando',
-    consequence: 'O que pode acontecer',
-    evidence: 'Linha alterada',
-    verify: 'Como verificar',
-    line: (line, side) => `linha ${line}, versão ${side === 'additions' ? 'nova' : 'antiga'}`,
     related: 'Etapas relacionadas',
-    findings: 'Achados',
   },
   viewChange: 'Ver alteração',
   openFile: 'Abrir arquivo',
-  findings: {
-    heading: 'Achados',
-    filter: 'Mostrar',
-    all: 'Todos',
-    none: 'Nenhum achado nas alterações analisadas',
-    noneText:
-      'Isto não é uma verificação de segurança: a ferramenta só leu o diff e pode deixar problemas passar.',
-    unverified: 'Não foi possível verificar as referências',
-    unverifiedText:
-      'A ferramenta relatou achados, mas nenhum aponta para uma linha alterada nesta atualização.',
-    emptyFilter: 'Nenhum achado corresponde a este filtro.',
-    reset: 'Mostrar todos os achados',
-    showDismissed: (count) => `Mostrar descartados (${count})`,
-    hideDismissed: 'Ocultar descartados',
-  },
-  mark: {
-    check: 'Marcar como verificado',
-    dismiss: 'Descartar',
-    reopen: 'Reabrir',
-    checked: 'Verificado',
-    dismissed: 'Descartado',
-    note: 'Fica só nesta aba, para esta análise.',
-  },
   partial: (count) =>
     count === 1
       ? '1 item da resposta não corresponde às alterações e ficou de fora.'
       : `${count} itens da resposta não correspondem às alterações e ficaram de fora.`,
   truncated: (count) =>
     count === 1
-      ? 'Mais 1 achado ficou de fora: são mostrados no máximo 12.'
-      : `Mais ${count} achados ficaram de fora: são mostrados no máximo 12.`,
+      ? 'Mais 1 ponto ficou de fora: são mostrados no máximo 12.'
+      : `Mais ${count} pontos ficaram de fora: são mostrados no máximo 12.`,
   skipped: {
     generated: 'gerado',
     binary: 'binário',
@@ -443,30 +372,38 @@ export const ptBR: Translation<typeof en> = {
 }
 
 export const es: Translation<typeof en> = {
-  heading: 'Mapa de la revisión',
+  heading: 'Revisión',
   analyze: 'Analizar cambios',
   running: (tool) => `Analizando con ${tool}…`,
   runningNote: 'Un pull request grande puede tardar unos minutos.',
   start: 'Iniciar revisión guiada',
-  inferred: 'Deducido del diff',
-  inferredTitle:
-    'La herramienta de IA nombró estos pasos y relaciones a partir de las líneas modificadas. No demuestran cómo se comporta el programa al ejecutarse.',
-  view: {
-    label: 'Mostrar el comportamiento como',
-    story: 'Historia',
-    map: 'Mapa',
-    list: 'Lista',
-    noMap: {
-      'no-links': 'Sin mapa: el diff no muestra relación entre estos pasos.',
-      dense: 'Sin mapa: hay demasiados pasos o relaciones para dibujarlos con claridad.',
-      cycle: 'Sin mapa: estos pasos llevan de vuelta unos a otros.',
-      'no-fit': 'Sin mapa: no cabe en este ancho.',
-    },
+  headline: (total, attention, points) =>
+    `${total} ${total === 1 ? 'comportamiento cambió' : 'comportamientos cambiaron'}. ${
+      points === 0
+        ? 'No se señaló nada.'
+        : attention === 0
+          ? 'Ninguno pendiente.'
+          : `${attention} ${attention === 1 ? 'necesita' : 'necesitan'} tu atención.`
+    }`,
+  note: 'Deducido del diff por IA, que puede equivocarse o pasar por alto problemas. Compruébalo antes de comentar.',
+  unverified:
+    'La herramienta informó problemas, pero ninguno apunta a una línea modificada, así que no se muestran.',
+  tag: {
+    points: (count) => `${count} ${count === 1 ? 'punto' : 'puntos'}`,
+    commented: (count) => `${count} ${count === 1 ? 'comentado' : 'comentados'}`,
+    right: 'Está bien',
+    none: 'Sin puntos',
+    sensitive: 'Archivo sensible',
+    unseen: (count) => `${count} sin analizar`,
   },
-  behaviors: {
-    label: 'Comportamiento',
-    position: (position, total) => `Comportamiento ${position} de ${total}`,
-    choose: (title) => `Comportamiento: ${title}. Elegir otro`,
+  cases: {
+    when: 'Escenario',
+    before: 'Antes',
+    after: 'Después',
+    same: 'Igual',
+    change: { better: 'mejor', worse: 'problema' },
+    inferred: 'Deducido',
+    inferredTitle: 'Ninguna línea modificada lo muestra directamente. Pruébalo antes de confiar.',
   },
   story: {
     before: 'Antes',
@@ -481,42 +418,10 @@ export const es: Translation<typeof en> = {
     next: 'Siguiente',
     step: (step, total) => `Paso ${step} de ${total}`,
     steps: (total) => `${total} pasos`,
-    takeaway: 'Qué significa',
-    tryIt: 'Pruébalo',
-    unsure: 'No está en este diff',
   },
-  evidence: {
-    tests: 'Pruebas modificadas',
-    noTests: 'Ninguna prueba cambió para este comportamiento',
-    checks: 'Comprobaciones de todo el pull request',
-    checksLoading: 'Cargando…',
-    checksFailed: 'No se pudieron cargar',
-    checksIncomplete: 'Algunas no se pudieron cargar.',
-    noChecks: 'Ninguna',
-    failed: (count) => `${count} ${count === 1 ? 'falló' : 'fallaron'}`,
-    waiting: (count) => `${count} en espera`,
-    passed: (count) => `${count} ${count === 1 ? 'pasó' : 'pasaron'}`,
-    showChecks: 'Mostrar comprobaciones',
-  },
-  answer: {
-    label: 'Tu respuesta',
-    right: 'Parece correcto',
-    tried: 'Lo probé',
-    asked: 'Preguntado',
-    ask: 'Preguntar al autor',
-    askAgain: 'Preguntar de nuevo',
-    note: 'Una nota tuya, solo en esta pestaña y para este análisis. No es un voto.',
-    unsent: 'Tienes un comentario sin enviar en la discusión. No se modificó.',
-    openUnsent: 'Abrirlo',
-    progress: (answered, total) =>
-      `${answered} de ${total} ${total === 1 ? 'comportamiento respondido' : 'comportamientos respondidos'}`,
-    all: (unopened) =>
-      `Respondiste a todos los comportamientos.${unopened > 0 ? ` ${unopened} por leer en el código, aún sin abrir desde aquí.` : ''}`,
-  },
-  mustRead: {
-    heading: 'Lee esto en el código',
-    text: 'Un error aquí sale caro o es difícil de notar en el producto. No está demostrado que el resto del cambio sea seguro.',
-    none: 'No se destacó nada. Eso no significa que el cambio sea seguro.',
+  points: {
+    heading: 'Qué señalar al autor',
+    toRead: 'Conviene leerlo',
     topic: {
       access: 'Acceso',
       secrets: 'Secretos',
@@ -525,38 +430,58 @@ export const es: Translation<typeof en> = {
       concurrency: 'Concurrencia',
       external: 'Datos enviados',
     },
-    unseen: 'No analizado',
-    unseenWhy: {
+    verify: 'Cómo comprobarlo',
+    comment: 'Comentar en la línea',
+    viewCode: 'Ver en el código',
+    dismiss: 'No es un problema',
+    dismissed: 'No es un problema',
+    reopen: 'Reabrir',
+    commented: 'Comentado',
+    sending: 'Enviando…',
+    viewComment: 'Ver comentario',
+    suggested: 'Texto sugerido. Se publica en cuanto lo envías.',
+  },
+  sensitive: {
+    pipeline: 'Cambia cómo se compila o publica el proyecto.',
+    database: 'Cambia la base de datos.',
+    dependencies: 'Cambia las dependencias del proyecto.',
+    infrastructure: 'Cambia dónde o cómo se ejecuta el producto.',
+    credentials: 'Su nombre sugiere inicio de sesión, permisos o secretos.',
+  },
+  tryIt: 'Cómo probarlo',
+  unsure: 'El diff no muestra',
+  extra: {
+    label: 'Más sobre este comportamiento',
+    story: 'Paso a paso',
+    map: 'Mapa',
+    files: (count) => `Archivos (${count})`,
+    unlinked: (count) =>
+      count === 1
+        ? '1 archivo sin relación en el diff está solo en Archivos.'
+        : `${count} archivos sin relación en el diff están solo en Archivos.`,
+  },
+  right: 'Está bien',
+  rightTitle: 'Una nota tuya, solo en esta pestaña y para este análisis. No es un voto.',
+  other: {
+    title: (count) =>
+      `${count} ${count === 1 ? 'archivo' : 'archivos'} fuera de estos comportamientos`,
+    unseen: {
+      generated: 'Archivo generado, excluido a propósito.',
       binary: 'Un archivo binario. La herramienta de IA no lo vio.',
       'too-large': 'Sus cambios son demasiado grandes. La herramienta de IA no los vio.',
       'over-budget': 'Los cambios anteriores llenaron el límite. La herramienta de IA no lo vio.',
       unavailable: 'No se pudo cargar. La herramienta de IA no lo vio.',
     },
-    sensitive: 'Archivo sensible',
-    sensitiveWhy: {
-      pipeline: 'Cambia cómo se compila o publica el proyecto.',
-      database: 'Cambia la base de datos.',
-      dependencies: 'Cambia las dependencias del proyecto.',
-      infrastructure: 'Cambia dónde o cómo se ejecuta el producto.',
-      credentials: 'Su nombre sugiere inicio de sesión, permisos o secretos.',
-    },
-    ungrouped: 'Sin comportamiento',
-    ungroupedWhy: (count) =>
-      count === 1
-        ? '1 archivo modificado no está en ningún comportamiento, así que ninguna pregunta lo cubre.'
-        : `${count} archivos modificados no están en ningún comportamiento, así que ninguna pregunta los cubre.`,
-    showAll: (count) => `Mostrar los ${count}`,
-    opened: 'Abierto',
+    seen: 'Analizado, pero no encaja en ningún comportamiento.',
+  },
+  footer: {
+    comments: (count) =>
+      `${count} ${count === 1 ? 'comentario tuyo' : 'comentarios tuyos'} en estos puntos`,
+    wait: 'Esperar al autor',
+    waiting: 'Esperando al autor',
   },
   steps: 'Pasos',
-  findingCount: (count) => `${count} ${count === 1 ? 'hallazgo' : 'hallazgos'}`,
-  noFindingsHere: 'Sin hallazgos',
-  counts: {
-    grouped: (grouped, total, other) =>
-      `${grouped} de ${total} ${total === 1 ? 'archivo agrupado' : 'archivos agrupados'}${other > 0 ? ` · ${other} ${other === 1 ? 'otro' : 'otros'}` : ''}`,
-    analyzed: (included, skipped) =>
-      `${included} ${included === 1 ? 'analizado' : 'analizados'}${skipped > 0 ? ` · ${skipped} ${skipped === 1 ? 'omitido' : 'omitidos'}` : ''}`,
-  },
+  findingCount: (count) => `${count} ${count === 1 ? 'punto' : 'puntos'}`,
   relation: { calls: 'llama', supplies: 'aporta', tests: 'prueba' },
   relationOut: {
     calls: (step) => <>llama a {step}</>,
@@ -578,48 +503,18 @@ export const es: Translation<typeof en> = {
   impact: { high: 'Impacto alto', medium: 'Impacto medio', low: 'Impacto bajo' },
   detail: {
     step: 'Paso seleccionado',
-    suggestion: 'Sugerencia de IA · necesita verificación',
-    trigger: 'Cuándo',
-    consequence: 'Qué puede pasar',
-    evidence: 'Línea modificada',
-    verify: 'Cómo comprobarlo',
-    line: (line, side) => `línea ${line}, versión ${side === 'additions' ? 'nueva' : 'anterior'}`,
     related: 'Pasos relacionados',
-    findings: 'Hallazgos',
   },
   viewChange: 'Ver el cambio',
   openFile: 'Abrir archivo',
-  findings: {
-    heading: 'Hallazgos',
-    filter: 'Mostrar',
-    all: 'Todos',
-    none: 'Sin hallazgos en los cambios analizados',
-    noneText:
-      'Esto no es una comprobación de seguridad: la herramienta solo leyó el diff y puede pasar por alto problemas.',
-    unverified: 'No se pudieron verificar las referencias',
-    unverifiedText:
-      'La herramienta informó hallazgos, pero ninguno apunta a una línea modificada en esta actualización.',
-    emptyFilter: 'Ningún hallazgo coincide con este filtro.',
-    reset: 'Mostrar todos los hallazgos',
-    showDismissed: (count) => `Mostrar descartados (${count})`,
-    hideDismissed: 'Ocultar descartados',
-  },
-  mark: {
-    check: 'Marcar como comprobado',
-    dismiss: 'Descartar',
-    reopen: 'Reabrir',
-    checked: 'Comprobado',
-    dismissed: 'Descartado',
-    note: 'Se guarda solo en esta pestaña, para este análisis.',
-  },
   partial: (count) =>
     count === 1
       ? '1 elemento de la respuesta no coincide con los cambios y quedó fuera.'
       : `${count} elementos de la respuesta no coinciden con los cambios y quedaron fuera.`,
   truncated: (count) =>
     count === 1
-      ? '1 hallazgo más quedó fuera: se muestran 12 como máximo.'
-      : `${count} hallazgos más quedaron fuera: se muestran 12 como máximo.`,
+      ? '1 punto más quedó fuera: se muestran 12 como máximo.'
+      : `${count} puntos más quedaron fuera: se muestran 12 como máximo.`,
   skipped: {
     generated: 'generado',
     binary: 'binario',

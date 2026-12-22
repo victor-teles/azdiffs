@@ -1,11 +1,9 @@
 // Places one behavior's steps and links as a small map (pure): stable ranks from the links'
 // direction, step order within a rank, orthogonal connectors with room for their labels.
-// Only small acyclic groups that fit the given width are drawn; for anything else it says
-// why, and the page shows the equivalent list. No coordinate ever comes from the AI tool.
+// Every group with a link is drawn. A drawing where all labels are readable and the width is
+// enough comes first; else some labels are left out (the step's details say every relation),
+// and at last the map is wider than its place and scrolls. No coordinate comes from the AI tool.
 import type { GuideGroup, GuideLink, Relation } from './guide.ts'
-
-export const MAX_MAP_NODES = 8
-export const MAX_MAP_LINKS = 10
 
 export const NODE_WIDTH = 176
 export const NODE_HEIGHT = 88
@@ -42,7 +40,8 @@ export interface MapConnector {
   relations: Relation[]
   /** From the edge of one step to the edge of the other, turning at right angles. */
   points: Point[]
-  label: Box
+  /** Null where it would cover something else. */
+  label: Box | null
 }
 
 export interface MapLayout {
@@ -54,29 +53,28 @@ export interface MapLayout {
   connectors: MapConnector[]
 }
 
-export type MapProblem = 'no-links' | 'dense' | 'cycle' | 'no-fit'
-
-export type MapResult = { kind: 'map'; layout: MapLayout } | { kind: 'list'; reason: MapProblem }
-
-/** The map of a group in `width` pixels, or why only the list can show it. */
+/** The map of a group for `width` pixels; null when nothing in it is linked. */
 export function layoutMap(
   group: Pick<GuideGroup, 'steps' | 'links'>,
   width: number,
   labelWidth: (relations: readonly Relation[]) => number,
-): MapResult {
-  if (group.links.length === 0) return { kind: 'list', reason: 'no-links' }
-  if (group.steps.length > MAX_MAP_NODES || group.links.length > MAX_MAP_LINKS) {
-    return { kind: 'list', reason: 'dense' }
-  }
-  const ids = group.steps.map((step) => step.id)
-  const edges = mergeLinks(group.links)
+): MapLayout | null {
+  // A step without links has no place on a map; the list of files has it.
+  const linked = new Set(group.links.flatMap(({ from, to }) => [from, to]))
+  const ids = group.steps.map((step) => step.id).filter((id) => linked.has(id))
+  if (ids.length === 0) return null
+  const edges = withoutCycles(ids, mergeLinks(group.links))
   const ranks = rankSteps(ids, edges)
-  if (ranks === null) return { kind: 'list', reason: 'cycle' }
-  for (const direction of ['across', 'down'] as const) {
-    const layout = place({ ids, edges, ranks, direction, labelWidth })
-    if (layout !== null && layout.width <= width) return { kind: 'map', layout }
-  }
-  return { kind: 'list', reason: 'no-fit' }
+  const [across, down] = (['across', 'down'] as const).map((direction) =>
+    place({ ids, edges, ranks, direction, labelWidth }),
+  ) as [Placed, Placed]
+  const fits = ({ layout }: Placed) => layout.width <= width
+  const placed = [across, down]
+  const chosen =
+    placed.find((entry) => entry.clean && fits(entry)) ??
+    placed.find(fits) ??
+    (across.layout.width < down.layout.width ? across : down)
+  return chosen.layout
 }
 
 interface Edge {
@@ -84,6 +82,8 @@ interface Edge {
   from: string
   to: string
   relations: Relation[]
+  /** Placed against its direction, to break a cycle; it is still drawn the way it points. */
+  reversed: boolean
 }
 
 function mergeLinks(links: readonly GuideLink[]): Edge[] {
@@ -91,20 +91,43 @@ function mergeLinks(links: readonly GuideLink[]): Edge[] {
   for (const { from, to, relation } of links) {
     const id = `${from}>${to}`
     const edge = edges.get(id)
-    if (edge === undefined) edges.set(id, { id, from, to, relations: [relation] })
+    if (edge === undefined) edges.set(id, { id, from, to, relations: [relation], reversed: false })
     else edge.relations.push(relation)
   }
   return [...edges.values()]
 }
 
+/** Turns every edge that leads back to where a walk came from, so the ranks have an order. */
+function withoutCycles(ids: readonly string[], edges: readonly Edge[]): Edge[] {
+  const back = new Set<Edge>()
+  const done = new Set<string>()
+  const walk = (id: string, trail: ReadonlySet<string>) => {
+    if (done.has(id)) return
+    const here = new Set(trail).add(id)
+    for (const edge of edges) {
+      if (edge.from !== id) continue
+      if (here.has(edge.to)) back.add(edge)
+      else walk(edge.to, here)
+    }
+    done.add(id)
+  }
+  // From where nothing leads to first: there a walk follows the links the way they are meant.
+  const targets = new Set(edges.map((edge) => edge.to))
+  for (const id of ids) if (!targets.has(id)) walk(id, new Set())
+  for (const id of ids) walk(id, new Set())
+  return edges.map((edge) =>
+    back.has(edge) ? { ...edge, from: edge.to, to: edge.from, reversed: true } : edge,
+  )
+}
+
 /**
  * Each step's rank: one more than the highest rank that leads to it, 0 when nothing does.
- * Null when the links form a cycle.
+ * The links must have no cycle.
  */
 export function rankSteps(
   ids: readonly string[],
   edges: readonly Pick<Edge, 'from' | 'to'>[],
-): Map<string, number> | null {
+): Map<string, number> {
   const ranks = new Map<string, number>()
   while (ranks.size < ids.length) {
     const before = ranks.size
@@ -114,7 +137,7 @@ export function rankSteps(
       if (sources.includes(undefined)) continue
       ranks.set(id, Math.max(-1, ...(sources as number[])) + 1)
     }
-    if (ranks.size === before) return null
+    if (ranks.size === before) throw new Error('The links form a cycle')
   }
   return ranks
 }
@@ -144,8 +167,13 @@ interface Crossing {
   at: number
 }
 
-/** Null when the labels or the lines would run into each other. */
-function place({ ids, edges, ranks, direction, labelWidth }: PlaceInput): MapLayout | null {
+interface Placed {
+  layout: MapLayout
+  /** Every line and every label can be told from the others. */
+  clean: boolean
+}
+
+function place({ ids, edges, ranks, direction, labelWidth }: PlaceInput): Placed {
   const across = direction === 'across'
   const nodeMain = across ? NODE_WIDTH : NODE_HEIGHT
   const nodeCross = across ? NODE_HEIGHT : NODE_WIDTH
@@ -160,21 +188,23 @@ function place({ ids, edges, ranks, direction, labelWidth }: PlaceInput): MapLay
   const rankStart: number[] = [0]
   const turnAt = new Map<Crossing, number>()
   const crossingsByGap: Crossing[][] = []
+  let clean = true
   for (let gap = 0; gap < rankCount - 1; gap++) {
     const crossings = routes
       .filter((route) => route.firstRank <= gap && gap < route.firstRank + route.stops.length - 1)
       .map((route) => ({ route, at: gap - route.firstRank }))
-    const turns = orderTurns(crossings) ?? orderTurns(shiftEnds(crossings))
-    if (turns === null) return null
+    let turns = orderTurns(crossings)
+    if (!turns.clean) turns = orderTurns(shiftEnds(crossings))
+    clean &&= turns.clean
     crossingsByGap.push(crossings)
     const labels = crossings.filter((crossing) => crossing.at === 0)
     const labelRoom = Math.max(0, ...labels.map(({ route }) => labelMain(route.edge)))
     const gapStart = (rankStart[gap] as number) + nodeMain
     const turnStart = gapStart + LABEL_MARGIN + labelRoom + LABEL_MARGIN
-    for (const [index, crossing] of turns.entries()) {
+    for (const [index, crossing] of turns.order.entries()) {
       turnAt.set(crossing, turnStart + index * TURN_GAP)
     }
-    rankStart.push(turnStart + Math.max(0, turns.length - 1) * TURN_GAP + ARROW_ROOM)
+    rankStart.push(turnStart + Math.max(0, turns.order.length - 1) * TURN_GAP + ARROW_ROOM)
   }
 
   const toPoint = (main: number, cross: number): Point =>
@@ -194,7 +224,7 @@ function place({ ids, edges, ranks, direction, labelWidth }: PlaceInput): MapLay
       nodeCross,
     ),
   }))
-  const connectors = routes.map((route): MapConnector => {
+  const drawn = routes.map((route) => {
     const { edge, firstRank, stops } = route
     const start = (rankStart[firstRank] as number) + nodeMain
     const points = [toPoint(start, stops[0] as number)]
@@ -212,13 +242,20 @@ function place({ ids, edges, ranks, direction, labelWidth }: PlaceInput): MapLay
       size,
       across ? LABEL_HEIGHT : labelWidth(edge.relations),
     )
-    return { id: edge.id, from: edge.from, to: edge.to, relations: edge.relations, points, label }
+    const { id, from, to, relations, reversed } = edge
+    return reversed
+      ? { id, from: to, to: from, relations, points: points.reverse(), label }
+      : { id, from, to, relations, points, label }
   })
   const mainSize = (rankStart.at(-1) as number) + nodeMain
   const size = across
     ? { width: mainSize, height: crossSize }
     : { width: crossSize, height: mainSize }
-  return labelsAreClear(connectors, size) ? { direction, ...size, nodes, connectors } : null
+  const connectors = withClearLabels(drawn, nodes, size)
+  return {
+    layout: { direction, ...size, nodes, connectors },
+    clean: clean && connectors.every((connector) => connector.label !== null),
+  }
 }
 
 /** Cross centers: a rank holds its steps in order, then a lane per edge that passes it by. */
@@ -312,9 +349,10 @@ const endOf = ({ route, at }: Crossing) => route.stops[at + 1] as number
 /**
  * The order in which a gap's lines turn, first to last. A line must leave its start level
  * before another one arrives on it, or the two would run on top of each other; among the
- * free ones the order that crosses least goes first. Null when two lines wait for each other.
+ * free ones the order that crosses least goes first. Not clean when two lines wait for each
+ * other: then they do run on top of each other for a moment.
  */
-function orderTurns(crossings: readonly Crossing[]): Crossing[] | null {
+function orderTurns(crossings: readonly Crossing[]): { order: Crossing[]; clean: boolean } {
   const turning = crossings
     .filter((crossing) => startOf(crossing) !== endOf(crossing))
     .sort((a, b) => {
@@ -323,20 +361,21 @@ function orderTurns(crossings: readonly Crossing[]): Crossing[] | null {
       return down(a) ? startOf(b) - startOf(a) : startOf(a) - startOf(b)
     })
   const touches = (a: number, b: number) => Math.abs(a - b) < LINE_CLEARANCE
+  let clean = true
   // A straight line never leaves its level.
   for (const straight of crossings) {
     if (startOf(straight) !== endOf(straight)) continue
-    if (turning.some((crossing) => touches(startOf(straight), endOf(crossing)))) return null
+    if (turning.some((crossing) => touches(startOf(straight), endOf(crossing)))) clean = false
   }
   const order: Crossing[] = []
   while (turning.length > 0) {
     const free = turning.findIndex((crossing) =>
       turning.every((other) => other === crossing || !touches(startOf(other), endOf(crossing))),
     )
-    if (free === -1) return null
-    order.push(...turning.splice(free, 1))
+    if (free === -1) clean = false
+    order.push(...turning.splice(Math.max(0, free), 1))
   }
-  return order
+  return { order, clean }
 }
 
 /** Moves where the turning lines arrive a little, so none lands on a level another one uses. */
@@ -348,20 +387,30 @@ function shiftEnds(crossings: readonly Crossing[]): readonly Crossing[] {
   return crossings
 }
 
-/** Every label is inside the map and touches no other label and no other connector. */
-function labelsAreClear(
-  connectors: readonly MapConnector[],
+/** Leaves out each label that is outside the map or covers a step, another label or line. */
+function withClearLabels(
+  connectors: readonly (MapConnector & { label: Box })[],
+  nodes: readonly MapNode[],
   { width, height }: { width: number; height: number },
-): boolean {
-  return connectors.every(({ id, label }) => {
-    if (label.x < 0 || label.y < 0) return false
-    if (label.x + label.width > width || label.y + label.height > height) return false
-    return connectors.every(
-      (other) =>
-        other.id === id ||
-        (!overlaps(label, other.label) &&
-          segmentBoxes(other.points).every((segment) => !overlaps(label, segment))),
-    )
+): MapConnector[] {
+  const kept: Box[] = []
+  return connectors.map((connector) => {
+    const { id, label } = connector
+    const inside =
+      label.x >= 0 &&
+      label.y >= 0 &&
+      label.x + label.width <= width &&
+      label.y + label.height <= height
+    const taken = [
+      ...kept,
+      ...nodes,
+      ...connectors
+        .filter((other) => other.id !== id)
+        .flatMap(({ points }) => segmentBoxes(points)),
+    ]
+    if (!inside || taken.some((box) => overlaps(label, box))) return { ...connector, label: null }
+    kept.push(label)
+    return connector
   })
 }
 

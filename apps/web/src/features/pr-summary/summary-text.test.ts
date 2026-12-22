@@ -4,7 +4,7 @@ import type { AiTool, Summary } from './api.ts'
 import { coverageText, elapsedText, errorText, providerNote } from './summary-text.ts'
 
 describe('summary text', () => {
-  const claude: AiTool = { id: 'claude', name: 'Claude Code', provider: 'Anthropic' }
+  const claude: AiTool = { id: 'claude', name: 'Claude Code', provider: 'Anthropic', models: [] }
   const coverage = (
     included: number,
     total: number,

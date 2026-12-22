@@ -1,5 +1,5 @@
-// Reviewing by behavior (Plan 021): "Analyze changes" and its review map on the Overview,
-// the findings, and the guide in the Files sidebar. The AI tool is the fake `claude` of
+// Reviewing by behavior (Plans 021 and 023): "Analyze changes" and its review on the
+// Overview, commenting on its points, and the guide in the Files sidebar. The AI tool is the fake `claude` of
 // support/fake-ai, so these tests prove how an answer is checked, shown and followed, not
 // how good a real model is.
 import { readFileSync } from 'node:fs'
@@ -10,6 +10,7 @@ import {
   FLAWED_GUIDE,
   SEARCH_GUIDE,
   SEARCH_PATHS,
+  UNVERIFIED_GUIDE,
   WHITESPACE_GUIDE,
 } from './fixtures/review-guide.ts'
 import { type DedicatedServer, startAzdiffs } from './support/azdiffs.ts'
@@ -63,7 +64,7 @@ async function analyze(page: Page, server: DedicatedServer, guide: unknown): Pro
   server.setClaude('ok', guide)
   await openOverview(page, server.origin)
   await page.getByRole('button', { name: 'Analyze changes' }).click()
-  await expect(page.getByTestId('review-map-card')).toBeVisible()
+  await expect(page.getByTestId('review-card')).toBeVisible()
 }
 
 /** This file gets its diff at once; the others, above and below it, a second later. */
@@ -83,18 +84,23 @@ async function everyDiffLoaded(page: Page): Promise<void> {
   await page.waitForTimeout(300)
 }
 
-test.describe('the review map', () => {
+const behavior = (page: Page, title: string) =>
+  page.getByTestId('behavior').filter({ hasText: title })
+const point = (page: Page, text: string) => page.getByTestId('point').filter({ hasText: text })
+const tag = (page: Page, title: string) => behavior(page, title).getByTestId('tag')
+
+test.describe('the review', () => {
   test.beforeEach(({ azureDevOps }) => {
     azureDevOps.scenario.files.search = true
   })
 
-  test('one click makes one map, and its findings lead to the exact line and back', async ({
+  test('one click makes one list, and its points lead to the exact line and back', async ({
     page,
     server,
     azureDevOps,
     problems,
   }) => {
-    // Going back to the map leaves Files before everything there has loaded.
+    // Going back to the review leaves Files before everything there has loaded.
     problems.allow(/net::ERR_ABORTED/)
     server.setClaude('ok', SEARCH_GUIDE)
     await openOverview(page, server.origin)
@@ -107,17 +113,15 @@ test.describe('the review map', () => {
     expect(azureDevOps.content.total).toBe(0)
 
     await page.getByRole('button', { name: 'Analyze changes' }).click()
-    const card = page.getByTestId('review-map-card')
-    await expect(card).toBeVisible()
+    const card = page.getByTestId('review-card')
     await expect(card).toBeFocused()
-    await expect(card.getByText('Inferred from the diff')).toBeVisible()
-    await expect(card.getByRole('heading', { level: 3 }).first()).toHaveText(
-      'When a search has no matches, can the user clear the filters and see results again?',
+    await expect(card.getByTestId('headline')).toHaveText(
+      '2 behaviors changed. 1 needs your attention.',
     )
-    await expect(card.getByTestId('guide-counts')).toHaveText(
-      '5 of 7 files grouped · 2 other · 5 analyzed · 2 skipped',
+    await expect(card).toContainText('Deduced from the diff by AI')
+    await expect(card.getByTestId('guide-footer')).toContainText(
+      'Claude Code · Opus 5.6 · for update 2',
     )
-    await expect(card.getByTestId('guide-footer')).toContainText('Claude Code · for update 2')
     await expect(card.getByTestId('guide-partial')).toHaveCount(0)
     const prompt = readFileSync(server.claude.prompt, 'utf8')
     expect(prompt).toContain(`+++ b/${SEARCH_PATHS.filters}`)
@@ -125,27 +129,57 @@ test.describe('the review map', () => {
     expect(prompt).not.toContain('General discussion about the whole pull request')
     expect(prompt).not.toContain('lockfileVersion')
 
-    // The most serious finding is open and its step highlighted.
-    const steps = card.getByTestId('map-step')
-    await expect(steps).toHaveCount(4)
-    const clear = steps.filter({ hasText: 'Clear filters' })
-    await expect(clear).toHaveAttribute('aria-pressed', 'true')
-    const findings = card.getByTestId('finding')
-    await expect(findings.locator('button[aria-expanded]')).toContainText([
+    // The behavior that needs the reviewer is open, the other is one line.
+    const search = behavior(page, 'Recover from an empty search')
+    const audit = behavior(page, 'Record why an entry was written')
+    await expect(search).toHaveAttribute('data-open', 'true')
+    await expect(audit).toHaveAttribute('data-open', 'false')
+    await expect(tag(page, 'Recover from')).toHaveText('3 points')
+    await expect(tag(page, 'Record why')).toHaveText('No points')
+
+    // Its situations, before and after, in words and not only with a sign.
+    const cases = search.getByTestId('case')
+    await expect(cases).toHaveCount(3)
+    await expect(cases.nth(0).getByRole('cell')).toHaveText([
+      'An empty page',
+      '✓better: A button clears the filters',
+    ])
+    await expect(cases.nth(1)).toHaveAttribute('data-change', 'worse')
+    await expect(cases.nth(1)).toContainText('problem: The default workspace is selected')
+    await expect(cases.nth(2).getByRole('cell').last()).toHaveText('Same')
+    await expect(cases.nth(2)).toContainText('Inferred')
+    await expect(search.getByTestId('try-it')).toContainText('press Clear filters')
+    await expect(search.getByTestId('unsure')).toContainText('Whether the workspace')
+
+    // One list of points, the most serious first. The map and the rest wait for a click.
+    const points = search.getByTestId('point')
+    await expect(points.getByRole('heading')).toHaveText([
       'Clearing filters may lose the selected workspace',
       'A slow search may replace newer results',
       'Focus may disappear with the reset button',
     ])
-    const detail = card.getByTestId('finding-detail')
-    await expect(detail).toContainText('AI suggestion · needs verification')
-    await expect(detail).toContainText('The refreshed results may come from the default workspace.')
-    await expect(detail).toContainText('line 42, new version')
-    await expect(detail.getByTestId('finding-quote')).toHaveText(
+    await expect(points.first()).toContainText('High impact')
+    await expect(points.first()).toContainText('filters.ts:42')
+    await expect(points.first().getByTestId('point-quote')).toHaveText(
       '+ clear: () => setFilters(defaultFilters),',
     )
+    for (const view of ['review-map', 'review-list', 'story']) {
+      await expect(card.getByTestId(view)).toHaveCount(0)
+    }
+
+    // What the tool did not see is still listed, and opens.
+    const other = card.getByTestId('other-files')
+    await expect(other.getByTestId('tag')).toHaveText('1 not analyzed')
+    await other.getByRole('button', { name: /2 files in no behavior/ }).click()
+    await expect(
+      other.getByTestId('file-row').filter({ hasText: SEARCH_PATHS.image }),
+    ).toContainText('A binary file. The AI tool did not see it.')
+    await expect(
+      other.getByTestId('file-row').filter({ hasText: SEARCH_PATHS.lock }),
+    ).toContainText('Generated file, left out on purpose.')
 
     // The line: a link without any of it, the guide in the sidebar, the line on screen.
-    await detail.getByTestId('view-change').click()
+    await points.first().getByTestId('point-code').click()
     await expect(page).toHaveURL(`${server.origin}${PR_PATH}/files?panel=guide`)
     await expect(page.getByTestId('guide-panel')).toBeVisible()
     await expect(
@@ -153,16 +187,10 @@ test.describe('the review map', () => {
     ).toBeInViewport()
     await expect(page.getByTestId('jump-notice')).toHaveCount(0)
 
-    // Back is the same place on the map; another finding leads to the old side of a file.
+    // Back finds the review as it was; another point leads to the old side of a file.
     await page.goBack()
-    await expect(clear).toHaveAttribute('aria-pressed', 'true')
-    await findings.nth(1).locator('button[aria-expanded]').click()
-    await expect(steps.filter({ hasText: 'Reload results' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
-    await expect(detail).toContainText('line 20, old version')
-    await detail.getByTestId('view-change').click()
+    await expect(other).toHaveAttribute('data-open', 'true')
+    await points.nth(1).getByTestId('point-code').click()
     await expect(
       line(page, SEARCH_PATHS.load, 'deletion', 'show(await request(query, controller.signal))'),
     ).toBeInViewport()
@@ -177,32 +205,174 @@ test.describe('the review map', () => {
     expect(problems.list).toEqual([])
   })
 
-  test('the map and the list say the same and work from the keyboard', async ({
+  test('a comment goes to its line at once, only when sent, and keeps the text if it fails', async ({
+    page,
+    server,
+    azureDevOps,
+    problems,
+  }) => {
+    problems.allow(/500|Internal Server Error|net::ERR_ABORTED/)
+    await analyze(page, server, SEARCH_GUIDE)
+    const workspace = page.getByTestId('point').nth(0)
+    await workspace.getByTestId('point-comment').click()
+    const composer = page.getByTestId('point-composer')
+    const field = composer.getByRole('textbox')
+    await expect(field).toBeFocused()
+    // Nothing in a suggested text may refer to a work item.
+    await expect(field).toHaveValue(
+      'Clearing the filters also resets the workspace. Can `clear` keep `filters.workspace`? See \\#12 and @ana.',
+    )
+    await expect(workspace).toContainText('It is published as soon as you send it.')
+    expect(azureDevOps.writes).toEqual([])
+    await expect(page.getByTestId('sent')).toHaveCount(0)
+
+    // Cancel gives the button its focus back.
+    await composer.getByRole('button', { name: 'Cancel' }).click()
+    await expect(workspace.getByTestId('point-comment')).toBeFocused()
+    await page.keyboard.press('Enter')
+    await field.fill('Please keep the workspace.')
+
+    azureDevOps.scenario.failWrites = { status: 500, times: 1 }
+    await composer.getByRole('button', { name: 'Comment', exact: true }).click()
+    await expect(composer.getByRole('alert')).toBeVisible()
+    await expect(field).toHaveValue('Please keep the workspace.')
+    await expect(workspace).toHaveAttribute('data-state', 'open')
+    await expect(tag(page, 'Recover from')).toHaveText('3 points')
+
+    azureDevOps.writes.length = 0
+    await composer.getByRole('button', { name: 'Comment', exact: true }).click()
+    await expect(workspace).toHaveAttribute('data-state', 'commented')
+    await expect(workspace).toBeFocused()
+    await expect(tag(page, 'Recover from')).toHaveText('2 points')
+    await expect.poll(() => azureDevOps.writes.length).toBe(1)
+    expect(azureDevOps.writes[0]).toMatchObject({
+      method: 'POST',
+      body: {
+        comments: [{ content: 'Please keep the workspace.' }],
+        threadContext: {
+          filePath: `/${SEARCH_PATHS.filters}`,
+          rightFileStart: { line: 42 },
+          rightFileEnd: { line: 42 },
+        },
+        pullRequestThreadContext: { iterationContext: { secondComparingIteration: 2 } },
+      },
+    })
+
+    // The old side of a file, and a point whose comment the page words itself.
+    await page.getByTestId('point').nth(1).getByTestId('point-comment').click()
+    await composer.getByRole('button', { name: 'Comment', exact: true }).click()
+    await expect(page.getByTestId('point').nth(1)).toHaveAttribute('data-state', 'commented')
+    await expect.poll(() => azureDevOps.writes.length).toBe(2)
+    expect(azureDevOps.writes[1]?.body).toMatchObject({
+      threadContext: {
+        filePath: `/${SEARCH_PATHS.load}`,
+        leftFileStart: { line: 20 },
+        leftFileEnd: { line: 20 },
+      },
+    })
+    await page.getByTestId('point').nth(2).getByTestId('point-comment').click()
+    await expect(field).toHaveValue(
+      'A keyboard user presses Clear filters. The button unmounts and the focus goes back to the top of the page.',
+    )
+    await composer.getByRole('button', { name: 'Comment', exact: true }).click()
+    await expect(page.getByTestId('headline')).toHaveText('2 behaviors changed. None pending.')
+    await expect(tag(page, 'Recover from')).toHaveText('3 commented')
+
+    // Handing it over is another click, and a vote.
+    const sent = page.getByTestId('sent')
+    await expect(sent).toContainText('3 comments of yours on these points')
+    await expect.poll(() => azureDevOps.writes.length).toBe(3)
+    await sent.getByTestId('wait-for-author').click()
+    await expect(sent.getByTestId('waiting')).toBeVisible()
+    await expect.poll(() => azureDevOps.writes.at(-1)?.body).toEqual({ vote: -5 })
+    await sent.getByTestId('copy-feedback').click()
+    const dialog = page.getByRole('dialog', { name: 'Copy feedback' })
+    await expect(dialog.getByRole('checkbox', { name: /^Please keep the workspace/ })).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    // A new analysis of the same update knows them; the thread is in the code too.
+    await page.getByTestId('regenerate-guide').click()
+    await expect.poll(() => runs(server)).toBe(2)
+    await expect(page.getByTestId('review-card')).toBeVisible()
+    await expect(page.getByTestId('point').first()).toHaveAttribute('data-state', 'commented')
+    await page.getByTestId('point-comment-link').first().click()
+    await expect(
+      fileItem(page, SEARCH_PATHS.filters).getByText('Please keep the workspace.'),
+    ).toBeVisible()
+    expect(problems.list).toEqual([])
+  })
+
+  test('set aside, take back and mark as right are notes, never a write', async ({
+    page,
+    server,
+    azureDevOps,
+    problems,
+  }) => {
+    await analyze(page, server, SEARCH_GUIDE)
+    const workspace = page.getByTestId('point').nth(0)
+    await workspace.getByTestId('point-dismiss').click()
+    await expect(workspace).toHaveAttribute('data-state', 'dismissed')
+    await expect(workspace).toBeFocused()
+    await expect(tag(page, 'Recover from')).toHaveText('2 points')
+    await workspace.getByTestId('point-reopen').click()
+    await expect(workspace).toHaveAttribute('data-state', 'open')
+    await workspace.getByTestId('point-dismiss').click()
+
+    // A dismissed point also leaves the counts on the map.
+    const search = behavior(page, 'Recover from')
+    await search.getByTestId('extra-map').click()
+    const steps = search.getByTestId('map-step')
+    await expect(steps.filter({ hasText: 'Reload results' })).toContainText('1 point')
+    await expect(steps.filter({ hasText: 'Clear filters' })).not.toContainText('point')
+
+    const right = search.getByTestId('looks-right')
+    await right.click()
+    await expect(right).toHaveAttribute('aria-pressed', 'true')
+    await expect(tag(page, 'Recover from')).toHaveText('✓ Looks right')
+    await expect(page.getByTestId('headline')).toHaveText('2 behaviors changed. None pending.')
+    await right.click()
+    await expect(page.getByTestId('headline')).toContainText('1 needs your attention.')
+    await right.click()
+
+    // A new analysis starts over.
+    await page.getByTestId('regenerate-guide').click()
+    await expect.poll(() => runs(server)).toBe(2)
+    await expect(tag(page, 'Recover from')).toHaveText('3 points')
+    await expect(page.getByTestId('review-map')).toHaveCount(0)
+    expect(azureDevOps.writes).toEqual([])
+    expect(problems.list).toEqual([])
+  })
+
+  test('the map and the files say the same, on request and from the keyboard', async ({
     page,
     server,
     problems,
   }) => {
     await analyze(page, server, SEARCH_GUIDE)
-    const card = page.getByTestId('review-map-card')
-    const map = card.getByTestId('review-map')
+    const search = behavior(page, 'Recover from')
+    const map = search.getByTestId('review-map')
+    await search.getByTestId('extra-map').focus()
+    await page.keyboard.press('Enter')
     await expect(map).toHaveAttribute('data-direction', 'across')
     for (const relation of ['calls', 'supplies', 'tests']) {
       await expect(map.getByText(relation, { exact: true })).toBeVisible()
     }
+    // The table and the points stay.
+    await expect(search.getByTestId('cases')).toBeVisible()
+    await expect(search.getByTestId('point')).toHaveCount(3)
 
     // Enter on a step shows why it matters and what it is connected to.
-    await card.getByTestId('map-step').filter({ hasText: 'Reset test' }).focus()
+    await search.getByTestId('map-step').filter({ hasText: 'Reset test' }).focus()
     await page.keyboard.press('Enter')
-    const detail = card.getByTestId('step-detail')
+    const detail = search.getByTestId('step-detail')
     await expect(detail).toContainText('Describes the reset of one filter.')
     await expect(detail).toContainText(SEARCH_PATHS.test)
     await expect(detail).toContainText('tests Clear filters')
-    await expect(detail).toContainText('No findings')
 
-    // The list keeps the selection and names every relation from both ends.
-    await card.getByTestId('view-list').click()
-    await expect(card.getByTestId('review-map')).toHaveCount(0)
-    const rows = card.getByTestId('list-step')
+    // The files keep the selection and name every relation from both ends.
+    await search.getByTestId('extra-files').click()
+    await expect(map).toHaveCount(0)
+    const rows = search.getByTestId('list-step')
     await expect(rows).toHaveCount(4)
     await expect(rows.nth(3)).toHaveAttribute('aria-pressed', 'true')
     await expect(rows.nth(0)).toContainText('calls Clear filters')
@@ -210,120 +380,110 @@ test.describe('the review map', () => {
     await expect(rows.nth(1)).toContainText('supplies data to Reload results')
     await expect(rows.nth(1)).toContainText('tested by Reset test')
     await expect(rows.nth(2)).toContainText('gets data from Clear filters')
-
-    // Related steps and findings are links between the two.
     await detail.getByRole('button', { name: 'Clear filters' }).click()
     await expect(rows.nth(1)).toHaveAttribute('aria-pressed', 'true')
-    await detail.getByRole('button', { name: /may lose the selected workspace/ }).click()
-    await expect(
-      card.getByRole('button', { name: /may lose the selected workspace.*High impact/ }),
-    ).toBeFocused()
+    await search.getByTestId('extra-files').click()
+    await expect(rows).toHaveCount(0)
 
-    // One file and no relation: the list, with the reason; the other behavior keeps its view.
-    await card.getByTestId('behavior-picker').click()
-    await page.getByTestId('behavior').filter({ hasText: 'Record why' }).click()
-    await expect(card.getByTestId('map-unavailable')).toHaveText(
-      'No map: the diff shows no relation between these steps.',
-    )
-    await expect(card.getByTestId('view-map')).toBeDisabled()
-    await card.getByTestId('behavior-picker').click()
-    await page.getByTestId('behavior').filter({ hasText: 'Recover from' }).click()
-    await card.getByTestId('view-map').click()
-    await expect(map).toBeVisible()
+    // One file and no relation: there is no map to offer, so no button that does nothing.
+    await behavior(page, 'Record why')
+      .getByRole('button', { name: /Record why/ })
+      .click()
+    await expect(behavior(page, 'Record why').getByTestId('extra-files')).toBeVisible()
+    await expect(behavior(page, 'Record why').getByTestId('extra-map')).toHaveCount(0)
+    await expect(behavior(page, 'Record why').getByTestId('extra-story')).toHaveCount(0)
 
-    // A narrow pane turns the map or gives the list, and nothing is cut.
-    await page.setViewportSize({ width: 700, height: 900 })
-    await expect(async () => {
-      const turned =
-        (await map.count()) > 0 && (await map.getAttribute('data-direction')) === 'down'
-      expect(turned || (await card.getByTestId('review-list').count()) > 0).toBe(true)
-    }).toPass()
-    expect(await card.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(
-      true,
-    )
-    await page.setViewportSize({ width: 1440, height: 1000 })
-    await expect(map).toHaveAttribute('data-direction', 'across')
+    // At every width there is a map, and only it may scroll sideways.
+    await search.getByTestId('extra-map').click()
+    for (const width of [1440, 1024, 700, 650]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect(map.getByTestId('map-step')).toHaveCount(4)
+      const card = page.getByTestId('review-card')
+      expect(
+        await card.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
+        `${width}px`,
+      ).toBe(true)
+    }
     expect(runs(server)).toBe(1)
     expect(problems.list).toEqual([])
   })
 
-  test('filter, check, dismiss and reopen findings without a write', async ({
+  test('the model is chosen before a run, remembered, and named on what it made', async ({
     page,
     server,
-    azureDevOps,
     problems,
   }) => {
-    await analyze(page, server, SEARCH_GUIDE)
-    const card = page.getByTestId('review-map-card')
-    const findings = card.getByTestId('finding')
-    const filter = card.getByTestId('finding-filter')
+    server.setClaude('ok', SEARCH_GUIDE)
+    await openOverview(page, server.origin)
+    const picker = page.getByTestId('model-picker')
+    await expect(picker).toHaveText('Default model')
+    await picker.click()
+    await expect(page.getByRole('menuitemradio')).toHaveText([
+      'Default model',
+      'Opus',
+      'Sonnet',
+      'Haiku',
+    ])
+    await page.getByRole('menuitemradio', { name: 'Sonnet' }).click()
+    await expect(picker).toHaveText('Sonnet')
+    // Choosing runs nothing.
+    expect(runs(server)).toBe(0)
+    await page.reload()
+    await expect(picker).toHaveText('Sonnet')
+    await page.getByTestId('analyze').click()
+    const footer = page.getByTestId('guide-footer')
+    await expect(footer).toContainText('Claude Code · Sonnet 5.6 · for update 2')
 
-    await filter.selectOption('accessibility')
-    await expect(findings).toHaveCount(1)
-    await filter.selectOption('security')
-    await expect(findings).toHaveCount(0)
-    await card.getByTestId('reset-filter').click()
-    await expect(findings).toHaveCount(3)
-
-    const workspace = card.getByTestId('finding').filter({ hasText: 'selected workspace' })
-    await workspace.getByRole('button', { name: 'Mark as checked' }).click()
-    await expect(workspace).toHaveAttribute('data-mark', 'checked')
-    await expect(workspace.getByRole('button', { name: 'Reopen' })).toBeFocused()
-    await page.keyboard.press('Enter')
-    await expect(workspace).toHaveAttribute('data-mark', 'open')
-
-    // A dismissed finding leaves the list and the map's counts, and can come back.
-    const clear = card.getByTestId('map-step').filter({ hasText: 'Clear filters' })
-    await expect(clear).toContainText('1 finding')
-    await workspace.getByRole('button', { name: 'Dismiss' }).click()
-    await expect(findings).toHaveCount(2)
-    await expect(clear).not.toContainText('finding')
-    await card.getByTestId('toggle-dismissed').click()
-    await expect(findings).toHaveCount(3)
-    await expect(workspace).toHaveAttribute('data-mark', 'dismissed')
-    await workspace.getByRole('button', { name: 'Reopen' }).click()
-    await expect(clear).toContainText('1 finding')
-
-    // A new analysis starts over.
-    await workspace.getByRole('button', { name: 'Mark as checked' }).click()
-    await card.getByTestId('guide-footer').getByRole('button', { name: 'Regenerate' }).click()
-    await expect.poll(() => runs(server)).toBe(2)
-    await expect(workspace).toHaveAttribute('data-mark', 'open')
-    expect(azureDevOps.writes).toEqual([])
+    // Another model for the next run; what is on screen keeps the name of its own.
+    const again = page.getByTestId('review-card').getByTestId('model-picker')
+    await again.click()
+    await page.getByRole('menuitemradio', { name: 'Haiku' }).click()
+    await expect(footer).toContainText('Sonnet 5.6')
+    await page.getByTestId('regenerate-guide').click()
+    await expect(footer).toContainText('Haiku 5.5')
+    await again.click()
+    await page.getByRole('menuitemradio', { name: 'Default model' }).click()
+    await page.getByTestId('regenerate-guide').click()
+    await expect(footer).toContainText('Opus 5.6')
+    expect(runs(server)).toBe(3)
     expect(problems.list).toEqual([])
   })
 
-  test('no findings is not a clearance, and passed checks change nothing', async ({
+  test('no points is not a clearance, and passed checks change nothing', async ({
     page,
     server,
     azureDevOps,
   }) => {
     for (const evaluation of azureDevOps.state.evaluations) evaluation.status = 'approved'
     await analyze(page, server, CLEAN_GUIDE)
-    const empty = page.getByTestId('no-findings')
-    await expect(empty).toContainText('No findings in the analyzed changes')
-    await expect(empty).toContainText('This is not a safety check')
-    const card = page.getByTestId('review-map-card')
-    await expect(card.getByTestId('map-step').first()).toHaveAttribute('aria-pressed', 'false')
-    // Checks are named as the whole pull request's, never next to the findings.
-    await expect(card.getByTestId('evidence')).toContainText('Checks for the whole pull request')
-    await expect(card.getByTestId('findings')).not.toContainText(/passed|approved/i)
-    await expect(card).not.toContainText(/approved|safe to merge/i)
+    const card = page.getByTestId('review-card')
+    await expect(card.getByTestId('headline')).toHaveText(
+      '2 behaviors changed. Nothing was pointed out.',
+    )
+    await expect(card).toContainText('can be wrong or miss problems')
+    await expect(card.getByTestId('unverified')).toHaveCount(0)
+    await expect(card).not.toContainText(/approved|passed|safe/i)
     // The checks stay where they were, with their own source.
     await expect(page.getByTestId('checks')).toBeVisible()
   })
 
   test('only references that match the changes are shown', async ({ page, server }) => {
     await analyze(page, server, FLAWED_GUIDE)
-    const card = page.getByTestId('review-map-card')
+    const card = page.getByTestId('review-card')
+    await card.getByTestId('extra-map').click()
     await expect(card.getByTestId('map-step')).toHaveCount(4)
     await expect(card).not.toContainText('nowhere.ts')
-    await expect(card.getByTestId('finding')).toHaveCount(1)
+    await expect(card.getByTestId('point')).toHaveCount(1)
     await expect(card.getByTestId('guide-partial')).toHaveText(
       '5 items of the answer did not match the changes and were left out.',
     )
     // What the tool left out is still listed.
-    await expect(card.getByTestId('guide-counts')).toContainText('4 of 7 files grouped · 3 other')
+    await expect(card.getByTestId('other-files')).toContainText('3 files in no behavior')
+
+    // Problems that point nowhere are not "nothing was found".
+    server.setClaude('ok', UNVERIFIED_GUIDE)
+    await card.getByTestId('regenerate-guide').click()
+    await expect(card.getByTestId('unverified')).toContainText('none of them points to a line')
   })
 
   test('an unusable answer, Cancel and the summary stay apart', async ({
@@ -340,7 +500,7 @@ test.describe('the review map', () => {
     await expect(card.getByRole('alert')).toContainText(
       'Claude Code answered, but the answer does not match the changes.',
     )
-    await expect(page.getByTestId('review-map-card')).toHaveCount(0)
+    await expect(page.getByTestId('review-card')).toHaveCount(0)
 
     server.setClaude('slow', SEARCH_GUIDE)
     await page.getByRole('button', { name: 'Try again' }).click()
@@ -349,11 +509,11 @@ test.describe('the review map', () => {
     await card.getByRole('button', { name: 'Cancel' }).click()
     await expect(page.getByRole('button', { name: 'Analyze changes' })).toBeVisible()
 
-    // The summary still works on its own and comes with no map.
+    // The summary still works on its own and comes with no review.
     server.setClaude('ok', SEARCH_GUIDE)
     await page.getByRole('button', { name: 'Summarize changes' }).click()
     await expect(card.getByTestId('summary-text')).toContainText('In short:')
-    await expect(page.getByTestId('review-map-card')).toHaveCount(0)
+    await expect(page.getByTestId('review-card')).toHaveCount(0)
     expect(runs(server)).toBe(1)
     expect(problems.list).toEqual([])
   })
@@ -455,7 +615,7 @@ test.describe('the guide in Files', () => {
     await expect(page.getByTestId('show-guide')).toHaveCount(0)
     await page.getByTestId('back-to-overview').click()
     await expect(page.getByRole('button', { name: 'Analyze changes' })).toBeVisible()
-    await expect(page.getByTestId('review-map-card')).toHaveCount(0)
+    await expect(page.getByTestId('review-card')).toHaveCount(0)
     expect(runs(server)).toBe(1)
 
     // A cold link asks for a guide that is not there.
@@ -472,7 +632,7 @@ test.describe('the guide in Files', () => {
       .click()
     await page.getByRole('button', { name: 'Analyze changes' }).click()
     // The finding's line changed in update 3: its reference is left out.
-    await expect(page.getByTestId('finding')).toHaveCount(2)
+    await expect(page.getByTestId('point')).toHaveCount(2)
     await page.getByTestId('start-guided-review').click()
     await expect(page.getByTestId('guide-panel')).toBeVisible()
     expect(runs(server)).toBe(2)
@@ -480,7 +640,7 @@ test.describe('the guide in Files', () => {
   })
 })
 
-test('a finding on a hidden whitespace change waits for the reviewer', async ({
+test('a point on a hidden whitespace change waits for the reviewer', async ({
   page,
   server,
   azureDevOps,
@@ -496,7 +656,7 @@ test('a finding on a hidden whitespace change waits for the reviewer', async ({
     await new Promise((resolve) => setTimeout(resolve, 1500))
     await route.fallback()
   })
-  await page.getByTestId('view-change').click()
+  await page.getByTestId('point-code').click()
   const notice = page.getByTestId('jump-notice')
   await expect(notice).toContainText('The cited line is hidden: only its whitespace changed.')
   const retry = fileItem(page, 'src/client/retry.ts')
@@ -524,9 +684,7 @@ test('a jump stays on its line while the other files load, until the reviewer ac
   const cited = line(page, SEARCH_PATHS.load, 'deletion', 'controller.signal')
   const above = line(page, SEARCH_PATHS.filters, 'addition', 'setFilters(defaultFilters)')
   const jump = async () => {
-    const finding = page.getByTestId('finding').filter({ hasText: 'A slow search may replace' })
-    await finding.locator('button[aria-expanded]').click()
-    await page.getByTestId('view-change').click()
+    await point(page, 'A slow search may replace').getByTestId('point-code').click()
     await expect(cited).toBeInViewport()
     await expect(above).toHaveCount(0)
   }

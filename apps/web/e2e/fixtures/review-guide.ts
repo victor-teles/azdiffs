@@ -82,6 +82,8 @@ const LOSES_WORKSPACE = {
   consequence: 'The refreshed results may come from the default workspace.',
   evidence: { side: 'additions', line: 42, quote: 'clear: () => setFilters(defaultFilters),' },
   verify: 'Choose another workspace, clear the filters and check the active workspace.',
+  comment:
+    'Clearing the filters also resets the workspace. Can `clear` keep `filters.workspace`? See #12 and @ana.',
 }
 
 const STALE_RESULTS = {
@@ -97,8 +99,10 @@ const STALE_RESULTS = {
     quote: 'show(await request(query, controller.signal))',
   },
   verify: 'Delay the first answer, type again and compare the list with the query.',
+  comment: 'The signal is no longer passed on. Can a slow search still replace a newer one?',
 }
 
+/** Without a comment: the page words one. */
 const FOCUS_IS_LOST = {
   step: 'empty',
   category: 'accessibility',
@@ -117,6 +121,30 @@ const FOCUS_IS_LOST = {
 const SEARCH_GROUP = {
   title: 'Recover from an empty search',
   question: 'When a search has no matches, can the user clear the filters and see results again?',
+  cases: [
+    {
+      when: 'A search finds nothing',
+      before: 'An empty page',
+      after: 'A button clears the filters',
+      change: 'better',
+      evidence: { step: 'empty', ...FOCUS_IS_LOST.evidence },
+    },
+    {
+      when: 'Another workspace is selected and the filters are cleared',
+      before: 'Not possible',
+      after: 'The default workspace is selected',
+      change: 'worse',
+      evidence: { step: 'clear', ...LOSES_WORKSPACE.evidence },
+    },
+    {
+      when: 'A search finds something',
+      before: 'Shows the results',
+      after: 'Shows the results',
+      change: 'same',
+    },
+  ],
+  tryIt: 'Search for a word that does not exist, then press Clear filters.',
+  unsure: ['Whether the workspace is chosen again elsewhere.'],
   steps: [
     {
       id: 'empty',
@@ -203,6 +231,18 @@ export const FLAWED_GUIDE = {
   ],
 }
 
+/** Every finding quotes something else than its line. */
+export const UNVERIFIED_GUIDE = {
+  groups: [
+    {
+      ...SEARCH_GROUP,
+      findings: [
+        { ...LOSES_WORKSPACE, evidence: { ...LOSES_WORKSPACE.evidence, quote: 'clear: null' } },
+      ],
+    },
+  ],
+}
+
 /** Two lines of the whitespace scenario's retry.ts: a real change and a reindented one. */
 export const WHITESPACE_GUIDE = {
   groups: [
@@ -278,9 +318,6 @@ const SEARCH_STORY = {
       evidence: { step: 'clear', ...LOSES_WORKSPACE.evidence },
     }),
   ],
-  takeaway: 'An empty search is no longer a dead end.',
-  tryIt: 'Search for a word that does not exist, then press Clear filters.',
-  unsure: ['Whether the workspace is chosen again elsewhere.'],
 }
 
 /**
@@ -317,6 +354,7 @@ export const STORY_GUIDE = {
         {
           topic: 'concurrency',
           why: 'The request can no longer be cancelled.',
+          comment: 'What cancels a search that is no longer needed?',
           evidence: { step: 'load', ...STALE_RESULTS.evidence },
         },
       ],
@@ -327,12 +365,22 @@ export const STORY_GUIDE = {
 
 const long = (count: number, word: string) => word.repeat(count).slice(0, count)
 
-/** Four actors and every text at its longest, with words that do not break. */
+/** One behavior with every text at its longest, a story of four actors included. */
 export const LONGEST_STORY_GUIDE = {
   groups: [
     {
       ...SEARCH_GROUP,
-      findings: [],
+      title: long(100, 'Recuperaçãodepesquisas'),
+      cases: ['better', 'worse', 'same', 'different'].map((change) => ({
+        when: long(80, 'Quandoapesquisanãoencontra '),
+        before: long(80, 'Mostraumapáginavazia '),
+        after: long(80, 'Ofereceumcaminhodevolta '),
+        change,
+        evidence: { step: 'clear', ...LOSES_WORKSPACE.evidence },
+      })),
+      tryIt: long(320, 'Abra a página e pesquise '),
+      unsure: [long(200, 'Não se sabe daqui ')],
+      findings: [{ ...LOSES_WORKSPACE, title: long(100, 'Limparperdeaáreadetrabalho') }],
       mustRead: [],
       story: {
         example: long(200, 'Ana pesquisa faturas '),
@@ -353,9 +401,6 @@ export const LONGEST_STORY_GUIDE = {
             outcome: 'good',
           }),
         ],
-        takeaway: long(130, 'Consequência prática '),
-        tryIt: long(320, 'Abra a página e pesquise '),
-        unsure: [long(200, 'Não se sabe daqui ')],
       },
     },
   ],

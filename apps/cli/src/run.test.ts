@@ -278,7 +278,18 @@ describe('run', () => {
     const answer = await ask(KEY)
     expect(answer.status).toBe(200)
     expect(await answer.json()).toEqual({
-      tools: [{ id: 'claude', name: 'Claude Code', provider: 'Anthropic' }],
+      tools: [
+        {
+          id: 'claude',
+          name: 'Claude Code',
+          provider: 'Anthropic',
+          models: [
+            { id: 'opus', name: 'Opus' },
+            { id: 'sonnet', name: 'Sonnet' },
+            { id: 'haiku', name: 'Haiku' },
+          ],
+        },
+      ],
     })
 
     const without = recorder()

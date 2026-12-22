@@ -75,7 +75,8 @@ export interface ReviewController {
   images: ComposerImages
   openComposer(anchor: ComposerAnchor): ComposerEntry
   closeComposer(key: string): void
-  submitComposer(entry: ComposerEntry, text: string): void
+  /** `endLine`: the text of the anchor's last line, where the page shows no diff to read it from. */
+  submitComposer(entry: ComposerEntry, text: string, endLine?: string): void
   /** A new pull-request-level thread (no thread context); its draft key is `PULL_REQUEST_COMPOSER_KEY`. */
   commentOnPullRequest(text: string): void
   setReplyOpen(threadId: number, open: boolean): void
@@ -437,7 +438,7 @@ export function useReviewController(input: ReviewControllerInput): ReviewControl
           focus: state.focus === key ? null : state.focus,
         }))
       },
-      submitComposer(entry, text) {
+      submitComposer(entry, text, endLine) {
         const content = text.trim()
         if (content.length === 0 || store.get().busy.has(entry.key)) return
         const file = latest.current.input.files.find((candidate) => {
@@ -458,9 +459,11 @@ export function useReviewController(input: ReviewControllerInput): ReviewControl
                 side: anchor.side,
                 startLine: anchor.startLine,
                 endLine: anchor.endLine,
-                endLineLength:
-                  latest.current.input.lineText(anchor.path, anchor.side, anchor.endLine)?.length ??
-                  0,
+                endLineLength: (
+                  endLine ??
+                  latest.current.input.lineText(anchor.path, anchor.side, anchor.endLine) ??
+                  ''
+                ).length,
               })
         // The optimistic thread takes the composer's place while the request is in flight.
         store.update((state) => ({

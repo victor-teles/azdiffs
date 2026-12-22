@@ -1,5 +1,5 @@
-// What a changed file probably is, from its path alone (pure): a test, or a file where a
-// small mistake can cost a lot. A hint for the reviewer, never a reason to hide a file.
+// Files where a small mistake can cost a lot, from their path alone (pure). A hint for the
+// reviewer, never a reason to hide a file.
 
 /** Kinds of files worth reading in code even when nothing was reported about them. */
 export type SensitiveKind =
@@ -45,10 +45,6 @@ const REQUIREMENTS = /^requirements.*\.txt$/
 const PROJECT_FILE = /\.(?:cs|fs|vb)proj$/
 const INFRASTRUCTURE = /^dockerfile|\.dockerfile$|\.(?:tf|tfvars|bicep)$/
 
-const TEST_FOLDERS: ReadonlySet<string> = new Set(['test', 'tests', '__tests__', 'spec', 'e2e'])
-/** `x.test.ts`, `x_test.go`, `test_x.py`, `XTests.cs`. */
-const TEST_NAME = /[._-](?:test|spec)s?\.[^.]+$|^test_|[a-z0-9]Tests?\.[^.]+$/
-
 export function sensitiveKind(path: string): SensitiveKind | null {
   const folders = path.split('/')
   const original = folders.pop() ?? ''
@@ -61,12 +57,6 @@ export function sensitiveKind(path: string): SensitiveKind | null {
   }
   if (INFRASTRUCTURE.test(name)) return 'infrastructure'
   return wordsOf(original).some((word) => CREDENTIAL_WORDS.has(word)) ? 'credentials' : null
-}
-
-export function isTestPath(path: string): boolean {
-  const folders = path.split('/')
-  const name = folders.pop() ?? ''
-  return folders.some((folder) => TEST_FOLDERS.has(folder.toLowerCase())) || TEST_NAME.test(name)
 }
 
 /** `refreshAuthToken.ts` → refresh, auth, token, ts. */

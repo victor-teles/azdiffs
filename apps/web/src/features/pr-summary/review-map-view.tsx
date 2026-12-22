@@ -1,103 +1,77 @@
-// One behavior of a review guide: its story (story-view.tsx) when it has one, or its steps
-// as a map (HTML buttons over decorative SVG connectors) or, when a map would not be
-// readable, as the equivalent list with the relations in words; below the steps, why the
-// highlighted one matters. Map and list share the selection and say the same things.
+// The files of one behavior: as a map (HTML buttons over decorative SVG connectors) or as a
+// list with the relations in words; below them, why the highlighted one matters. Map and
+// list share the selection and say the same things.
 import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from 'react'
 import { SMALL_BUTTON } from '../../components/ui/controls.tsx'
 import { type Messages, messages, useT } from '../../i18n/index.ts'
 import { WarningIcon } from '../pr-overview/components/parts.tsx'
 import { PullRequestLink } from '../pull-request/links.tsx'
 import { usePullRequestPage } from '../pull-request/pull-request-layout.tsx'
+import { lineId } from './changed-lines.ts'
 import type { GuideFinding, GuideGroup, GuideLink, GuideStep, Relation } from './guide.ts'
 import {
+  behaviorOf,
   type GuideRecord,
   type GuideTarget,
   leaveTarget,
-  selectFinding,
-  updateGuideSession,
+  updateBehavior,
   useGuideSession,
 } from './guide-store.ts'
 import { arrowPath, connectorPath, layoutMap, type MapLayout } from './review-map.ts'
-import { StoryView } from './story-view.tsx'
 
-const VIEW_BUTTON = `${SMALL_BUTTON} aria-pressed:border-border-strong aria-pressed:bg-[var(--azd-selected)]`
-
-export function BehaviorView({ record, group }: { record: GuideRecord; group: GuideGroup }) {
+/** The behavior's files as a map of what leads to what, with what the highlighted one does. */
+export function BehaviorMap({ record, group }: { record: GuideRecord; group: GuideGroup }) {
   const words = useT().guide
-  const session = useGuideSession(record)
   const container = useRef<HTMLDivElement>(null)
-  const width = useWidth(container)
-  const map = layoutMap(group, width, labelWidth)
-  const story = session.view === 'story' ? group.story : null
-  // A map that does not fit right now keeps the reviewer's choice for when it does again.
-  const steps = map.kind === 'map' ? session.stepsView : 'list'
-  const shown = story === null ? steps : 'story'
-  const findings = openFindings(record, session.marks)
-  const props: StepsProps = {
-    group,
-    findings,
-    selected: session.stepId,
-    onSelect: (stepId) => updateGuideSession(record, { stepId, findingId: null }),
-  }
-  const step = group.steps.find((candidate) => candidate.id === session.stepId)
+  // Less the pixel around it that keeps the outline of a highlighted step visible.
+  const width = useWidth(container) - 2
+  const steps = useSteps(record, group)
+  const layout = layoutMap(group, width, labelWidth)
+  if (layout === null) return null
+  const unlinked = group.steps.length - layout.nodes.length
   return (
-    <div ref={container} className="min-w-0">
-      <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1">
-        {shown !== 'story' && map.kind === 'list' && (
-          <p className="min-w-0 flex-1 text-xs text-muted" data-testid="map-unavailable">
-            {words.view.noMap[map.reason]}
-          </p>
-        )}
-        {/* biome-ignore lint/a11y/useSemanticElements: toolbar-sized toggles, not a form fieldset. */}
-        <div role="group" aria-label={words.view.label} className="ml-auto flex gap-1">
-          {group.story !== null && (
-            <button
-              type="button"
-              aria-pressed={shown === 'story'}
-              onClick={() => updateGuideSession(record, { view: 'story' })}
-              className={VIEW_BUTTON}
-              data-testid="view-story"
-            >
-              {words.view.story}
-            </button>
-          )}
-          {(['map', 'list'] as const).map((view) => (
-            <button
-              key={view}
-              type="button"
-              aria-pressed={shown === view}
-              disabled={view === 'map' && map.kind === 'list'}
-              onClick={() => updateGuideSession(record, { view: 'steps', stepsView: view })}
-              className={VIEW_BUTTON}
-              data-testid={`view-${view}`}
-            >
-              {words.view[view]}
-            </button>
-          ))}
-        </div>
+    <div>
+      <div
+        ref={container}
+        tabIndex={layout.width > width ? 0 : undefined}
+        className="azd-scrollbar overflow-x-auto p-px"
+      >
+        <StepMap {...steps} layout={layout} />
       </div>
-      <div className="mt-2.5">
-        {story !== null ? (
-          <StoryView record={record} story={story} />
-        ) : steps === 'map' && map.kind === 'map' ? (
-          <StepMap {...props} layout={map.layout} />
-        ) : (
-          <StepList {...props} />
-        )}
-      </div>
-      {story === null && step !== undefined && (
-        <StepDetail record={record} group={group} step={step} findings={findings} />
+      {unlinked > 0 && (
+        <p className="mt-2 text-xs text-muted" data-testid="map-unlinked">
+          {words.extra.unlinked(unlinked)}
+        </p>
       )}
+      <StepDetail record={record} {...steps} />
     </div>
   )
 }
 
-/** The findings a reviewer has not set aside: what counts on steps and behaviors. */
-export function openFindings(
-  record: GuideRecord,
-  marks: ReturnType<typeof useGuideSession>['marks'],
-): GuideFinding[] {
-  return record.guide.findings.filter((finding) => marks.get(finding.id) !== 'dismissed')
+/** Every file of the behavior in reading order, with its relations in words. */
+export function BehaviorFiles({ record, group }: { record: GuideRecord; group: GuideGroup }) {
+  const steps = useSteps(record, group)
+  return (
+    <div>
+      <StepList {...steps} />
+      <StepDetail record={record} {...steps} />
+    </div>
+  )
+}
+
+function useSteps(record: GuideRecord, group: GuideGroup): StepsProps {
+  const session = useGuideSession(record)
+  return {
+    group,
+    findings: openFindings(record, session.dismissed),
+    selected: behaviorOf(session, group.id).stepId,
+    onSelect: (stepId) => updateBehavior(record, group.id, { stepId }),
+  }
+}
+
+/** The findings the reviewer has not set aside: what counts on the files of a behavior. */
+export function openFindings(record: GuideRecord, dismissed: ReadonlySet<string>): GuideFinding[] {
+  return record.guide.findings.filter((finding) => !dismissed.has(lineId(finding)))
 }
 
 interface StepsProps {
@@ -147,16 +121,19 @@ function StepMap({
           </g>
         ))}
       </svg>
-      {layout.connectors.map(({ id, label, relations }) => (
-        <span
-          key={id}
-          aria-hidden="true"
-          className="absolute flex items-center justify-center bg-surface text-xs leading-none whitespace-nowrap text-muted"
-          style={{ left: label.x, top: label.y, width: label.width, height: label.height }}
-        >
-          {relationText(words, relations)}
-        </span>
-      ))}
+      {layout.connectors.map(
+        ({ id, label, relations }) =>
+          label !== null && (
+            <span
+              key={id}
+              aria-hidden="true"
+              className="absolute flex items-center justify-center bg-surface text-xs leading-none whitespace-nowrap text-muted"
+              style={{ left: label.x, top: label.y, width: label.width, height: label.height }}
+            >
+              {relationText(words, relations)}
+            </span>
+          ),
+      )}
       {layout.nodes.map((node) => {
         const step = steps.get(node.stepId) as GuideStep
         return (
@@ -268,21 +245,19 @@ function linkKey(link: GuideLink): string {
   return `${link.from}>${link.to}:${link.relation}`
 }
 
-/** Why the step matters, what it is connected to, and what was found in it. */
+/** Why the highlighted step matters and what it is connected to. */
 function StepDetail({
   record,
   group,
-  step,
-  findings,
-}: {
+  selected,
+  onSelect,
+}: StepsProps & {
   record: GuideRecord
-  group: GuideGroup
-  step: GuideStep
-  findings: readonly GuideFinding[]
 }) {
   const words = useT().guide
+  const step = group.steps.find((candidate) => candidate.id === selected)
+  if (step === undefined) return null
   const related = relationsOf(group, step)
-  const own = findings.filter((finding) => finding.stepId === step.id)
   return (
     <section
       aria-label={words.detail.step}
@@ -299,65 +274,28 @@ function StepDetail({
         </GuideLinkButton>
       </div>
       <p className="mt-2 break-words text-fg">{step.reason}</p>
-      <dl className="mt-2.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5">
-        {related.length > 0 && (
-          <>
-            <dt className="text-xs leading-5 text-muted">{words.detail.related}</dt>
-            <dd className="space-y-0.5">
-              {related.map(({ link, other, direction }) => (
-                <p key={linkKey(link)}>
-                  {words[direction][link.relation](
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateGuideSession(record, { stepId: other.id, findingId: null })
-                      }
-                      className="font-medium break-words text-fg hover:underline"
-                    >
-                      {other.label}
-                    </button>,
-                  )}
-                </p>
-              ))}
-            </dd>
-          </>
-        )}
-        <dt className="text-xs leading-5 text-muted">{words.detail.findings}</dt>
-        <dd className="space-y-0.5">
-          {own.length === 0 ? (
-            <p className="text-muted">{words.noFindingsHere}</p>
-          ) : (
-            own.map((finding) => (
-              <button
-                key={finding.id}
-                type="button"
-                onClick={() => {
-                  selectFinding(record, finding)
-                  focusFinding(finding.id)
-                }}
-                className="block text-left font-medium break-words text-fg hover:underline"
-              >
-                {finding.title}
-              </button>
-            ))
-          )}
-        </dd>
-      </dl>
+      {related.length > 0 && (
+        <dl className="mt-2.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5">
+          <dt className="text-xs leading-5 text-muted">{words.detail.related}</dt>
+          <dd className="space-y-0.5">
+            {related.map(({ link, other, direction }) => (
+              <p key={linkKey(link)}>
+                {words[direction][link.relation](
+                  <button
+                    type="button"
+                    onClick={() => onSelect(other.id)}
+                    className="font-medium break-words text-fg hover:underline"
+                  >
+                    {other.label}
+                  </button>,
+                )}
+              </p>
+            ))}
+          </dd>
+        </dl>
+      )}
     </section>
   )
-}
-
-export function findingElementId(id: string): string {
-  return `azd-finding-${id}`
-}
-
-/** Moves to a finding in the list below, once it is drawn. */
-function focusFinding(id: string): void {
-  requestAnimationFrame(() => {
-    const row = document.getElementById(findingElementId(id))
-    row?.focus({ preventScroll: true })
-    row?.scrollIntoView({ block: 'nearest' })
-  })
 }
 
 /** A link into Files that leaves what to show there in memory, never in the URL. */
@@ -373,7 +311,7 @@ export function GuideLinkButton({
   target: GuideTarget
   testId?: string
   className?: string
-  /** Runs when the link is followed. */
+  /** Before leaving: what to highlight for the way back. */
   onFollow?(): void
   children: ReactNode
 }) {
@@ -386,8 +324,8 @@ export function GuideLinkButton({
       current={false}
       className={className}
       onClick={() => {
-        leaveTarget(record, target)
         onFollow?.()
+        leaveTarget(record, target)
       }}
       {...(testId === undefined ? {} : { testId })}
     >

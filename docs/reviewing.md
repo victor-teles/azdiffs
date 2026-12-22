@@ -1,7 +1,7 @@
 # Reviewing pull requests
 
 What azdiffs does in the browser: the inbox, comments and suggestions, comparing updates and
-screenshots, completing a pull request, resolving conflicts, the review map, and the AI
+screenshots, completing a pull request, resolving conflicts, the AI review, and the AI
 summary.
 
 A pull request opens on its **Overview** (description, discussion, reviewers, checks,
@@ -262,17 +262,27 @@ meantime asks first. After the last file, azdiffs waits for Azure DevOps to merg
 then offers **Complete**; with saved resolutions the completion dialog offers merge and
 squash only, since rebase cannot keep them.
 
-## Review map and AI summary
+## AI review and summary
 
 With an AI tool installed and signed in, the Overview offers two buttons. Each click runs the
 tool once, for that one thing:
 
-- **Analyze changes** makes a review map: before and after stories, the code to read, and findings.
+- **Analyze changes** makes a review: what changed in behavior, and the lines to raise with the author.
   A large pull request can take a few minutes; the tool is stopped after 5.
 - **Summarize changes** writes what the pull request does and what deserves a closer look.
 
 The tools are Claude Code (`claude`) and GitHub Copilot CLI (`copilot`, version 1.0.18 only).
 Codex is not offered: its command-line flags cannot yet guarantee a run without tools.
+
+### Choose the model
+
+With Claude Code, a menu next to the buttons sets the model: **Default model**, **Opus**, **Sonnet** or
+**Haiku**. **Default model** leaves the choice to Claude Code. This browser remembers your choice, and
+it applies to the next run. Every review and summary names the model that made it.
+
+Haiku is the smallest of the three. In our few test runs it backed fewer scenarios with a changed
+line than Opus and Sonnet did. Copilot has no menu, because the version azdiffs
+supports refused the models we tried.
 
 ### What is sent
 
@@ -283,68 +293,69 @@ server runs the tool with no tools of its own (no commands, files, web or MCP se
 empty temporary folder. Comments, work items and images are not sent.
 
 Generated and binary files, files with a very large diff and anything past 300 KB are left out.
-Both results say how many files were left out, and the guide names each one with the reason.
+The review names each file that was left out, with the reason. The summary says how many.
 
-### The review map
+### The review
 
-The map shows one **behavior** at a time, with a question to answer. There are three views of it:
+The review lists every **behavior** that changed. The ones with something for you to decide come first, and
+the first one is open. Each behavior has:
 
-- **Story** tells one concrete example twice, before the change and after it, as things passing
-  between a few people and parts of the product. All of it is readable at once. **Previous**,
-  **Next** and the arrow keys highlight one step. Below it are what the change means, how to try it, and
-  what the diff does not tell.
-- **Map** shows the changed files as connected steps ("calls", "supplies", "tests").
-- **List** shows the same steps and relations as text; azdiffs uses it by itself when a map would
-  not be readable.
+- **A table of scenarios**: what happened before and what happens now. ✓ marks an improvement and
+  ! a possible problem. A file name under a scenario leads to the changed line behind it. A
+  scenario marked **Inferred** has no such line.
+- **What to raise with the author**: one entry for each changed line that may be a problem or that is worth
+  reading, the most serious first. It says when the problem happens, what may go wrong and how to
+  check it. azdiffs keeps an entry only when the quoted line is really in the diff.
+- **How to test**, and what the diff does not show.
 
-A step of a story with **View change** quotes a changed line, and azdiffs checked that the line is
-in the diff. It did not check that the line does what the step says. A step marked **Inferred** has no
-such line. A behavior has no **Story** when the tool gave none, or gave one that azdiffs could not
-use.
+The last row lists the files in no behavior, and says which ones the tool did not see.
 
-**Evidence** sits below the story: the tests that changed for this behavior, the checks of the whole
-pull request, and the description's screenshots when there are at least two. A changed test does not
-mean that it passed or that it covers the behavior.
+### Tell the author what to change
 
-**Looks right**, **I tried it** and **Ask the author** are your answer to the question. The first two
-are notes for you. **Ask the author** puts the question in the comment box of the Discussion; nothing is
-sent until you send it, and only then does it count as asked. A comment you already started is not
-changed.
+Each entry has three actions:
 
-**Read this in code** names the places where a mistake is costly or hard to notice in the product.
-It has the open high impact findings, the lines the tool singled out, and three kinds of files that
-azdiffs adds by its own rules: files the tool did not see, files whose name says
-credentials, database, dependencies, infrastructure or pipeline, and files in no behavior. The tool cannot
-remove those. An empty list does not mean that the change is safe.
+- **Comment on the line** opens a comment with a suggested text. Edit it, then send it. azdiffs publishes
+  it on that line at once. Nothing is published before you send it.
+- **View in code** opens the line in the Files tab.
+- **Not a problem** sets the entry aside. **Reopen** brings it back.
 
-**Findings** lists possible bugs and security, performance, design and accessibility problems,
-the most serious first. Each one says when it happens, what may go wrong and how to check it,
-and quotes a changed line. azdiffs keeps a finding only when that exact line is in the diff.
-**View change** goes to the line.
+After your first comment, the review offers **Copy feedback** and **Wait for author**, which is your
+vote in Azure DevOps. **Looks right** on a behavior is only a note for you. It is not a vote.
+
+### Look inside a behavior
+
+These views are closed until you ask for them:
+
+- **Step by step** tells one example twice, before the change and after it, as things passing
+  between a few people and parts of the product. **Previous**, **Next** and the arrow keys highlight
+  one step. A behavior has no **Step by step** when the tool gave none that azdiffs could use.
+- **Map** shows the changed files as connected steps ("calls", "supplies", "tests"). It is there
+  when the tool found at least one connection. A large map scrolls sideways.
+- **Files** lists the same files and connections as text.
+
+### What the review does not prove
 
 All of this is inferred from the diff. The tool did not run the code, see the screenshots or read the
 checks, so:
 
-- A finding is a suggestion until you verify it.
-- A story can be wrong. Try the example before you trust it, above all where a step is inferred.
-- "No findings" does not mean that the change is safe. Passed checks do not change a finding.
+- An entry is a suggestion until you verify it, and a scenario can be wrong.
+- "Nothing was pointed out" does not mean that the change is safe.
 - The connections do not prove how the program behaves when it runs.
 
-**Mark as checked** and **Dismiss** are your own notes, like your answers. They send nothing to Azure DevOps and do
-not change the Viewed marks.
+### Guided review
 
 **Start guided review** opens the Files tab with a **Guide** next to the **Tree**: the files in
-the map's order, then every other changed file under **Other changes**, with the reason when it
+the review's order, then every other changed file under **Other changes**, with the reason when it
 was not analyzed. **Next unviewed** follows that order. The guide covers all changes of the latest
 update, so a comparison since an earlier update shows the tree.
 
 ### How long results are kept
 
-- **The map and your notes** stay in the memory of this page. They are gone when you reload it or
+- **The review and your notes** stay in the memory of this page. They are gone when you reload it or
   close the tab, and about an hour after you leave the pull request. A new push, or an edit of the
-  title or the description, needs a new analysis.
+  title or the description, needs a new analysis. Your comments stay in Azure DevOps, and a new
+  analysis of the same update shows which lines you already commented on.
 - **Summaries** are kept by the local server until azdiffs stops.
 
-azdiffs saves neither to disk and puts neither into a link. A question you put in the comment box is
-the exception: it is a comment draft, and stays in this tab like any other until you send or discard
-it.
+azdiffs saves neither to disk and puts neither into a link. A comment you edited and did not send is the
+exception: it is a draft, and stays in this tab like any other until you send or discard it.

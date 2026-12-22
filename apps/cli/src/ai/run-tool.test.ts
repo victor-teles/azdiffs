@@ -38,7 +38,14 @@ process.stdin.on('end', () => {
       process.stdout.write('x'.repeat(100 * 1024))
       break
     case 'schema':
-      process.stdout.write(JSON.stringify({ result: 'done', structured_output: { groups: [] } }))
+      process.stdout.write(JSON.stringify({
+        result: 'done',
+        structured_output: { groups: [] },
+        modelUsage: {
+          'claude-haiku-5-5-20260901': { outputTokens: 12 },
+          'claude-opus-5-6': { outputTokens: 900 },
+        },
+      }))
       break
     case 'declined':
       process.stdout.write(JSON.stringify({ result: 'I cannot answer that.' }))
@@ -145,9 +152,10 @@ describe('createSummarizer', () => {
   })
 
   test('with a schema, Claude Code enforces it and the answer comes from its envelope', async () => {
-    for (const [mode, text] of [
-      ['schema', '{"groups":[]}'],
-      ['declined', 'I cannot answer that.'],
+    for (const [mode, answer] of [
+      // The model that wrote most of it, not the one that did a side task.
+      ['schema', { text: '{"groups":[]}', model: 'Opus 5.6' }],
+      ['declined', { text: 'I cannot answer that.' }],
     ] as const) {
       const fake = setup(mode)
       const summarize = createSummarizer({ env: fake.env, log: () => {} })
@@ -155,12 +163,22 @@ describe('createSummarizer', () => {
       const outcome = await summarize(claude, 'p', new AbortController().signal, {
         schema: '{"type":"object"}',
       })
-      expect(outcome).toEqual({ kind: 'ok', text })
+      expect(outcome).toEqual({ kind: 'ok', ...answer })
       const { argv } = fake.read()
       expect(argv.slice(-2)).toEqual(['--json-schema', '{"type":"object"}'])
       expect(argv[argv.indexOf('--output-format') + 1]).toBe('json')
       expect(argv[argv.indexOf('--tools') + 1]).toBe('')
     }
+  })
+
+  test('a chosen model is added to the fixed arguments', async () => {
+    const fake = setup('schema')
+    const summarize = createSummarizer({ env: fake.env, log: () => {} })
+    await summarize(tool('claude', fake.executable), 'p', new AbortController().signal, {
+      schema: '{}',
+      model: 'sonnet',
+    })
+    expect(fake.read().argv.slice(-4)).toEqual(['--json-schema', '{}', '--model', 'sonnet'])
   })
 
   test('a tool that cannot enforce a schema runs with its usual arguments', async () => {
