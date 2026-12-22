@@ -1,7 +1,7 @@
-// One behavior of a review guide: its steps as a map (HTML buttons over decorative SVG
-// connectors) or, when a map would not be readable, as the equivalent list with the
-// relations in words; below, why the highlighted step matters. Both views share the
-// selection and say the same things.
+// One behavior of a review guide: its story (story-view.tsx) when it has one, or its steps
+// as a map (HTML buttons over decorative SVG connectors) or, when a map would not be
+// readable, as the equivalent list with the relations in words; below the steps, why the
+// highlighted one matters. Map and list share the selection and say the same things.
 import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from 'react'
 import { SMALL_BUTTON } from '../../components/ui/controls.tsx'
 import { type Messages, messages, useT } from '../../i18n/index.ts'
@@ -18,6 +18,9 @@ import {
   useGuideSession,
 } from './guide-store.ts'
 import { arrowPath, connectorPath, layoutMap, type MapLayout } from './review-map.ts'
+import { StoryView } from './story-view.tsx'
+
+const VIEW_BUTTON = `${SMALL_BUTTON} aria-pressed:border-border-strong aria-pressed:bg-[var(--azd-selected)]`
 
 export function BehaviorView({ record, group }: { record: GuideRecord; group: GuideGroup }) {
   const words = useT().guide
@@ -25,8 +28,10 @@ export function BehaviorView({ record, group }: { record: GuideRecord; group: Gu
   const container = useRef<HTMLDivElement>(null)
   const width = useWidth(container)
   const map = layoutMap(group, width, labelWidth)
+  const story = session.view === 'story' ? group.story : null
   // A map that does not fit right now keeps the reviewer's choice for when it does again.
-  const shown = map.kind === 'map' ? session.view : 'list'
+  const steps = map.kind === 'map' ? session.stepsView : 'list'
+  const shown = story === null ? steps : 'story'
   const findings = openFindings(record, session.marks)
   const props: StepsProps = {
     group,
@@ -38,21 +43,32 @@ export function BehaviorView({ record, group }: { record: GuideRecord; group: Gu
   return (
     <div ref={container} className="min-w-0">
       <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1">
-        {map.kind === 'list' && (
+        {shown !== 'story' && map.kind === 'list' && (
           <p className="min-w-0 flex-1 text-xs text-muted" data-testid="map-unavailable">
             {words.view.noMap[map.reason]}
           </p>
         )}
-        {/* biome-ignore lint/a11y/useSemanticElements: a toolbar-sized pair of toggles, not a form fieldset. */}
+        {/* biome-ignore lint/a11y/useSemanticElements: toolbar-sized toggles, not a form fieldset. */}
         <div role="group" aria-label={words.view.label} className="ml-auto flex gap-1">
+          {group.story !== null && (
+            <button
+              type="button"
+              aria-pressed={shown === 'story'}
+              onClick={() => updateGuideSession(record, { view: 'story' })}
+              className={VIEW_BUTTON}
+              data-testid="view-story"
+            >
+              {words.view.story}
+            </button>
+          )}
           {(['map', 'list'] as const).map((view) => (
             <button
               key={view}
               type="button"
               aria-pressed={shown === view}
               disabled={view === 'map' && map.kind === 'list'}
-              onClick={() => updateGuideSession(record, { view })}
-              className={`${SMALL_BUTTON} aria-pressed:border-border-strong aria-pressed:bg-[var(--azd-selected)]`}
+              onClick={() => updateGuideSession(record, { view: 'steps', stepsView: view })}
+              className={VIEW_BUTTON}
               data-testid={`view-${view}`}
             >
               {words.view[view]}
@@ -61,13 +77,15 @@ export function BehaviorView({ record, group }: { record: GuideRecord; group: Gu
         </div>
       </div>
       <div className="mt-2.5">
-        {shown === 'map' && map.kind === 'map' ? (
+        {story !== null ? (
+          <StoryView record={record} story={story} />
+        ) : steps === 'map' && map.kind === 'map' ? (
           <StepMap {...props} layout={map.layout} />
         ) : (
           <StepList {...props} />
         )}
       </div>
-      {step !== undefined && (
+      {story === null && step !== undefined && (
         <StepDetail record={record} group={group} step={step} findings={findings} />
       )}
     </div>
@@ -348,12 +366,15 @@ export function GuideLinkButton({
   target,
   testId,
   className = SMALL_BUTTON,
+  onFollow,
   children,
 }: {
   record: GuideRecord
   target: GuideTarget
   testId?: string
   className?: string
+  /** Runs when the link is followed. */
+  onFollow?(): void
   children: ReactNode
 }) {
   const { location, shortForm } = usePullRequestPage()
@@ -364,7 +385,10 @@ export function GuideLinkButton({
       page={{ tab: 'files-guide' }}
       current={false}
       className={className}
-      onClick={() => leaveTarget(record, target)}
+      onClick={() => {
+        leaveTarget(record, target)
+        onFollow?.()
+      }}
       {...(testId === undefined ? {} : { testId })}
     >
       {children}

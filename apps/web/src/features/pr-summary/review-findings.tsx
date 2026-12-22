@@ -239,7 +239,7 @@ function FindingDetail({
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
         <GuideLinkButton
           record={record}
-          target={{ kind: 'finding', id: finding.id }}
+          target={{ kind: 'line', line: finding }}
           testId="view-change"
         >
           {words.viewChange}

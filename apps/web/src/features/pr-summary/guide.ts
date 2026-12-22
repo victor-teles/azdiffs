@@ -5,9 +5,10 @@
 // so every changed file appears exactly once.
 import * as v from 'valibot'
 import type { ChangedFile } from '../pr-files/change-set.ts'
-import type { DiffSide } from '../pr-files/thread-anchors.ts'
-import type { ChangedLines } from './changed-lines.ts'
+import { answerId, changedLine, EvidenceSchema, list, prose } from './answer-fields.ts'
+import { type CitedLine, citedLine } from './changed-lines.ts'
 import type { CollectedPatch, SkipReason } from './collect.ts'
+import { MAX_STORIES, type PartReader, readStory, type Story } from './story.ts'
 
 export const RELATIONS = ['calls', 'supplies', 'tests'] as const
 export type Relation = (typeof RELATIONS)[number]
@@ -19,7 +20,16 @@ export type FindingCategory = (typeof CATEGORIES)[number]
 export const IMPACTS = ['high', 'medium', 'low'] as const
 export type Impact = (typeof IMPACTS)[number]
 
-const SIDES = ['additions', 'deletions'] as const satisfies readonly DiffSide[]
+/** Why a changed line is worth reading in code, most serious first. */
+export const TOPICS = [
+  'access',
+  'secrets',
+  'deletion',
+  'migration',
+  'concurrency',
+  'external',
+] as const
+export type Topic = (typeof TOPICS)[number]
 
 /** Must match the server's cap (apps/cli/src/ai/run-tool.ts). */
 export const MAX_GUIDE_BYTES = 64 * 1024
@@ -27,6 +37,8 @@ export const MAX_GROUPS = 12
 export const MAX_STEPS = 20
 export const MAX_LINKS = 24
 export const MAX_FINDINGS = 12
+/** Per behavior. */
+const MAX_LINES_TO_READ = 3
 
 export interface GuideStep {
   /** Unique across the guide (the answer's own ids are unique per group only). */
@@ -49,23 +61,26 @@ export interface GuideGroup {
   question: string
   steps: GuideStep[]
   links: GuideLink[]
+  /** Null when the answer has none, or has one that cannot be used. */
+  story: Story | null
 }
 
-export interface GuideFinding {
+export interface GuideFinding extends CitedLine {
   id: string
   groupId: string
   stepId: string
-  path: string
   category: FindingCategory
   impact: Impact
   title: string
   trigger: string
   consequence: string
   verify: string
-  side: DiffSide
-  line: number
-  /** The changed line as the diff has it, never the tool's copy of it. */
-  quote: string
+}
+
+/** A changed line the tool says a person should read, whatever the story tells. */
+export interface LineToRead extends CitedLine {
+  topic: Topic
+  why: string
 }
 
 /** A changed file no behavior claims, with the reason when it was never sent. */
@@ -78,6 +93,8 @@ export interface ReviewGuide {
   groups: GuideGroup[]
   /** Every finding of the pull request: impact, then group, step and answer order. */
   findings: GuideFinding[]
+  /** In answer order. */
+  linesToRead: LineToRead[]
   /** In tree order. */
   other: OtherFile[]
   files: { total: number; included: number; grouped: number }
@@ -102,32 +119,6 @@ export interface GuideInput {
   collected: Pick<CollectedPatch, 'skipped' | 'changedLines'>
 }
 
-/** Control characters and bidirectional overrides can make text read as something else. */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: refusing control characters is the point.
-const UNSAFE_TEXT = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/
-
-/** One line of plain text: whitespace collapsed, not blank, at most `max` characters. */
-const prose = (max: number) =>
-  v.pipe(
-    v.string(),
-    v.transform((text) => text.replace(/\s+/g, ' ').trim()),
-    v.minLength(1),
-    v.maxLength(max),
-    v.check((text) => !UNSAFE_TEXT.test(text)),
-  )
-
-/**
- * Links and findings are read one by one. A value that is not a list becomes one item, so
- * it is checked and counted like any other instead of reading as "none".
- */
-const list = v.pipe(
-  v.optional(v.unknown(), []),
-  v.transform((value): unknown[] => {
-    if (Array.isArray(value)) return value
-    return value === null ? [] : [value]
-  }),
-)
-
 const EnvelopeSchema = v.object({ groups: v.pipe(v.array(v.unknown()), v.minLength(1)) })
 
 const GroupSchema = v.object({
@@ -136,10 +127,12 @@ const GroupSchema = v.object({
   steps: v.pipe(v.array(v.unknown()), v.minLength(1)),
   links: list,
   findings: list,
+  story: v.optional(v.unknown()),
+  mustRead: list,
 })
 
 const StepSchema = v.object({
-  id: v.pipe(v.string(), v.regex(/^[a-z0-9_-]{1,32}$/)),
+  id: answerId,
   label: prose(48),
   path: v.pipe(v.string(), v.minLength(1), v.maxLength(4096)),
   reason: prose(280),
@@ -159,11 +152,13 @@ const FindingSchema = v.object({
   trigger: prose(280),
   consequence: prose(280),
   verify: prose(280),
-  evidence: v.object({
-    side: v.picklist(SIDES),
-    line: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
-    quote: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(512)),
-  }),
+  evidence: v.object(changedLine),
+})
+
+const LineToReadSchema = v.object({
+  topic: v.picklist(TOPICS),
+  why: prose(200),
+  evidence: v.unknown(),
 })
 
 const encoder = new TextEncoder()
@@ -187,6 +182,7 @@ interface Reading {
   changedLines: GuideInput['collected']['changedLines']
   groups: GuideGroup[]
   findings: RankedFinding[]
+  linesToRead: LineToRead[]
   /** Files a step already has: the first valid step of the whole guide wins. */
   claimed: Set<string>
   discarded: number
@@ -213,6 +209,7 @@ export function buildGuide({ text, files, collected }: GuideInput): ReviewGuide 
     changedLines: collected.changedLines,
     groups: [],
     findings: [],
+    linesToRead: [],
     claimed: new Set(),
     discarded: 0,
     unverified: 0,
@@ -221,12 +218,13 @@ export function buildGuide({ text, files, collected }: GuideInput): ReviewGuide 
   if (reading.groups.length === 0) throw new UnusableGuideError('no usable groups')
 
   const distinct = distinctFindings(reading)
-  const { groups, claimed, skipped, discarded, unverified } = reading
+  const { groups, linesToRead, claimed, skipped, discarded, unverified } = reading
   return {
     groups,
     findings: distinct
       .slice(0, MAX_FINDINGS)
       .map((finding, index) => ({ ...finding, id: `f${index}` })),
+    linesToRead,
     other: files
       .filter((file) => !claimed.has(file.path))
       .map((file) => ({ path: file.path, skipped: skipped.get(file.path) ?? null })),
@@ -253,12 +251,13 @@ function readGroup(reading: Reading, raw: unknown): void {
     reading.discarded++
     return
   }
-  const { title, question, steps: rawSteps, links, findings } = parsed.output
+  const { title, question, steps: rawSteps, links, findings, story, mustRead } = parsed.output
   const id = `g${reading.groups.length}`
   const { steps, byId } = readSteps(reading, id, rawSteps)
   if (steps.length === 0) {
     // Nothing to show: its files stay under "other changes", its findings lost their step.
-    reading.discarded += 1 + links.length + findings.length
+    const stories = story === undefined || story === null ? 0 : 1
+    reading.discarded += 1 + links.length + findings.length + stories + mustRead.length
     reading.unverified += findings.length
     return
   }
@@ -275,7 +274,53 @@ function readGroup(reading: Reading, raw: unknown): void {
       rank: [IMPACTS.indexOf(finding.impact), reading.groups.length, step],
     })
   }
-  reading.groups.push({ id, title, question, steps, links: readLinks(reading, links, byId) })
+  const part = partReader(reading, byId)
+  readLinesToRead(reading, mustRead, part)
+  reading.groups.push({
+    id,
+    title,
+    question,
+    steps,
+    links: readLinks(reading, links, byId),
+    story: readGroupStory(reading, story, part),
+  })
+}
+
+/** For the parts of a group whose evidence names a step: only that step's file is looked at. */
+function partReader(reading: Reading, byId: StepsById): PartReader {
+  return {
+    cite(evidence) {
+      const parsed = v.safeParse(EvidenceSchema, evidence)
+      const path = parsed.success ? byId.get(parsed.output.step)?.path : undefined
+      if (!parsed.success || path === undefined) return null
+      return citedLine(path, reading.changedLines.get(path), parsed.output)
+    },
+    drop(count) {
+      reading.discarded += count
+    },
+  }
+}
+
+/** At most `MAX_STORIES` in the guide; a behavior without one keeps its map. */
+function readGroupStory(reading: Reading, raw: unknown, part: PartReader): Story | null {
+  if (raw === undefined || raw === null) return null
+  if (reading.groups.filter((group) => group.story !== null).length >= MAX_STORIES) {
+    part.drop(1)
+    return null
+  }
+  return readStory(raw, part)
+}
+
+function readLinesToRead(reading: Reading, raw: readonly unknown[], part: PartReader): void {
+  const lines = raw.flatMap((entry): LineToRead[] => {
+    const parsed = v.safeParse(LineToReadSchema, entry)
+    const cited = parsed.success ? part.cite(parsed.output.evidence) : null
+    if (!parsed.success || cited === null) return []
+    return [{ ...cited, topic: parsed.output.topic, why: parsed.output.why }]
+  })
+  const kept = lines.slice(0, MAX_LINES_TO_READ)
+  part.drop(raw.length - kept.length)
+  reading.linesToRead.push(...kept)
 }
 
 /** The steps whose file was sent and is not claimed yet, and the ids that name exactly one. */
@@ -341,10 +386,8 @@ function readFinding(
   const { step: stepId, evidence, ...words } = parsed.output
   const step = byId.get(stepId)
   if (step === undefined) return null
-  const quote = citedLine(reading.changedLines.get(step.path), evidence)
-  if (quote === null) return null
-  const { side, line } = evidence
-  return { ...words, groupId, stepId: step.id, path: step.path, side, line, quote }
+  const cited = citedLine(step.path, reading.changedLines.get(step.path), evidence)
+  return cited === null ? null : { ...words, ...cited, groupId, stepId: step.id }
 }
 
 /** Most serious first, one per changed line and category. */
@@ -359,18 +402,6 @@ function distinctFindings(reading: Reading): RankedFinding['finding'][] {
     else distinct.set(key, finding)
   }
   return [...distinct.values()]
-}
-
-/**
- * The changed line a reference names, when the reference's text is that line (outer
- * whitespace aside). Null otherwise: a near match is never moved to the right line.
- */
-function citedLine(
-  lines: ChangedLines | undefined,
-  { side, line, quote }: { side: DiffSide; line: number; quote: string },
-): string | null {
-  const text = lines?.[side].get(line)
-  return text !== undefined && text.trim() === quote ? text : null
 }
 
 /** Where to start: the group of the most serious finding, else the first group. */

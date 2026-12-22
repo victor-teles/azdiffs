@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:tes
 import { request as httpRequest } from 'node:http'
 import { type RunningServer, startServer } from '../server.ts'
 import { GUIDE_SCHEMA } from './prompt.ts'
-import type { SummaryOutcome } from './run-tool.ts'
+import { type AnswerOptions, GUIDE_TIMEOUT_MS, type SummaryOutcome } from './run-tool.ts'
 import { createAiRoutes, MAX_PATCH_BYTES } from './summary-endpoint.ts'
 import type { DetectedTool } from './tools.ts'
 
@@ -45,7 +45,7 @@ function summaryBody(extra: Record<string, unknown> = {}) {
 describe('AI routes', () => {
   let running: RunningServer
   let prompts: string[] = []
-  let schemas: Array<string | undefined> = []
+  let answers: Array<AnswerOptions | undefined> = []
   let next: (signal: AbortSignal) => Promise<SummaryOutcome>
   let tools: DetectedTool[] = [CLAUDE]
   let now = Date.parse('2026-11-28T10:00:00Z')
@@ -58,9 +58,9 @@ describe('AI routes', () => {
         apiRoutes: createAiRoutes({
           launchKey: KEY,
           detectTools: async () => tools,
-          summarize: async (_tool, prompt, signal, schema) => {
+          summarize: async (_tool, prompt, signal, answer) => {
             prompts.push(prompt)
-            schemas.push(schema)
+            answers.push(answer)
             signal.addEventListener('abort', () => prompts.push('aborted'))
             return next(signal)
           },
@@ -73,7 +73,7 @@ describe('AI routes', () => {
   afterAll(() => running.close())
   beforeEach(() => {
     prompts = []
-    schemas = []
+    answers = []
     tools = [CLAUDE]
     next = async () => ({ kind: 'ok', text: '**In short:** fine.' })
   })
@@ -342,7 +342,7 @@ describe('AI routes', () => {
     })
     expect(prompts).toHaveLength(1)
     expect(prompts[0]).toContain('Answer with one JSON value in exactly this shape')
-    expect(schemas).toEqual([GUIDE_SCHEMA])
+    expect(answers).toEqual([{ schema: GUIDE_SCHEMA, timeoutMs: GUIDE_TIMEOUT_MS }])
     // The guide is not this update's summary...
     expect(json(await lookup())).toEqual({ summary: null })
 
@@ -355,7 +355,7 @@ describe('AI routes', () => {
     await post('/api/ai/summary', body)
     expect(prompts).toHaveLength(3)
     expect(prompts[2]).toContain('### What changed')
-    expect(schemas[2]).toBeUndefined()
+    expect(answers[2]).toEqual({})
     next = async () => ({ kind: 'ok', text: '{"groups":[1]}' })
     expect(json(await post('/api/ai/summary', guide))).toMatchObject({ guide: '{"groups":[1]}' })
     expect(prompts).toHaveLength(4)

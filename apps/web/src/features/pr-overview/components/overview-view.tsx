@@ -124,13 +124,26 @@ function OverviewBody({ section }: { section: OverviewSection }) {
     [threads.data],
   )
 
+  const go = usePullRequestNavigate(location, shortForm)
+  const openDiscussion = () => {
+    // The discussion's composer opens with whatever was already typed there.
+    review.store.update(() => ({ focus: PULL_REQUEST_COMPOSER_KEY }))
+    go({ tab: 'discussion' })
+  }
+  const images = useMemo(() => documentImages(pullRequest.description), [pullRequest.description])
+  // Only next to the description, which has loaded the same images.
+  const screenshots =
+    section === 'description' ? (
+      <CompareScreenshots images={images} onDiscuss={openDiscussion} />
+    ) : null
+
   return (
     <ReviewProvider controller={review}>
       <div className="azd-scrollbar min-h-0 flex-1 overflow-auto" data-testid="overview">
         <div className="mx-auto grid w-full max-w-[1240px] gap-x-12 gap-y-10 px-8 pt-10 pb-20 xl:grid-cols-[minmax(0,1fr)_260px]">
           <div className="mx-auto w-full max-w-[820px] min-w-0">
             <OverviewHeader pullRequest={pullRequest} editable={editable} />
-            <SummaryCard />
+            <SummaryCard evidence={{ checks, screenshots }} />
             <SectionTabs
               location={location}
               shortForm={shortForm}
@@ -139,7 +152,12 @@ function OverviewBody({ section }: { section: OverviewSection }) {
             />
             <div className="mt-5">
               {section === 'description' && (
-                <Description pullRequest={pullRequest} review={review} editable={editable} />
+                <Description
+                  pullRequest={pullRequest}
+                  review={review}
+                  editable={editable}
+                  screenshots={screenshots}
+                />
               )}
               {section === 'discussion' && (
                 <Discussion
@@ -405,16 +423,16 @@ function Description({
   pullRequest,
   review,
   editable,
+  screenshots,
 }: {
   pullRequest: PullRequest
   review: ReviewController
   editable: boolean
+  /** The way to compare the description's images. */
+  screenshots: ReactNode
 }) {
   const t = useT()
   const words = t.overview.description
-  const { location, shortForm } = usePullRequestPage()
-  const go = usePullRequestNavigate(location, shortForm)
-  const images = useMemo(() => documentImages(pullRequest.description), [pullRequest.description])
   const text = pullRequest.description.trim()
   const long =
     text.length > LONG_DESCRIPTION_CHARACTERS || text.split('\n').length > LONG_DESCRIPTION_LINES
@@ -484,14 +502,7 @@ function Description({
               {expanded ? words.showLess : words.showFull}
             </button>
           )}
-          <CompareScreenshots
-            images={images}
-            onDiscuss={() => {
-              // The discussion's composer opens with whatever was already typed there.
-              review.store.update(() => ({ focus: PULL_REQUEST_COMPOSER_KEY }))
-              go({ tab: 'discussion' })
-            }}
-          />
+          {screenshots}
         </div>
       </>
     )
@@ -637,6 +648,7 @@ function PullRequestComposer({ review }: { review: ReviewController }) {
   const busy = useReviewUi(review.store, (state) => state.busy.has(key))
   const error = useReviewUi(review.store, (state) => state.errors.get(key))
   const focus = useReviewUi(review.store, (state) => state.focus === key)
+  const prefilled = useReviewUi(review.store, (state) => state.prefilled)
   const opener = useRef<HTMLButtonElement>(null)
   const hasDraft = review.drafts.read(key).length > 0
   // A failed send reopens with its text; a draft from before a reload stays open. While
@@ -661,6 +673,8 @@ function PullRequestComposer({ review }: { review: ReviewController }) {
   }
   return (
     <Composer
+      // An open composer keeps its own text: it starts again from a draft put there for it.
+      key={prefilled}
       drafts={review.drafts}
       images={review.images}
       draftKey={key}

@@ -165,9 +165,10 @@ export function buildSummaryPrompt(input: PromptInput): string {
 }
 
 /**
- * The review guide: changed behaviors as connected steps with findings, as one JSON value.
- * The page checks every field against the diff it sent (pr-summary/guide.ts), so the rules
- * here only raise the share of answers that survive that check.
+ * The review guide: changed behaviors as connected steps with findings, each told as a story
+ * before and after the change, as one JSON value. The page checks every field against the diff
+ * it sent (pr-summary/guide.ts), so the rules here only raise the share of answers that survive
+ * that check.
  */
 export function buildGuidePrompt(input: PromptInput): string {
   return assemble(guideInstructions(WORDS[input.language ?? 'en']), GUIDE_FORMAT, input)
@@ -177,9 +178,10 @@ function guideInstructions(words: LanguageWords): string {
   const language =
     words.name === null
       ? ''
-      : `\n\nWrite every title, question, label, reason, trigger, consequence and verify text in
-${words.name}. Keep the JSON keys, the ids, the fixed words for relation, category, impact
-and side, the paths and the quotes exactly as they are.`
+      : `\n\nWrite every title, question, label, reason, trigger, consequence and verify text, and
+every text of a story and of "mustRead", in ${words.name}.
+Keep the JSON keys, the ids, the fixed words for relation, category, impact, side, outcome and
+topic, the paths and the quotes exactly as they are.`
   return `You are preparing a map of a pull request for the teammate who reviews it. Group the
 changed files by the behavior they change, so the reviewer can follow each behavior from
 its entry point through the implementation and its callers to the relevant tests.
@@ -229,7 +231,9 @@ Each GROUP is one object:
  "question":"<what the reviewer should check, at most 280 characters>",
  "steps":[STEP, ...],
  "links":[{"from":"<step id>","to":"<step id>","relation":"calls|supplies|tests"}, ...],
- "findings":[FINDING, ...]}
+ "findings":[FINDING, ...],
+ "story":STORY,
+ "mustRead":[MUST_READ, ...]}
 
 Each STEP is one object:
 {"id":"<unique in the group: a-z, 0-9, _ or -, at most 32>","label":"<an action or a responsibility, at most 48 characters>","path":"<the file's path>","reason":"<what changed here and why it matters, at most 280 characters>"}
@@ -241,9 +245,31 @@ Each FINDING is one object:
  "consequence":"<what goes wrong, at most 280 characters>",
  "evidence":{"side":"additions|deletions","line":42,"quote":"<the changed line>"},
  "verify":"<how the reviewer can check it, at most 280 characters>"}
+
+A STORY is one object:
+{"example":"<a named person, file or number that travels through both, at most 160 characters>",
+ "actors":[ACTOR, ...],
+ "before":[BEAT, ...],
+ "after":[BEAT, ...],
+ "takeaway":"<the practical consequence, at most 110 characters>",
+ "tryIt":"<how to see it in the product in under a minute, at most 280 characters>",
+ "unsure":["<what this diff cannot tell about the story, at most 160 characters>", ...]}
+
+Each ACTOR is one object:
+{"id":"<a-z, 0-9, _ or ->","name":"<at most 16 characters>","role":"<at most 28 characters>"}
+
+Each BEAT is one thing passing from one actor to another:
+{"from":"<actor id>","to":"<actor id>","message":"<at most 18 characters>","explain":"<plain words, at most 90 characters>","outcome":"none|good|bad","evidence":EVIDENCE}
+
+Each MUST_READ is one object:
+{"topic":"access|secrets|deletion|migration|concurrency|external","why":"<at most 160 characters>","evidence":EVIDENCE}
+
+EVIDENCE is one object:
+{"step":"<step id of this group>","side":"additions|deletions","line":42,"quote":"<the changed line>"}
 </format>
 
-Limits: 1 to 12 groups, 1 to 20 steps and 0 to 24 links in a group. Every text is plain
+Limits: 1 to 12 groups, 1 to 20 steps and 0 to 24 links in a group. A story has 2 to 4
+actors and 2 to 4 beats on each side; at most 6 groups have one. Every text is plain
 text on one line: no Markdown, no HTML, no links.
 
 "path" is the path from the diff without the a/ or b/ prefix and without a leading slash:
@@ -255,16 +281,46 @@ starts with + and its line number in the new version; "deletions" means a line t
 with - and its line number in the old version. Count from the numbers in the @@ header. The
 quote is that whole line without the + or -, at most 512 characters. A finding whose quote
 does not match that exact line is thrown away, so leave out a finding when you cannot
-point to one changed line.`
+point to one changed line. The same rules apply to the evidence of a beat and of "mustRead",
+where "step" names the step whose file has the line.
+
+"story" explains the behavior to a teammate who will NOT read code: the same concrete example
+told twice, before this change and after it. Leave "story" out when nothing a user, caller or
+operator can observe changes. Actors are things the teammate can picture (a person, a screen, a
+service), never a file or a function. The two tellings share their opening and differ where the
+change acts. Leave the "evidence" of a beat out when no changed line shows it. Do not pretend.
+
+"mustRead" lists changed lines that a person should read in code even if the story looks right,
+because a mistake there is costly or invisible in the product: "access" (who may do or see
+something), "secrets", "deletion" (data loss), "migration", "concurrency", "external" (what
+leaves the system). At most 3 in a group; an empty list is a good answer. Cite code, never a
+comment, documentation or a message shown to the user.`
 
 const text = { type: 'string' }
 const oneOf = (...values: string[]) => ({ type: 'string', enum: values })
 const every = (items: object) => ({ type: 'array', items })
-const object = (properties: Record<string, object>) => ({
+const object = (properties: Record<string, object>, optional: readonly string[] = []) => ({
   type: 'object',
   properties,
-  required: Object.keys(properties),
+  required: Object.keys(properties).filter((key) => !optional.includes(key)),
 })
+const changedLine = {
+  side: oneOf('additions', 'deletions'),
+  line: { type: 'integer' },
+  quote: text,
+}
+const evidence = object({ step: text, ...changedLine })
+const beat = object(
+  {
+    from: text,
+    to: text,
+    message: text,
+    explain: text,
+    outcome: oneOf('none', 'good', 'bad'),
+    evidence,
+  },
+  ['evidence'],
+)
 
 /**
  * The shape of GUIDE_FORMAT as a JSON schema. It leaves the limits out: a tool answers again
@@ -273,30 +329,45 @@ const object = (properties: Record<string, object>) => ({
 export const GUIDE_SCHEMA = JSON.stringify(
   object({
     groups: every(
-      object({
-        title: text,
-        question: text,
-        steps: every(object({ id: text, label: text, path: text, reason: text })),
-        links: every(
-          object({ from: text, to: text, relation: oneOf('calls', 'supplies', 'tests') }),
-        ),
-        findings: every(
-          object({
-            step: text,
-            category: oneOf('bug', 'security', 'performance', 'design', 'accessibility'),
-            impact: oneOf('high', 'medium', 'low'),
-            title: text,
-            trigger: text,
-            consequence: text,
-            evidence: object({
-              side: oneOf('additions', 'deletions'),
-              line: { type: 'integer' },
-              quote: text,
+      object(
+        {
+          title: text,
+          question: text,
+          steps: every(object({ id: text, label: text, path: text, reason: text })),
+          links: every(
+            object({ from: text, to: text, relation: oneOf('calls', 'supplies', 'tests') }),
+          ),
+          findings: every(
+            object({
+              step: text,
+              category: oneOf('bug', 'security', 'performance', 'design', 'accessibility'),
+              impact: oneOf('high', 'medium', 'low'),
+              title: text,
+              trigger: text,
+              consequence: text,
+              evidence: object(changedLine),
+              verify: text,
             }),
-            verify: text,
+          ),
+          story: object({
+            example: text,
+            actors: every(object({ id: text, name: text, role: text })),
+            before: every(beat),
+            after: every(beat),
+            takeaway: text,
+            tryIt: text,
+            unsure: every(text),
           }),
-        ),
-      }),
+          mustRead: every(
+            object({
+              topic: oneOf('access', 'secrets', 'deletion', 'migration', 'concurrency', 'external'),
+              why: text,
+              evidence,
+            }),
+          ),
+        },
+        ['story'],
+      ),
     ),
   }),
 )

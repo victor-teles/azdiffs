@@ -235,3 +235,128 @@ export const WHITESPACE_GUIDE = {
     },
   ],
 }
+
+// --- stories (Plan 022) ---------------------------------------------------------------
+
+const [EMPTY_STEP, CLEAR_STEP, LOAD_STEP, TEST_STEP] = SEARCH_GROUP.steps
+
+const beat = (from: string, to: string, message: string, explain: string, extra: object = {}) => ({
+  from,
+  to,
+  message,
+  explain,
+  outcome: 'none',
+  ...extra,
+})
+
+const SEARCHES = beat('ana', 'page', 'Searches', 'Ana searches for a word that no result has.')
+
+const SEARCH_STORY = {
+  example: 'Ana searches for "invoices" in the Finance workspace and finds nothing',
+  actors: [
+    { id: 'ana', name: 'Ana', role: 'Looks for an invoice' },
+    { id: 'page', name: 'Search page', role: 'Shows the results' },
+    { id: 'search', name: 'Search service', role: 'Finds the results' },
+  ],
+  before: [
+    SEARCHES,
+    beat('page', 'ana', 'No results', 'The page is empty and offers no way back.', {
+      outcome: 'bad',
+    }),
+  ],
+  after: [
+    SEARCHES,
+    beat('page', 'ana', 'Offers a reset', 'The empty page has a Clear filters button.', {
+      outcome: 'good',
+      evidence: { step: 'empty', side: 'additions', line: 12, quote: FOCUS_IS_LOST.evidence.quote },
+    }),
+    beat('page', 'page', 'Resets', 'Every filter goes back to its first value.', {
+      evidence: { step: 'clear', side: 'additions', line: 42, quote: 'clear: everything' },
+    }),
+    beat('page', 'search', 'Searches again', 'The page asks for results without filters.', {
+      outcome: 'good',
+      evidence: { step: 'clear', ...LOSES_WORKSPACE.evidence },
+    }),
+  ],
+  takeaway: 'An empty search is no longer a dead end.',
+  tryIt: 'Search for a word that does not exist, then press Clear filters.',
+  unsure: ['Whether the workspace is chosen again elsewhere.'],
+}
+
+/**
+ * Three behaviors: one with a story (whose third beat quotes a wrong line), one whose story
+ * names an unknown actor, one without a story. Two items are left out.
+ */
+export const STORY_GUIDE = {
+  groups: [
+    {
+      ...SEARCH_GROUP,
+      steps: [EMPTY_STEP, CLEAR_STEP, TEST_STEP],
+      links: [
+        { from: 'empty', to: 'clear', relation: 'calls' },
+        { from: 'test', to: 'clear', relation: 'tests' },
+      ],
+      findings: [LOSES_WORKSPACE],
+      story: SEARCH_STORY,
+      mustRead: [
+        {
+          topic: 'deletion',
+          why: 'Resets every filter, the workspace included.',
+          evidence: { step: 'clear', ...LOSES_WORKSPACE.evidence },
+        },
+      ],
+    },
+    {
+      title: 'Show the newest results',
+      question: 'When two searches overlap, does the list show the results of the last one?',
+      steps: [LOAD_STEP],
+      links: [],
+      findings: [],
+      story: { ...SEARCH_STORY, after: [SEARCHES, beat('ghost', 'ana', 'Appears', 'Who is it?')] },
+      mustRead: [
+        {
+          topic: 'concurrency',
+          why: 'The request can no longer be cancelled.',
+          evidence: { step: 'load', ...STALE_RESULTS.evidence },
+        },
+      ],
+    },
+    AUDIT_GROUP,
+  ],
+}
+
+const long = (count: number, word: string) => word.repeat(count).slice(0, count)
+
+/** Four actors and every text at its longest, with words that do not break. */
+export const LONGEST_STORY_GUIDE = {
+  groups: [
+    {
+      ...SEARCH_GROUP,
+      findings: [],
+      mustRead: [],
+      story: {
+        example: long(200, 'Ana pesquisa faturas '),
+        actors: ['a', 'b', 'c', 'd'].map((id) => ({
+          id,
+          name: long(20, 'Administradores'),
+          role: long(32, 'Acompanha solicitações '),
+        })),
+        before: [
+          beat('a', 'b', long(20, 'Mensagem'), long(110, 'Explicação simples ')),
+          beat('d', 'a', long(20, 'Mensagem'), long(110, 'Explicação simples ')),
+        ],
+        after: [
+          beat('a', 'a', long(20, 'Mensagem'), long(110, 'Explicação simples ')),
+          beat('b', 'b', long(20, 'Mensagem'), long(110, 'Explicação simples ')),
+          beat('d', 'd', long(20, 'Mensagem'), long(110, 'Explicação simples ')),
+          beat('c', 'd', long(20, 'Mensagem'), long(110, 'Explicação simples '), {
+            outcome: 'good',
+          }),
+        ],
+        takeaway: long(130, 'Consequência prática '),
+        tryIt: long(320, 'Abra a página e pesquise '),
+        unsure: [long(200, 'Não se sabe daqui ')],
+      },
+    },
+  ],
+}

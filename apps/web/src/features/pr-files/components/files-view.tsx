@@ -49,7 +49,7 @@ import {
   SuggestionProvider,
   useSuggestionEnvironment,
 } from '../../pr-review/suggestion-context.tsx'
-import type { GuideFinding } from '../../pr-summary/guide.ts'
+import type { CitedLine } from '../../pr-summary/changed-lines.ts'
 import { useGuide } from '../../pr-summary/guide-store.ts'
 import { PullRequestLink } from '../../pull-request/links.tsx'
 import {
@@ -468,17 +468,17 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
     summaries,
     threadsLoading: threads.isLoading,
     openFile: openFromTree,
-    scrollTo: useCallback((path: string, finding: GuideFinding | null) => {
+    scrollTo: useCallback((path: string, cited: CitedLine | null) => {
       pinned.current = path
       setCurrentPath(path)
       handle.current?.scrollTo(
-        finding === null
+        cited === null
           ? { type: 'item', id: path, align: 'start' }
           : {
               type: 'line',
               id: path,
-              lineNumber: finding.line,
-              side: finding.side,
+              lineNumber: cited.line,
+              side: cited.side,
               align: 'center',
             },
       )
@@ -884,7 +884,7 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
             viewed={viewed}
             currentPath={current}
             onOpenFile={guideReview.goToFile}
-            onOpenFinding={guideReview.goToFinding}
+            onOpenFinding={guideReview.goToLine}
           />
         )
       }
@@ -1108,7 +1108,7 @@ function NoticeBar({ testId, children }: { testId: string; children: ReactNode }
   )
 }
 
-/** A finding's line is not on screen: why, and the way to it when there is one. */
+/** A cited line is not on screen: why, and the way to it when there is one. */
 function JumpNoticeBar({
   problem,
   onReveal,

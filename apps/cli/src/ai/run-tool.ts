@@ -139,18 +139,25 @@ export type SummaryFailure = 'tool-missing' | 'not-signed-in' | 'timeout' | 'fai
 
 export type SummaryOutcome = { kind: 'ok'; text: string } | { kind: 'error'; error: SummaryFailure }
 
-/**
- * Runs a detected tool on a prompt. `schema` is the JSON schema of the answer, for a tool
- * that can enforce one. Injectable so the endpoint tests need no process.
- */
+export interface AnswerOptions {
+  /** The JSON schema of the answer, for a tool that can enforce one. */
+  schema?: string
+  /** `SUMMARY_TIMEOUT_MS` when absent. */
+  timeoutMs?: number
+}
+
+/** Runs a detected tool on a prompt. Injectable so the endpoint tests need no process. */
 export type Summarizer = (
   tool: DetectedTool,
   prompt: string,
   signal: AbortSignal,
-  schema?: string,
+  answer?: AnswerOptions,
 ) => Promise<SummaryOutcome>
 
+/** The page names both limits when a run reaches one (pr-summary/summary-text.ts). */
 export const SUMMARY_TIMEOUT_MS = 180_000
+/** A guide with its stories is a longer answer: up to 157 s for 219 KB (2026-12-21). */
+export const GUIDE_TIMEOUT_MS = 300_000
 export const MAX_ANSWER_BYTES = 64 * 1024
 /** Claude Code's JSON envelope repeats the answer, escaped, next to the run's metadata. */
 const MAX_ENVELOPE_BYTES = 4 * MAX_ANSWER_BYTES
@@ -160,6 +167,7 @@ export interface SummarizerOptions {
   env: Readonly<Record<string, string | undefined>>
   /** Where a failed run's stderr excerpt goes (the terminal). Never the prompt or answer. */
   log(line: string): void
+  /** Replaces the limit of every run (tests). */
   timeoutMs?: number
   platform?: NodeJS.Platform
   run?: (options: ToolProcessOptions) => Promise<ToolRunResult>
@@ -167,7 +175,7 @@ export interface SummarizerOptions {
 
 export function createSummarizer(options: SummarizerOptions): Summarizer {
   const run = options.run ?? runToolProcess
-  return async (tool, prompt, signal, schema) => {
+  return async (tool, prompt, signal, { schema, timeoutMs = SUMMARY_TIMEOUT_MS } = {}) => {
     const adapter = adapterFor(tool.id)
     const schemaArgs = schema === undefined ? undefined : adapter.schemaArgs?.(schema)
     // `work` stays empty: the tool's working directory. The answer file sits next to it.
@@ -182,7 +190,7 @@ export function createSummarizer(options: SummarizerOptions): Summarizer {
         stdin: prompt,
         cwd: work,
         env: { ...childEnvironment(options.env), ...adapter.env },
-        timeoutMs: options.timeoutMs ?? SUMMARY_TIMEOUT_MS,
+        timeoutMs: options.timeoutMs ?? timeoutMs,
         signal,
         maxOutputBytes: schemaArgs === undefined ? MAX_ANSWER_BYTES : MAX_ENVELOPE_BYTES,
         ...(options.platform === undefined ? {} : { platform: options.platform }),

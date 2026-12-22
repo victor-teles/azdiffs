@@ -130,13 +130,17 @@ code to the local server and to an AI provider. One click sends one request:
 3. The tool sends that text to its provider (Anthropic or GitHub) with the account it is
    signed in to. The provider's terms apply to it.
 
+The server stops the tool after 5 minutes for **Analyze changes** and after 3 for **Summarize
+changes**.
+
 The server never adds the Azure DevOps credential, comments, work items or images. The pull
 request's text is marked as data in the prompt, and the page treats the answer as untrusted: it
 never renders HTML from it, and in a review map it drops every file and line reference that does
 not match the diff.
 
 A summary stays in the server's memory until azdiffs stops. A review map stays in the page's
-memory only. azdiffs writes neither to disk.
+memory only. azdiffs writes neither to disk. **Ask the author** copies a behavior's title and question
+into a comment draft, which the tab keeps like any other draft. Nothing is posted until you send it.
 
 ## What the browser keeps
 

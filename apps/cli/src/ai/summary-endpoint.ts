@@ -15,7 +15,7 @@ import {
   SUMMARY_LANGUAGES,
   type SummaryLanguage,
 } from './prompt.ts'
-import type { Summarizer } from './run-tool.ts'
+import { GUIDE_TIMEOUT_MS, type Summarizer } from './run-tool.ts'
 import { type AiToolId, type AiToolInfo, type DetectedTool, toolInfo } from './tools.ts'
 
 export const AI_TOOLS_PATH = '/api/ai/tools'
@@ -174,7 +174,7 @@ export function createAiRoutes(options: AiRoutesOptions): ApiRoute[] {
           tool,
           promptFor(parsed),
           controller.signal,
-          parsed.mode === 'guide' ? GUIDE_SCHEMA : undefined,
+          parsed.mode === 'guide' ? { schema: GUIDE_SCHEMA, timeoutMs: GUIDE_TIMEOUT_MS } : {},
         )
         if (outcome.kind === 'error') {
           if (outcome.error === 'aborted' || controller.signal.aborted) return

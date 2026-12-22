@@ -293,6 +293,19 @@
     }
   }
 
+  /* A message of a story moves from its sender to its place on the arrow (Plan 022). */
+  @media (prefers-reduced-motion: no-preference) {
+    .azd-pass {
+      animation: azd-pass 240ms ease-out;
+    }
+  }
+
+  @keyframes azd-pass {
+    from {
+      transform: translateX(var(--azd-pass));
+    }
+  }
+
   @keyframes azd-pulse {
     50% {
       opacity: 0.45;

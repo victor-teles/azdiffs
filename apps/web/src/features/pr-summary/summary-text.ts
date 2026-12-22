@@ -28,6 +28,9 @@ export function coverageText(coverage: Summary['coverage']): string | null {
   return words.covers(coverage.included, coverage.total, detail)
 }
 
+/** Must match the server's limits (apps/cli/src/ai/run-tool.ts). */
+const TIMEOUT_MINUTES: Readonly<Record<Operation, number>> = { summary: 3, guide: 5 }
+
 /** One line saying what went wrong and what to do. */
 export function errorText(
   kind: SummaryErrorKind,
@@ -54,7 +57,7 @@ export function errorText(
     case 'not-signed-in':
       return errors.notSignedIn(tool.name, tool.id)
     case 'timeout':
-      return errors.timeout(tool.name)
+      return errors.timeout(tool.name, TIMEOUT_MINUTES[operation])
     case 'too-large':
       return errors.tooLarge
     case 'busy':

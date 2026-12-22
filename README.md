@@ -80,7 +80,8 @@ All arguments and options: [Command line](docs/cli.md).
 - **Suggestions.** A reviewer suggests a change to the commented lines. The author
   commits the suggestion from azdiffs. Suggestions use the Azure DevOps format, so they
   also work in the Azure DevOps web interface.
-- **Review map (optional, AI).** **Analyze changes** shows what the pull request changes as
+- **Review map (optional, AI).** **Analyze changes** tells each changed behavior as a before and
+  after story, names the code a person should still read, and shows the changed files as
   connected steps, with possible bugs and security, performance, design and accessibility
   problems. Each finding points to a changed line and says how to check it. **Start guided
   review** lists the files in that order. The findings are suggestions: verify each one.

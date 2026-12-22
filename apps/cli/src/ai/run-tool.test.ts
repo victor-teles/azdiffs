@@ -6,6 +6,7 @@ import {
   childEnvironment,
   cleanOutput,
   createSummarizer,
+  GUIDE_TIMEOUT_MS,
   MAX_ANSWER_BYTES,
   runToolProcess,
 } from './run-tool.ts'
@@ -151,12 +152,9 @@ describe('createSummarizer', () => {
       const fake = setup(mode)
       const summarize = createSummarizer({ env: fake.env, log: () => {} })
       const claude = tool('claude', fake.executable)
-      const outcome = await summarize(
-        claude,
-        'p',
-        new AbortController().signal,
-        '{"type":"object"}',
-      )
+      const outcome = await summarize(claude, 'p', new AbortController().signal, {
+        schema: '{"type":"object"}',
+      })
       expect(outcome).toEqual({ kind: 'ok', text })
       const { argv } = fake.read()
       expect(argv.slice(-2)).toEqual(['--json-schema', '{"type":"object"}'])
@@ -169,7 +167,9 @@ describe('createSummarizer', () => {
     const fake = setup('echo')
     const summarize = createSummarizer({ env: fake.env, log: () => {} })
     const copilot = tool('copilot', fake.executable)
-    const outcome = await summarize(copilot, 'p', new AbortController().signal, '{"type":"object"}')
+    const outcome = await summarize(copilot, 'p', new AbortController().signal, {
+      schema: '{"type":"object"}',
+    })
     expect(outcome).toEqual({ kind: 'ok', text: '**In short:** it works.' })
     expect(fake.read().argv.join(' ')).not.toContain('schema')
   })
@@ -205,6 +205,22 @@ describe('createSummarizer', () => {
     expect(
       await summarize(tool('claude', fake.executable), 'p', new AbortController().signal),
     ).toEqual({ kind: 'error', error: 'failed' })
+  })
+
+  test('a run stops after 3 minutes, or after the time its answer needs', async () => {
+    const limits: number[] = []
+    const summarize = createSummarizer({
+      env: {},
+      log: () => {},
+      run: async ({ timeoutMs }) => {
+        limits.push(timeoutMs)
+        return { kind: 'timeout' }
+      },
+    })
+    const claude = tool('claude', '/fake')
+    await summarize(claude, 'p', new AbortController().signal)
+    await summarize(claude, 'p', new AbortController().signal, { timeoutMs: GUIDE_TIMEOUT_MS })
+    expect(limits).toEqual([180_000, 300_000])
   })
 
   test('a timeout kills the tool', async () => {

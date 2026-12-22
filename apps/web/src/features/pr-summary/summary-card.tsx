@@ -16,13 +16,15 @@ import { useChangeSet, useIterations } from '../pr-files/queries.ts'
 import { WarningIcon } from '../pr-overview/components/parts.tsx'
 import { usePullRequestPage } from '../pull-request/pull-request-layout.tsx'
 import type { AiTool } from './api.ts'
+import type { PullRequestEvidence } from './behavior-evidence.tsx'
 import { ReviewMapCard } from './review-map-card.tsx'
 import { coverageText, elapsedText, errorText, providerNote } from './summary-text.ts'
 import { type RunState, type SummaryController, useAiTools, useSummary } from './use-summary.ts'
 
 const CARD = 'rounded-[10px] border border-border bg-surface px-4 py-3'
 
-export function SummaryCard() {
+/** `evidence`: what the page already shows about the whole pull request. */
+export function SummaryCard({ evidence }: { evidence: PullRequestEvidence }) {
   const { pullRequest, scope } = usePullRequestPage()
   const tools = useAiTools()
   const iterations = useIterations(pullRequest.supportsIterations ? scope : null)
@@ -35,6 +37,7 @@ export function SummaryCard() {
     <SummaryPanel
       key={`${latest.id}:${locale}`}
       tools={tools.data}
+      evidence={evidence}
       pullRequest={pullRequest}
       latest={{ ...latest, sourceCommit: latest.sourceCommit }}
     />
@@ -43,10 +46,12 @@ export function SummaryCard() {
 
 function SummaryPanel({
   tools,
+  evidence,
   pullRequest,
   latest,
 }: {
   tools: readonly AiTool[]
+  evidence: PullRequestEvidence
   pullRequest: PullRequest
   latest: Parameters<typeof useSummary>[0]['latest']
 }) {
@@ -79,6 +84,7 @@ function SummaryPanel({
           ref={map}
           record={guide}
           tool={summary.tool}
+          evidence={evidence}
           busy={run.kind === 'running'}
           onRegenerate={() => summary.start('guide')}
         />
@@ -237,6 +243,9 @@ function Running({
         <span aria-hidden="true" className="text-muted tabular-nums">
           {elapsedText(now - run.startedAt)}
         </span>
+        {run.operation === 'guide' && (
+          <span className="block text-xs text-muted">{t.guide.runningNote}</span>
+        )}
       </p>
       <button
         ref={cancel}

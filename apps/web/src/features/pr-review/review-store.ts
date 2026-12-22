@@ -17,6 +17,8 @@ export interface ReviewUiState {
   errors: ReadonlyMap<string, unknown>
   /** A composer or reply box that should take focus when it mounts. */
   focus: string | null
+  /** Goes up when text was put in the pull request's draft from outside its composer. */
+  prefilled: number
 }
 
 export interface ReviewStore {
@@ -32,6 +34,7 @@ const EMPTY: ReviewUiState = {
   busy: new Set(),
   errors: new Map(),
   focus: null,
+  prefilled: 0,
 }
 
 export function createReviewStore(initial: Partial<ReviewUiState> = {}): ReviewStore {

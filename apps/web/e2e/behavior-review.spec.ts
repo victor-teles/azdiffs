@@ -19,6 +19,7 @@ import {
   FIXTURE,
   FIXTURE_USER,
   mockAzureDevOps,
+  PNG,
 } from './support/mock-azure-devops.ts'
 import { test as base, expect, withKey } from './support/test.ts'
 
@@ -304,7 +305,10 @@ test.describe('the review map', () => {
     await expect(empty).toContainText('This is not a safety check')
     const card = page.getByTestId('review-map-card')
     await expect(card.getByTestId('map-step').first()).toHaveAttribute('aria-pressed', 'false')
-    await expect(card).not.toContainText(/passed|approved|safe to merge/i)
+    // Checks are named as the whole pull request's, never next to the findings.
+    await expect(card.getByTestId('evidence')).toContainText('Checks for the whole pull request')
+    await expect(card.getByTestId('findings')).not.toContainText(/passed|approved/i)
+    await expect(card).not.toContainText(/approved|safe to merge/i)
     // The checks stay where they were, with their own source.
     await expect(page.getByTestId('checks')).toBeVisible()
   })
@@ -542,11 +546,6 @@ test('a jump stays on its line while the other files load, until the reviewer ac
 })
 
 test.describe('compare screenshots', () => {
-  /** A 1×1 PNG. */
-  const PNG = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-    'base64',
-  )
   const image = (name: string, alt: string) => `![${alt}](${attachmentUrl(name)})`
 
   function describeWith(azureDevOps: AzureDevOpsMock, ...lines: string[]): void {

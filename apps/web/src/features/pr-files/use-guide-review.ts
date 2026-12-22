@@ -4,23 +4,24 @@
 // it is kept in place until all are loaded. Anything the reviewer does ends that, and a
 // later render never scrolls again.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { type GuideFinding, guidePaths, nextUnviewed } from '../pr-summary/guide.ts'
+import type { CitedLine } from '../pr-summary/changed-lines.ts'
+import { guidePaths, nextUnviewed } from '../pr-summary/guide.ts'
 import { type GuideRecord, takeTarget } from '../pr-summary/guide-store.ts'
 import type { DiffItem } from './diff-items.ts'
 import { checkCitedLine, type JumpProblem } from './guide-jump.ts'
 import type { FileSummary } from './use-diff-items.ts'
 
-/** A finding whose line could not be shown; its file is open instead. */
+/** A cited line that could not be shown; its file is open instead. */
 export interface JumpNotice {
   problem: JumpProblem
-  finding: GuideFinding
+  cited: CitedLine
 }
 
 export interface GuideReview {
   /** Opens a file at its top. */
   goToFile(path: string): void
-  /** Opens the finding's file and then its line. */
-  goToFinding(finding: GuideFinding): void
+  /** Opens the line's file and then the line. */
+  goToLine(cited: CitedLine): void
   notice: JumpNotice | null
   dismissNotice(): void
   /** For a line hidden as a whitespace change: shows this file's, then tries again. */
@@ -31,7 +32,7 @@ export interface GuideReview {
 interface Move {
   path: string
   /** Null for the top of the file. */
-  finding: GuideFinding | null
+  cited: CitedLine | null
   /** Wait for the diff with this file's whitespace changes. */
   revealed: boolean
 }
@@ -57,8 +58,8 @@ export function useGuideReview({
   /** The thread cards are not in the items yet. */
   threadsLoading: boolean
   openFile(path: string): void
-  /** Scrolls to the finding's line, or to the top of the file without one. */
-  scrollTo(path: string, finding: GuideFinding | null): void
+  /** Scrolls to the cited line, or to the top of the file without one. */
+  scrollTo(path: string, cited: CitedLine | null): void
   showWhitespace(path: string): void
 }): GuideReview {
   const [move, setMove] = useState<Move | null>(null)
@@ -67,15 +68,15 @@ export function useGuideReview({
   const frame = useRef(0)
 
   const go = useCallback(
-    (path: string, finding: GuideFinding | null) => {
+    (path: string, cited: CitedLine | null) => {
       setNotice(null)
       openFile(path)
-      setMove({ path, finding, revealed: false })
+      setMove({ path, cited, revealed: false })
     },
     [openFile],
   )
   const goToFile = useCallback((path: string) => go(path, null), [go])
-  const goToFinding = useCallback((finding: GuideFinding) => go(finding.path, finding), [go])
+  const goToLine = useCallback((cited: CitedLine) => go(cited.path, cited), [go])
 
   // The map's target, once the diff is on screen. The handlers of that render do the move.
   const ready = items.length > 0
@@ -83,9 +84,8 @@ export function useGuideReview({
   arrive.current = (from) => {
     const target = takeTarget(from)
     if (target === null) return
-    if (target.kind === 'finding') {
-      const finding = from.guide.findings.find((entry) => entry.id === target.id)
-      if (finding !== undefined) goToFinding(finding)
+    if (target.kind === 'line') {
+      goToLine(target.line)
       return
     }
     const paths = guidePaths(from.guide)
@@ -100,20 +100,20 @@ export function useGuideReview({
 
   useEffect(() => {
     if (move === null) return
-    const { path, finding, revealed } = move
+    const { path, cited, revealed } = move
     const item = items.find((entry) => entry.id === path)
     if (record === null || item === undefined) {
       setMove(null)
       return
     }
-    if (finding !== null) {
+    if (cited !== null) {
       const summary = summaries.get(path)
-      const result = checkCitedLine({ summary, fileDiff: item.fileDiff, finding, revealed })
+      const result = checkCitedLine({ summary, fileDiff: item.fileDiff, cited, revealed })
       // Wait for the diff, and for the card to open: a collapsed one has no lines.
       if (result === 'waiting' || (result === 'ready' && item.collapsed === true)) return
       if (result !== 'ready') {
-        setNotice({ problem: result, finding })
-        setMove({ path, finding: null, revealed })
+        setNotice({ problem: result, cited })
+        setMove({ path, cited: null, revealed })
         return
       }
     }
@@ -121,7 +121,7 @@ export function useGuideReview({
       threadsLoading || [...summaries.values()].some((entry) => entry.notice?.kind === 'loading')
     // After this render's items are in the diff view.
     frame.current = requestAnimationFrame(() => {
-      scrollTo(path, finding)
+      scrollTo(path, cited)
       if (!loading) setMove(null)
     })
     return () => cancelAnimationFrame(frame.current)
@@ -142,14 +142,14 @@ export function useGuideReview({
 
   return {
     goToFile,
-    goToFinding,
+    goToLine,
     notice: record === null ? null : notice,
     dismissNotice: useCallback(() => setNotice(null), []),
     reveal: () => {
       if (notice === null) return
-      const { finding } = notice
-      showWhitespace(finding.path)
-      setMove({ path: finding.path, finding, revealed: true })
+      const { cited } = notice
+      showWhitespace(cited.path)
+      setMove({ path: cited.path, cited, revealed: true })
       setNotice(null)
     },
   }

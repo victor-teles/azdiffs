@@ -31,7 +31,7 @@ const check = (
   checkCitedLine({
     summary: ready,
     fileDiff: full,
-    finding: { side, line, quote },
+    cited: { side, line, quote },
     revealed: false,
     ...input,
   })

@@ -1,5 +1,5 @@
 // The changed lines of one file's unified diff, by side and line number (pure). A review
-// guide's finding cites one of these lines; anything else it cites is thrown away.
+// guide cites these lines; anything else it cites is thrown away.
 import type { DiffSide } from '../pr-files/thread-anchors.ts'
 
 /** Line number in that side's version → the line's text, without `+`/`-` or its line break. */
@@ -44,4 +44,31 @@ export function indexChangedLines(patch: string): ChangedLines {
     }
   }
   return { additions, deletions }
+}
+
+/** A changed line that something in a guide points to. */
+export interface CitedLine {
+  path: string
+  side: DiffSide
+  line: number
+  /** The line as the diff has it, never the tool's copy of it. */
+  quote: string
+}
+
+/** Tells changed lines apart; never equal to a path. */
+export function lineId({ path, side, line }: Omit<CitedLine, 'quote'>): string {
+  return JSON.stringify([path, side, line])
+}
+
+/**
+ * The changed line a reference names, when the reference's text is that line (outer
+ * whitespace aside). Null otherwise: a near match is never moved to the right line.
+ */
+export function citedLine(
+  path: string,
+  lines: ChangedLines | undefined,
+  { side, line, quote }: Omit<CitedLine, 'path'>,
+): CitedLine | null {
+  const text = lines?.[side].get(line)
+  return text !== undefined && text.trim() === quote ? { path, side, line, quote: text } : null
 }

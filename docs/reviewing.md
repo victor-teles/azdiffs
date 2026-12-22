@@ -267,7 +267,8 @@ squash only, since rebase cannot keep them.
 With an AI tool installed and signed in, the Overview offers two buttons. Each click runs the
 tool once, for that one thing:
 
-- **Analyze changes** makes a review map.
+- **Analyze changes** makes a review map: before and after stories, the code to read, and findings.
+  A large pull request can take a few minutes; the tool is stopped after 5.
 - **Summarize changes** writes what the pull request does and what deserves a closer look.
 
 The tools are Claude Code (`claude`) and GitHub Copilot CLI (`copilot`, version 1.0.18 only).
@@ -286,23 +287,50 @@ Both results say how many files were left out, and the guide names each one with
 
 ### The review map
 
-The map shows one **behavior** at a time: a question to answer, and the changed files as
-connected steps ("calls", "supplies", "tests"). **List** shows the same steps and relations as
-text; azdiffs uses it by itself when a map would not be readable.
+The map shows one **behavior** at a time, with a question to answer. There are three views of it:
+
+- **Story** tells one concrete example twice, before the change and after it, as things passing
+  between a few people and parts of the product. All of it is readable at once. **Previous**,
+  **Next** and the arrow keys highlight one step. Below it are what the change means, how to try it, and
+  what the diff does not tell.
+- **Map** shows the changed files as connected steps ("calls", "supplies", "tests").
+- **List** shows the same steps and relations as text; azdiffs uses it by itself when a map would
+  not be readable.
+
+A step of a story with **View change** quotes a changed line, and azdiffs checked that the line is
+in the diff. It did not check that the line does what the step says. A step marked **Inferred** has no
+such line. A behavior has no **Story** when the tool gave none, or gave one that azdiffs could not
+use.
+
+**Evidence** sits below the story: the tests that changed for this behavior, the checks of the whole
+pull request, and the description's screenshots when there are at least two. A changed test does not
+mean that it passed or that it covers the behavior.
+
+**Looks right**, **I tried it** and **Ask the author** are your answer to the question. The first two
+are notes for you. **Ask the author** puts the question in the comment box of the Discussion; nothing is
+sent until you send it, and only then does it count as asked. A comment you already started is not
+changed.
+
+**Read this in code** names the places where a mistake is costly or hard to notice in the product.
+It has the open high impact findings, the lines the tool singled out, and three kinds of files that
+azdiffs adds by its own rules: files the tool did not see, files whose name says
+credentials, database, dependencies, infrastructure or pipeline, and files in no behavior. The tool cannot
+remove those. An empty list does not mean that the change is safe.
 
 **Findings** lists possible bugs and security, performance, design and accessibility problems,
 the most serious first. Each one says when it happens, what may go wrong and how to check it,
 and quotes a changed line. azdiffs keeps a finding only when that exact line is in the diff.
 **View change** goes to the line.
 
-The map is inferred from the diff. The tool did not run the code, see the screenshots or read the
+All of this is inferred from the diff. The tool did not run the code, see the screenshots or read the
 checks, so:
 
 - A finding is a suggestion until you verify it.
+- A story can be wrong. Try the example before you trust it, above all where a step is inferred.
 - "No findings" does not mean that the change is safe. Passed checks do not change a finding.
 - The connections do not prove how the program behaves when it runs.
 
-**Mark as checked** and **Dismiss** are your own notes. They send nothing to Azure DevOps and do
+**Mark as checked** and **Dismiss** are your own notes, like your answers. They send nothing to Azure DevOps and do
 not change the Viewed marks.
 
 **Start guided review** opens the Files tab with a **Guide** next to the **Tree**: the files in
@@ -317,4 +345,6 @@ update, so a comparison since an earlier update shows the tree.
   title or the description, needs a new analysis.
 - **Summaries** are kept by the local server until azdiffs stops.
 
-azdiffs saves neither to disk and puts neither into a link.
+azdiffs saves neither to disk and puts neither into a link. A question you put in the comment box is
+the exception: it is a comment draft, and stays in this tab like any other until you send or discard
+it.
