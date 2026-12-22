@@ -1,6 +1,8 @@
 // Hand-written Azure DevOps answers for the Files tab: iterations, changes, threads and
 // file contents. No real organization, person, or code.
 
+import { SEARCH_BLOBS, searchFiles } from './review-guide.ts'
+
 export const REPOSITORY_ID = '00000000-0000-4000-8000-0000000000c1'
 export const BASE_COMMIT = 'c'.repeat(40)
 const TARGET_COMMIT = '2'.repeat(40)
@@ -15,7 +17,7 @@ const LIN = author('Lin Author', 'a2')
 
 // --- the small pull request (1234) --------------------------------------------
 
-const retryLines = (variant: 'base' | 'v1' | 'v2' | 'v3'): string => {
+const retryLines = (variant: 'base' | 'v1' | 'v2' | 'v3' | 'v4' | 'v5'): string => {
   const lines = Array.from(
     { length: 60 },
     (_, index) => `export const setting${index + 1} = ${index + 1}`,
@@ -25,8 +27,10 @@ const retryLines = (variant: 'base' | 'v1' | 'v2' | 'v3'): string => {
     lines[29] = 'export const attempts = 5 // retried with backoff'
     lines[30] = 'export const delayMs = 250'
   }
-  if (variant === 'v2' || variant === 'v3') lines[31] = 'export const backoff = 2'
-  if (variant === 'v3') lines[45] = 'export const jitter = true'
+  if (variant >= 'v2') lines[31] = 'export const backoff = 2'
+  if (variant >= 'v3') lines[45] = 'export const jitter = true'
+  if (variant >= 'v4') lines[46] = 'export const cap = 8'
+  if (variant >= 'v5') lines[47] = 'export const quiet = false'
   return `${lines.join('\n')}\n`
 }
 
@@ -53,6 +57,8 @@ export const BLOBS: Readonly<Record<string, string | Uint8Array>> = {
   'blob-retry-v1': retryLines('v1'),
   'blob-retry-v2': retryLines('v2'),
   'blob-retry-v3': retryLines('v3'),
+  'blob-retry-v4': retryLines('v4'),
+  'blob-retry-v5': retryLines('v5'),
   'blob-backoff': `export function backoff(attempt: number): number {\n  return 2 ** attempt * 100\n}\n`,
   'blob-legacy': `module.exports = function retry(task) {\n  return task()\n}\n`,
   'blob-http-old': httpOld,
@@ -63,6 +69,7 @@ export const BLOBS: Readonly<Record<string, string | Uint8Array>> = {
   'blob-retry-ws': retryWithWhitespace(),
   'blob-format-old': formatOld,
   'blob-format-new': formatNew,
+  ...SEARCH_BLOBS,
 }
 
 /** Path at a commit → contents (old sides Azure DevOps reports no blob id for). */
@@ -88,23 +95,41 @@ export function headFiles(): Record<string, string> {
   return files
 }
 
+/** Each update's head commit, the first one first. */
+const HEADS = ['a', '1', '3', '4', '5'].map((digit) => digit.repeat(40))
+
 /** The source branch's latest commit for a scenario (its last iteration's source commit). */
 export function latestSourceCommit(scenario: FilesScenario): string {
-  return scenario.iterations === 3 ? '3'.repeat(40) : '1'.repeat(40)
+  return HEADS[scenario.iterations - 1] as string
 }
 
 export interface FilesScenario {
-  /** 2 (default) or 3: a later push that changes src/client/retry.ts again. */
-  iterations: 2 | 3
+  /** 2 (default) or more: later pushes that each change src/client/retry.ts again. */
+  iterations: 2 | 3 | 4 | 5
+  /** Rewrites the list of updates: a rebase, a lost update… */
+  editIterations?: (list: FixtureIteration[]) => FixtureIteration[]
   /**
    * Whitespace-only changes: retry.ts also gets some (lines 10 and 50), and
    * src/client/format.ts changes only whitespace. Off: every answer is as without it.
    */
   whitespace?: boolean
+  /** The fictional search change of fixtures/review-guide.ts instead of the retry one. */
+  search?: boolean
+}
+
+export interface FixtureIteration {
+  id: number
+  description: string
+  author: typeof LIN
+  createdDate: string
+  reason: string
+  sourceRefCommit: { commitId: string }
+  targetRefCommit: { commitId: string }
+  commonRefCommit: { commitId: string }
 }
 
 export function iterations(scenario: FilesScenario) {
-  const all = [
+  const all: FixtureIteration[] = [
     {
       id: 1,
       description: 'First version',
@@ -135,8 +160,20 @@ export function iterations(scenario: FilesScenario) {
       targetRefCommit: { commitId: TARGET_COMMIT },
       commonRefCommit: { commitId: BASE_COMMIT },
     },
+    ...[4, 5].map((id) => ({
+      id,
+      description: `Update ${id}`,
+      author: LIN,
+      createdDate: `2026-11-2${id - 1}T10:00:00Z`,
+      reason: 'push',
+      sourceRefCommit: { commitId: HEADS[id - 1] as string },
+      targetRefCommit: { commitId: TARGET_COMMIT },
+      commonRefCommit: { commitId: BASE_COMMIT },
+    })),
   ]
-  return { count: scenario.iterations, value: all.slice(0, scenario.iterations) }
+  const value = all.slice(0, scenario.iterations)
+  const edited = scenario.editIterations?.(value) ?? value
+  return { count: edited.length, value: edited }
 }
 
 const entry = (
@@ -158,11 +195,23 @@ const entry = (
 })
 
 export function changes(scenario: FilesScenario, iteration: number, compareTo: number) {
-  const latestRetry =
-    iteration >= 3 ? 'blob-retry-v3' : iteration === 2 ? 'blob-retry-v2' : 'blob-retry-v1'
+  if (scenario.search === true) {
+    return {
+      changeEntries: searchFiles(iteration, compareTo).map(([path, type, blob, old], index) =>
+        entry(
+          index + 1,
+          type,
+          `/${path}`,
+          blob,
+          old === undefined ? {} : { originalObjectId: old },
+        ),
+      ),
+    }
+  }
+  const latestRetry = `blob-retry-v${iteration}`
   if (compareTo > 0) {
     // Since update k: only retry.ts changed after update 1.
-    const previous = compareTo >= 2 ? 'blob-retry-v2' : 'blob-retry-v1'
+    const previous = `blob-retry-v${compareTo}`
     return {
       changeEntries: [
         entry(1, 'edit', '/src/client/retry.ts', latestRetry, { originalObjectId: previous }),

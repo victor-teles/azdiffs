@@ -20,7 +20,8 @@ export interface DedicatedServer {
   setAz(mode: FakeAzMode): void
   /** The fake `claude`'s files (on PATH only with `aiTools`). */
   claude: FakeClaudeFiles
-  setClaude(mode: FakeClaudeMode): void
+  /** `guide`: what it answers to "Analyze changes". */
+  setClaude(mode: FakeClaudeMode, guide?: unknown): void
   stop(): Promise<void>
 }
 
@@ -53,7 +54,7 @@ export async function startAzdiffs(
     origin: `http://127.0.0.1:${port}`,
     setAz: (mode) => setFakeAz(files.azState, mode, expiresInSeconds),
     claude: files.claude,
-    setClaude: (mode) => setFakeClaude(files.claude, mode),
+    setClaude: (mode, guide) => setFakeClaude(files.claude, mode, guide),
     stop: () => stop(child),
   }
 }

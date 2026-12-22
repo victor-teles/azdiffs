@@ -139,15 +139,21 @@ export type SummaryFailure = 'tool-missing' | 'not-signed-in' | 'timeout' | 'fai
 
 export type SummaryOutcome = { kind: 'ok'; text: string } | { kind: 'error'; error: SummaryFailure }
 
-/** Runs a detected tool on a prompt. Injectable so the endpoint tests need no process. */
+/**
+ * Runs a detected tool on a prompt. `schema` is the JSON schema of the answer, for a tool
+ * that can enforce one. Injectable so the endpoint tests need no process.
+ */
 export type Summarizer = (
   tool: DetectedTool,
   prompt: string,
   signal: AbortSignal,
+  schema?: string,
 ) => Promise<SummaryOutcome>
 
 export const SUMMARY_TIMEOUT_MS = 180_000
 export const MAX_ANSWER_BYTES = 64 * 1024
+/** Claude Code's JSON envelope repeats the answer, escaped, next to the run's metadata. */
+const MAX_ENVELOPE_BYTES = 4 * MAX_ANSWER_BYTES
 const STDERR_EXCERPT = 300
 
 export interface SummarizerOptions {
@@ -161,8 +167,9 @@ export interface SummarizerOptions {
 
 export function createSummarizer(options: SummarizerOptions): Summarizer {
   const run = options.run ?? runToolProcess
-  return async (tool, prompt, signal) => {
+  return async (tool, prompt, signal, schema) => {
     const adapter = adapterFor(tool.id)
+    const schemaArgs = schema === undefined ? undefined : adapter.schemaArgs?.(schema)
     // `work` stays empty: the tool's working directory. The answer file sits next to it.
     const root = await mkdtemp(join(tmpdir(), 'azdiffs-ai-'))
     const work = join(root, 'work')
@@ -171,13 +178,13 @@ export function createSummarizer(options: SummarizerOptions): Summarizer {
       await mkdir(work)
       const result = await run({
         executable: tool.executable,
-        args: adapter.args(answerFile),
+        args: schemaArgs ?? adapter.args(answerFile),
         stdin: prompt,
         cwd: work,
-        env: childEnvironment(options.env),
+        env: { ...childEnvironment(options.env), ...adapter.env },
         timeoutMs: options.timeoutMs ?? SUMMARY_TIMEOUT_MS,
         signal,
-        maxOutputBytes: MAX_ANSWER_BYTES,
+        maxOutputBytes: schemaArgs === undefined ? MAX_ANSWER_BYTES : MAX_ENVELOPE_BYTES,
         ...(options.platform === undefined ? {} : { platform: options.platform }),
       })
       switch (result.kind) {
@@ -201,15 +208,30 @@ export function createSummarizer(options: SummarizerOptions): Summarizer {
           error: adapter.signInHint.test(signInText) ? 'not-signed-in' : 'failed',
         }
       }
-      const raw =
+      const printed =
         adapter.answer === 'stdout'
           ? result.stdout
           : await readFile(answerFile, 'utf8').catch(() => '')
+      const raw = schemaArgs === undefined ? printed : envelopeAnswer(printed)
       const text = cleanOutput(truncateUtf8(raw, MAX_ANSWER_BYTES))
       return text.length > 0 ? { kind: 'ok', text } : { kind: 'error', error: 'failed' }
     } finally {
       await rm(root, { recursive: true, force: true })
     }
+  }
+}
+
+/**
+ * The answer inside Claude Code's JSON envelope. Without a structured answer (the model
+ * declined, for example) its plain text is passed on: the page checks every answer anyway.
+ */
+function envelopeAnswer(stdout: string): string {
+  try {
+    const envelope = JSON.parse(stdout) as { structured_output?: unknown; result?: unknown }
+    if (envelope.structured_output != null) return JSON.stringify(envelope.structured_output)
+    return typeof envelope.result === 'string' ? envelope.result : ''
+  } catch {
+    return ''
   }
 }
 

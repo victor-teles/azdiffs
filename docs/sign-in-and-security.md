@@ -91,7 +91,8 @@ belongs to another Microsoft Entra tenant than the CLI's current one, save it wi
 `az` executable. To sign out, run `az logout`.
 
 The browser calls Azure DevOps (`dev.azure.com`, `app.vssps.visualstudio.com`)
-directly. The local server only hands out the token; it never sees repository content.
+directly. The local server hands out the token, and it sees repository content only when you
+ask for an AI result ([below](#what-the-ai-buttons-send)).
 
 ### How the local token endpoint is protected
 
@@ -112,3 +113,41 @@ and account-level calls, never receive another organization's PAT.
 Deleting the key file rotates the key; each browser profile then needs one fresh
 `npx azdiffs` launch. **Windows:** file modes do not restrict access the way POSIX
 modes do; the key file relies on the access control of your user profile directory.
+
+## What the AI buttons send
+
+**Analyze changes** and **Summarize changes** on the Overview are the only actions that give
+code to the local server and to an AI provider. One click sends one request:
+
+1. The page sends the latest update's diff, the names of the repository and the branches, the
+   pull request's title and description, and the paths of the files it left out to
+   `POST /api/ai/summary` on the loopback server. The same checks protect this endpoint as
+   the token endpoint above.
+2. The server starts the AI tool you picked (Claude Code or GitHub Copilot CLI) in an empty
+   temporary folder, with no tools of its own: it cannot run commands, read files, browse or
+   reach an MCP server. Claude Code runs in its safe mode, so your own `CLAUDE.md` files and
+   hooks neither change the answer nor receive the diff.
+3. The tool sends that text to its provider (Anthropic or GitHub) with the account it is
+   signed in to. The provider's terms apply to it.
+
+The server never adds the Azure DevOps credential, comments, work items or images. The pull
+request's text is marked as data in the prompt, and the page treats the answer as untrusted: it
+never renders HTML from it, and in a review map it drops every file and line reference that does
+not match the diff.
+
+A summary stays in the server's memory until azdiffs stops. A review map stays in the page's
+memory only. azdiffs writes neither to disk.
+
+## What the browser keeps
+
+Besides the launch key, the page keeps your choices in the browser's `localStorage` (the view
+options, the language, the AI tool), the Viewed marks, conflict choices you have not saved yet,
+and the review point. Drafts of comments and descriptions are in `sessionStorage`, so they end
+with the tab. A review point holds an update's number and commit, under a key with the
+organization, the repository id, the pull request id and your Azure DevOps user id. It holds no
+code and no comment text. To remove it, press **Clear** in **View options**. Clearing the
+browser's site data for azdiffs removes everything in this list, the launch key included: start
+azdiffs again with `npx azdiffs` after that.
+
+**Copy feedback** puts text on your clipboard when you press **Copy prompt**. It makes no
+request. After that, the text is wherever you paste it.

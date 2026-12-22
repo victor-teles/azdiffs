@@ -1,7 +1,8 @@
 # Reviewing pull requests
 
-What azdiffs does in the browser: the inbox, comments and suggestions, completing a pull
-request, resolving conflicts, and the AI summary.
+What azdiffs does in the browser: the inbox, comments and suggestions, comparing updates and
+screenshots, completing a pull request, resolving conflicts, the review map, and the AI
+summary.
 
 A pull request opens on its **Overview** (description, discussion, reviewers, checks,
 merge state, work items). The **Files** tab has the diff, comments and votes. The
@@ -119,6 +120,55 @@ closes it. To open it in a new tab instead, Cmd/Ctrl-press the thumbnail or use 
 JPEG, GIF and WebP. Every other image (another site, another organization) stays a link, and
 the page never loads it.
 
+## Comparing screenshots
+
+When the description has two or more images that azdiffs can show (PNG, JPEG, GIF or WebP
+attached to a pull request of the same organization), **Compare screenshots** appears under
+it. The dialog shows two of them side by side, with their captions. Choose another image for
+either side, **Swap sides**, or press an image to see it full size. An image used twice
+counts once. Images in code examples and images from other sites are not offered.
+
+The images are called A and B, not "before" and "after": the author uploaded them, and
+azdiffs cannot tell which version of the code they show. **Discuss** opens a comment on the
+pull request and sends nothing by itself.
+
+## Reviewing only what changed since last time
+
+A **review point** remembers which update you reviewed. In the Files tab, open **View
+options** and press **Save review point**. It saves the update on screen, even when some files
+are not marked Viewed (the number is shown first). It is a place to compare from, not a vote:
+Azure DevOps does not learn about it.
+
+After a new push, **Since my review · update N** (in **View options**, and next to **Review
+changes** on the Overview) shows only the changes from that update to the latest one, with
+the comments in place. **All changes** goes back to the full pull request. The point moves
+only when you save it again, and **Clear** in View options removes it.
+
+- **A rebase, a retarget or a force-push** after the saved update can bring changes of other
+  work into the comparison. azdiffs warns you; use **All changes** when in doubt.
+- **The saved update is gone**, or now has another commit: azdiffs says so and does not
+  compare with it.
+- **No files in the comparison** means that no file changed between those updates. It does
+  not mean that earlier comments were addressed.
+
+The point holds only the update's number and commit, and is kept in this browser, per pull
+request and per Azure DevOps account. If the browser does not allow storage, the point lasts as
+long as the tab, and View options says "This tab only".
+
+## Copying feedback for a coding assistant
+
+**Copy feedback**, in the Overview's Discussion, makes a prompt from the open threads you
+choose, for an author who works with a coding assistant. Nothing is selected at first. The
+dialog shows the exact text: a request to check each point before changing anything, the
+repository, the pull request, the branch and the latest update, then each thread with the
+position that Azure DevOps reports and its comments. Positions can be old, so the text says so.
+
+azdiffs sends the text nowhere; **Copy prompt** puts it on your clipboard. It leaves out
+resolved and deleted threads, drafts, and the names of the people who wrote. Read it before you
+share it: comments can hold private details. If the discussion changes while the dialog is
+open, you confirm the new text before you can copy. If the browser refuses the clipboard, the
+text is selected for you to copy by hand.
+
 ## Completing a pull request
 
 The **Merge** section of the Overview offers what the pull request's state allows:
@@ -212,14 +262,59 @@ meantime asks first. After the last file, azdiffs waits for Azure DevOps to merg
 then offers **Complete**; with saved resolutions the completion dialog offers merge and
 squash only, since rebase cannot keep them.
 
-## AI summary
+## Review map and AI summary
 
-When Claude Code (`claude`) is installed and signed in, a pull request's Overview shows
-a Summary card: what the pull request does and what deserves a closer look (possible
-bugs, security, performance). Nothing runs until you click **Summarize changes**, and
-the card says who receives the code (Anthropic for Claude Code). azdiffs sends the
-latest update's diff (generated and binary files, very large files and anything past
-300 KB are left out) to the local server, which runs the tool with no tools of its own
-(no commands, files, web or MCP servers), the prompt on stdin, in an empty temporary
-folder. Summaries are kept until azdiffs stops. Codex and GitHub Copilot CLI are not
-offered yet: their command-line flags cannot yet guarantee a run without tools.
+With an AI tool installed and signed in, the Overview offers two buttons. Each click runs the
+tool once, for that one thing:
+
+- **Analyze changes** makes a review map.
+- **Summarize changes** writes what the pull request does and what deserves a closer look.
+
+The tools are Claude Code (`claude`) and GitHub Copilot CLI (`copilot`, version 1.0.18 only).
+Codex is not offered: its command-line flags cannot yet guarantee a run without tools.
+
+### What is sent
+
+Nothing runs until you click, and the card says who receives the code (Anthropic for Claude
+Code, GitHub for Copilot). azdiffs sends the latest update's diff, with the names of the
+repository and branches and the pull request's title and description, to the local server. The
+server runs the tool with no tools of its own (no commands, files, web or MCP servers), in an
+empty temporary folder. Comments, work items and images are not sent.
+
+Generated and binary files, files with a very large diff and anything past 300 KB are left out.
+Both results say how many files were left out, and the guide names each one with the reason.
+
+### The review map
+
+The map shows one **behavior** at a time: a question to answer, and the changed files as
+connected steps ("calls", "supplies", "tests"). **List** shows the same steps and relations as
+text; azdiffs uses it by itself when a map would not be readable.
+
+**Findings** lists possible bugs and security, performance, design and accessibility problems,
+the most serious first. Each one says when it happens, what may go wrong and how to check it,
+and quotes a changed line. azdiffs keeps a finding only when that exact line is in the diff.
+**View change** goes to the line.
+
+The map is inferred from the diff. The tool did not run the code, see the screenshots or read the
+checks, so:
+
+- A finding is a suggestion until you verify it.
+- "No findings" does not mean that the change is safe. Passed checks do not change a finding.
+- The connections do not prove how the program behaves when it runs.
+
+**Mark as checked** and **Dismiss** are your own notes. They send nothing to Azure DevOps and do
+not change the Viewed marks.
+
+**Start guided review** opens the Files tab with a **Guide** next to the **Tree**: the files in
+the map's order, then every other changed file under **Other changes**, with the reason when it
+was not analyzed. **Next unviewed** follows that order. The guide covers all changes of the latest
+update, so a comparison since an earlier update shows the tree.
+
+### How long results are kept
+
+- **The map and your notes** stay in the memory of this page. They are gone when you reload it or
+  close the tab, and about an hour after you leave the pull request. A new push, or an edit of the
+  title or the description, needs a new analysis.
+- **Summaries** are kept by the local server until azdiffs stops.
+
+azdiffs saves neither to disk and puts neither into a link.

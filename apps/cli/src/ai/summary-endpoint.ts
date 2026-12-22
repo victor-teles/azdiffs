@@ -1,12 +1,15 @@
 // `POST /api/ai/tools` and `POST /api/ai/summary`: which AI tools are installed, and a
-// summary of a pull request update made by one of them. Both are guarded exactly like
-// `POST /api/token`: without the guard any website could spend the user's AI
-// subscription and send code to a provider. Results are kept in memory per update.
+// summary (or, with `mode: 'guide'`, a review guide) of a pull request update made by one
+// of them. Both are guarded exactly like `POST /api/token`: without the guard any website
+// could spend the user's AI subscription and send code to a provider. Summaries are kept in
+// memory per update; guides are never kept here (the page checks them against its own diff).
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ApiRoute } from '../server.ts'
 import { isTokenRequestAllowed } from '../token-guard.ts'
 import {
+  buildGuidePrompt,
   buildSummaryPrompt,
+  GUIDE_SCHEMA,
   type SkippedFile,
   type SkipReason,
   SUMMARY_LANGUAGES,
@@ -72,7 +75,20 @@ export interface SummaryResponse {
   coverage: SummaryCoverage
 }
 
+/** A review guide: the tool's text, unchecked. The page parses and validates it. */
+export interface GuideResponse {
+  guide: string
+  tool: AiToolId
+  /** ISO 8601. */
+  generatedAt: string
+  iterationId: number
+  sourceCommit: string
+  language: SummaryLanguage
+}
+
 export interface SummaryRequest {
+  /** What to make; `summary` when the request names no mode. */
+  mode: 'summary' | 'guide'
   tool: string
   pullRequest: { organization: string; project: string; repository: string; pullRequestId: number }
   iterationId: number
@@ -139,7 +155,7 @@ export function createAiRoutes(options: AiRoutesOptions): ApiRoute[] {
       if (parsed.cachedOnly) {
         return send(response, 200, cache.latest(parsed, tool.id) ?? { summary: null })
       }
-      if (!parsed.regenerate) {
+      if (parsed.mode === 'summary' && !parsed.regenerate) {
         const cached = cache.exact(parsed, tool.id)
         if (cached !== undefined) return send(response, 200, cached)
       }
@@ -154,18 +170,31 @@ export function createAiRoutes(options: AiRoutesOptions): ApiRoute[] {
       }
       response.once('close', onClose)
       try {
-        const outcome = await options.summarize(tool, promptFor(parsed), controller.signal)
+        const outcome = await options.summarize(
+          tool,
+          promptFor(parsed),
+          controller.signal,
+          parsed.mode === 'guide' ? GUIDE_SCHEMA : undefined,
+        )
         if (outcome.kind === 'error') {
           if (outcome.error === 'aborted' || controller.signal.aborted) return
           return fail(response, outcome.error)
         }
-        const result: SummaryResponse = {
-          summary: outcome.text,
+        const made = {
           tool: tool.id,
           generatedAt: new Date((options.now ?? Date.now)()).toISOString(),
           iterationId: parsed.iterationId,
           sourceCommit: parsed.sourceCommit,
           language: parsed.language,
+        }
+        if (parsed.mode === 'guide') {
+          if (controller.signal.aborted) return
+          const guide: GuideResponse = { guide: outcome.text, ...made }
+          return send(response, 200, guide)
+        }
+        const result: SummaryResponse = {
+          summary: outcome.text,
+          ...made,
           coverage: coverageOf(parsed),
         }
         cache.set(parsed, tool.id, result)
@@ -183,7 +212,8 @@ export function createAiRoutes(options: AiRoutesOptions): ApiRoute[] {
 
 function promptFor(request: SummaryRequest): string {
   const { organization, project, repository } = request.pullRequest
-  return buildSummaryPrompt({
+  const build = request.mode === 'guide' ? buildGuidePrompt : buildSummaryPrompt
+  return build({
     title: request.title,
     description: request.description,
     repository: `${organization}/${project}/${repository}`,
@@ -305,11 +335,14 @@ export function parseSummaryRequest(raw: string): SummaryRequest | 'invalid' | '
   const pr = body.pullRequest
   const cachedOnly = flag(body.cachedOnly)
   const regenerate = flag(body.regenerate)
+  // Only the page's guide request names a mode; anything else keeps the summary contract.
+  const mode = body.mode === undefined ? 'summary' : body.mode === 'guide' ? 'guide' : null
   const language =
     body.language === undefined
       ? 'en'
       : SUMMARY_LANGUAGES.find((candidate) => candidate === body.language)
   if (
+    mode === null ||
     language === undefined ||
     !text(body.tool, 32, 1) ||
     !text(pr.organization, MAX_NAME, 1) ||
@@ -328,7 +361,9 @@ export function parseSummaryRequest(raw: string): SummaryRequest | 'invalid' | '
     !Array.isArray(body.skipped) ||
     body.skipped.length > MAX_SKIPPED ||
     cachedOnly === null ||
-    regenerate === null
+    regenerate === null ||
+    // Guides are never cached here, so there is nothing to look up.
+    (mode === 'guide' && cachedOnly)
   ) {
     return 'invalid'
   }
@@ -341,6 +376,7 @@ export function parseSummaryRequest(raw: string): SummaryRequest | 'invalid' | '
   }
   if (Buffer.byteLength(body.patch, 'utf8') > MAX_PATCH_BYTES) return 'too-large'
   return {
+    mode,
     tool: body.tool,
     pullRequest: {
       organization: pr.organization,

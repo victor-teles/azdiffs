@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { ChangedFile, ChangeSet } from '../pr-files/change-set.ts'
 import type { Source } from '../pr-files/use-file-contents.ts'
+import { indexChangedLines } from './changed-lines.ts'
 import {
   COLLECT_CONCURRENCY,
   collectPatch,
@@ -149,6 +150,93 @@ describe('collectPatch', () => {
       files.slice(included).map((entry) => ({ path: entry.path, reason: 'over-budget' })),
     )
     expect(maxInFlight()).toBeLessThanOrEqual(COLLECT_CONCURRENCY)
+  })
+
+  test('indexes the changed lines of every file in the diff, and of no other', async () => {
+    const files = [
+      file('src/a.ts'),
+      file('src/renamed.ts', { change: 'renamed', originalPath: 'src/before.ts' }),
+      file('src/added.ts', { change: 'added' }),
+      file('src/gone.ts', { change: 'deleted' }),
+      file('bun.lock'),
+    ]
+    const { load } = store({
+      'old:src/a.ts': 'one\ntwo\nthree\n',
+      'new:src/a.ts': 'one\nTWO\nthree\n',
+      'old:src/renamed.ts': 'same\n',
+      'new:src/renamed.ts': 'same\nmore',
+      'new:src/added.ts': 'hello\n\nworld\n',
+      'old:src/gone.ts': 'bye\n',
+    })
+    const { changedLines } = await collectPatch({ changeSet: changeSet(files), load })
+    const lines = (path: string) => {
+      const index = changedLines.get(path)
+      return index && { additions: [...index.additions], deletions: [...index.deletions] }
+    }
+    expect([...changedLines.keys()]).toEqual(files.slice(0, 4).map((entry) => entry.path))
+    expect(lines('src/a.ts')).toEqual({ additions: [[2, 'TWO']], deletions: [[2, 'two']] })
+    expect(lines('src/renamed.ts')).toEqual({ additions: [[2, 'more']], deletions: [] })
+    expect(lines('src/added.ts')).toEqual({
+      additions: [
+        [1, 'hello'],
+        [2, ''],
+        [3, 'world'],
+      ],
+      deletions: [],
+    })
+    expect(lines('src/gone.ts')).toEqual({ additions: [], deletions: [[1, 'bye']] })
+  })
+
+  test('the index keeps real line numbers across hunks, CRLF and lines that look like a patch', async () => {
+    const numbered = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, index) => `line ${from + index}`)
+    const before = [
+      ...numbered(1, 10),
+      '-- a/fake.ts',
+      ...numbered(12, 40),
+      'repeat',
+      'repeat',
+      ...numbered(43, 50),
+    ]
+    const after = [
+      ...numbered(1, 9),
+      'inserted',
+      'line 10',
+      '++ b/fake.ts',
+      '@@ -1,1 +1,1 @@',
+      ...numbered(12, 40),
+      'repeat',
+      'changed',
+      ...numbered(43, 50),
+    ]
+    const { load } = store({
+      'old:src/a.ts': before.join('\r\n'),
+      'new:src/a.ts': after.join('\r\n'),
+    })
+    const { changedLines, patch } = await collectPatch({
+      changeSet: changeSet([file('src/a.ts')]),
+      load,
+    })
+    expect(patch.match(/^@@ /gm)).toHaveLength(2)
+    const index = changedLines.get('src/a.ts')
+    expect([...(index?.additions ?? [])]).toEqual([
+      [10, 'inserted'],
+      [12, '++ b/fake.ts'],
+      [13, '@@ -1,1 +1,1 @@'],
+      [44, 'changed'],
+    ])
+    expect([...(index?.deletions ?? [])]).toEqual([
+      [11, '-- a/fake.ts'],
+      [42, 'repeat'],
+    ])
+    for (const [line, text] of index?.additions ?? []) expect(after[line - 1]).toBe(text)
+    for (const [line, text] of index?.deletions ?? []) expect(before[line - 1]).toBe(text)
+  })
+
+  test('a hunk header without counts means one line', () => {
+    const index = indexChangedLines('@@ -3 +3 @@\n-a\n+b\n\\ No newline at end of file\n')
+    expect([...index.deletions]).toEqual([[3, 'a']])
+    expect([...index.additions]).toEqual([[3, 'b']])
   })
 
   test('aborting stops the collection', async () => {

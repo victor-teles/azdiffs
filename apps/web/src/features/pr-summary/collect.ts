@@ -1,13 +1,15 @@
-// The diff an AI summary is made from: every changed file of a comparison as a unified
-// diff, in tree order, within the size budget. Generated and binary files, files whose
-// diff alone is too large, and everything after the budget is spent are left out with
-// their reason. Contents come through the same sources and cache as the Files view.
+// The diff an AI summary or a review guide is made from: every changed file of a
+// comparison as a unified diff, in tree order, within the size budget. Generated and
+// binary files, files whose diff alone is too large, and everything after the budget is
+// spent are left out with their reason. Contents come through the same sources and cache
+// as the Files view.
 import { createTwoFilesPatch, FILE_HEADERS_ONLY } from 'diff'
 import type { ChangedFile, ChangeSet } from '../pr-files/change-set.ts'
 import { createContentQueue } from '../pr-files/content-queue.ts'
 import { decodeFileContent, type FileContent } from '../pr-files/file-content.ts'
 import { isGeneratedFile } from '../pr-files/generated-files.ts'
 import { newSource, oldSource, type Source, sourceKey } from '../pr-files/use-file-contents.ts'
+import { type ChangedLines, indexChangedLines } from './changed-lines.ts'
 
 /** Must match the server's limit (apps/cli/src/ai/summary-endpoint.ts). */
 export const MAX_PATCH_BYTES = 300 * 1024
@@ -27,6 +29,8 @@ export interface CollectedPatch {
   patch: string
   files: { included: number; total: number }
   skipped: SkippedFile[]
+  /** What changed in each file of the diff: the evidence a review guide may cite. */
+  changedLines: ReadonlyMap<string, ChangedLines>
 }
 
 /** Loads one version's bytes by its version key (the content cache). */
@@ -73,6 +77,7 @@ export async function collectPatch({
   try {
     queue.add(files.filter((file) => !isGeneratedFile(file.path)).map((file) => file.path))
     const parts: string[] = []
+    const changedLines = new Map<string, ChangedLines>()
     const skipped: SkippedFile[] = []
     let total = 0
     let budgetSpent = false
@@ -98,6 +103,7 @@ export async function collectPatch({
         skipped.push({ path: file.path, reason: 'over-budget' })
       } else {
         parts.push(result.patch)
+        changedLines.set(file.path, indexChangedLines(result.patch))
         total += result.bytes
       }
     }
@@ -105,6 +111,7 @@ export async function collectPatch({
       patch: parts.join(''),
       files: { included: parts.length, total: files.length },
       skipped,
+      changedLines,
     }
   } finally {
     signal?.removeEventListener('abort', onAbort)

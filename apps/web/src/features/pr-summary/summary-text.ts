@@ -1,7 +1,8 @@
-// The words of the Summary card that depend on data: the provider note, the coverage
-// line and the error lines (pure, in the page's language).
+// The words of the AI cards that depend on data: the provider note, the coverage line and
+// the error lines (pure, in the page's language).
 import { messages } from '../../i18n/index.ts'
 import type { AiTool, Summary, SummaryErrorKind } from './api.ts'
+import type { Operation } from './use-summary.ts'
 
 /** `Sends this pull request's changes to Anthropic (Claude Code)` */
 export function providerNote(tool: AiTool): string {
@@ -28,8 +29,25 @@ export function coverageText(coverage: Summary['coverage']): string | null {
 }
 
 /** One line saying what went wrong and what to do. */
-export function errorText(kind: SummaryErrorKind, tool: AiTool): string {
+export function errorText(
+  kind: SummaryErrorKind,
+  tool: AiTool,
+  operation: Operation = 'summary',
+): string {
   const errors = messages().summary.errors
+  if (operation === 'guide') {
+    const guideErrors = messages().guide.errors
+    switch (kind) {
+      case 'too-large':
+        return guideErrors.tooLarge
+      case 'failed':
+        return guideErrors.failed(tool.name)
+      case 'nothing-to-summarize':
+        return guideErrors.nothing
+      case 'unusable-guide':
+        return guideErrors.unusable(tool.name)
+    }
+  }
   switch (kind) {
     case 'tool-missing':
       return errors.toolMissing(tool.name)
@@ -42,6 +60,7 @@ export function errorText(kind: SummaryErrorKind, tool: AiTool): string {
     case 'busy':
       return errors.busy
     case 'failed':
+    case 'unusable-guide':
       return errors.failed(tool.name)
     case 'nothing-to-summarize':
       return errors.nothingToSummarize

@@ -5,8 +5,9 @@
 // `codeBlock`; this file knows nothing about what they mean.
 // Images are links, unless a `MarkdownImagesProvider` says where an image's bytes come from
 // (Plan 017: the pull request's own attachments); those show inline from a `blob:` URL, and
-// pressing one previews it over the page.
-import { useQuery } from '@tanstack/react-query'
+// pressing one previews it over the page. `documentImages` lists the images of a document
+// (Plan 021: comparing the description's screenshots).
+import { queryOptions, useQuery } from '@tanstack/react-query'
 import {
   createContext,
   memo,
@@ -141,6 +142,51 @@ export function MarkdownImagesProvider({
   return <ImageSourceContext.Provider value={source}>{children}</ImageSourceContext.Provider>
 }
 
+/** Where the images around here come from; null when every image is a link. */
+export function useMarkdownImageSource(): MarkdownImageSource | null {
+  return useContext(ImageSourceContext)
+}
+
+/** One read per image, shared by every place that shows it. */
+export function markdownImageQuery(source: MarkdownImageSource, url: string) {
+  return queryOptions({
+    queryKey: ['markdown-image', url],
+    queryFn: () => source.load(url),
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: 10 * 60_000,
+    // The transport already retries throttling and network failures.
+    retry: false,
+  })
+}
+
+const objectUrls = new WeakMap<Blob, { url: string; users: number }>()
+
+/**
+ * A `blob:` URL for the image while it is shown here; null without an image. Every place
+ * that shows the same image shares one URL, and the last one to go ends it: an image that
+ * moves between two places keeps showing, and is not read from an address that just ended.
+ */
+export function useObjectUrl(blob: Blob | null): string | null {
+  const [objectUrl, setObjectUrl] = useState<string | null>(null)
+  useEffect(() => {
+    if (blob === null) {
+      setObjectUrl(null)
+      return
+    }
+    const shared = objectUrls.get(blob) ?? { url: URL.createObjectURL(blob), users: 0 }
+    shared.users++
+    objectUrls.set(blob, shared)
+    setObjectUrl(shared.url)
+    return () => {
+      shared.users--
+      if (shared.users > 0) return
+      objectUrls.delete(blob)
+      URL.revokeObjectURL(shared.url)
+    }
+  }, [blob])
+  return objectUrl
+}
+
 const LINK = 'text-accent underline-offset-2 hover:underline'
 
 /** An image as a link to it, named by its alt text (or inline, see `InlineImage`). */
@@ -188,28 +234,8 @@ function InlineImage({
   alt: string
   label: string
 }) {
-  const t = useT()
-  const query = useQuery({
-    queryKey: ['markdown-image', url],
-    queryFn: () => source.load(url),
-    staleTime: Number.POSITIVE_INFINITY,
-    gcTime: 10 * 60_000,
-    // The transport already retries throttling and network failures.
-    retry: false,
-  })
-  const blob = query.data ?? null
-  const [objectUrl, setObjectUrl] = useState<string | null>(null)
-  const [previewing, setPreviewing] = useState(false)
-  useEffect(() => {
-    if (blob === null) {
-      setObjectUrl(null)
-      return
-    }
-    const created = URL.createObjectURL(blob)
-    setObjectUrl(created)
-    return () => URL.revokeObjectURL(created)
-  }, [blob])
-
+  const query = useQuery(markdownImageQuery(source, url))
+  const objectUrl = useObjectUrl(query.data ?? null)
   return (
     <span
       className="my-1.5 flex h-40 w-fit min-w-40 max-w-full items-center justify-center overflow-hidden rounded-md border border-border bg-raised"
@@ -217,32 +243,7 @@ function InlineImage({
       data-state={objectUrl !== null ? 'loaded' : query.isPending ? 'loading' : 'link'}
     >
       {objectUrl !== null ? (
-        <>
-          <a
-            href={objectUrl}
-            target="_blank"
-            rel="noopener"
-            title={t.common.markdown.previewImage(alt)}
-            aria-label={t.common.markdown.previewImage(alt)}
-            aria-haspopup="dialog"
-            onClick={(event) => {
-              // A plain press previews in place; Cmd/Ctrl/Shift or middle press still opens a tab.
-              if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return
-              event.preventDefault()
-              setPreviewing(true)
-            }}
-            className="flex h-full max-w-full cursor-zoom-in items-center"
-          >
-            <img
-              src={objectUrl}
-              alt={alt}
-              className="block h-auto max-h-full w-auto max-w-full object-contain"
-            />
-          </a>
-          {previewing ? (
-            <ImagePreview url={objectUrl} alt={alt} onClose={() => setPreviewing(false)} />
-          ) : null}
-        </>
+        <ZoomableImage url={objectUrl} alt={alt} />
       ) : (
         <a
           href={src}
@@ -254,6 +255,40 @@ function InlineImage({
         </a>
       )}
     </span>
+  )
+}
+
+/** An image that fits its frame and previews over the page when pressed. */
+export function ZoomableImage({ url, alt }: { url: string; alt: string }) {
+  const words = useT().common.markdown
+  const [previewing, setPreviewing] = useState(false)
+  return (
+    <>
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener"
+        title={words.previewImage(alt)}
+        aria-label={words.previewImage(alt)}
+        aria-haspopup="dialog"
+        onClick={(event) => {
+          // A plain press previews in place; Cmd/Ctrl/Shift or middle press still opens a tab.
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return
+          event.preventDefault()
+          setPreviewing(true)
+        }}
+        className="flex h-full max-w-full cursor-zoom-in items-center"
+      >
+        <img
+          src={url}
+          alt={alt}
+          className="block h-auto max-h-full w-auto max-w-full object-contain"
+        />
+      </a>
+      {previewing ? (
+        <ImagePreview url={url} alt={alt} onClose={() => setPreviewing(false)} />
+      ) : null}
+    </>
   )
 }
 
@@ -307,6 +342,34 @@ const COMPONENTS: Components = {
 function urlTransform(url: string): string {
   const safe = defaultUrlTransform(url)
   return /^(https?:|mailto:|#)/i.test(safe) ? safe : ''
+}
+
+/** An image of a document, as written. */
+export interface DocumentImage {
+  src: string
+  /** The author's alt text, or '' without one. */
+  alt: string
+}
+
+/**
+ * The images `Markdown` would show for this source, in document order: the same parse
+ * decides, so an image in a code example or in raw HTML is none here either.
+ */
+export function documentImages(source: string): DocumentImage[] {
+  const images: DocumentImage[] = []
+  const visit = (node: HastNode): void => {
+    const { src, alt } = node.properties ?? {}
+    if (node.tagName === 'img' && typeof src === 'string' && urlTransform(src) !== '') {
+      images.push({ src: urlTransform(src), alt: typeof alt === 'string' ? alt.trim() : '' })
+    }
+    for (const child of node.children ?? []) visit(child)
+  }
+  ReactMarkdown({
+    children: source,
+    remarkPlugins: REMARK_PLUGINS,
+    rehypePlugins: [() => visit],
+  })
+  return images
 }
 
 function withCodeBlocks(codeBlock: CodeBlockRenderer): Components {

@@ -80,11 +80,21 @@ All arguments and options: [Command line](docs/cli.md).
 - **Suggestions.** A reviewer suggests a change to the commented lines. The author
   commits the suggestion from azdiffs. Suggestions use the Azure DevOps format, so they
   also work in the Azure DevOps web interface.
-- **AI summary (optional).** If [Claude Code](https://www.anthropic.com/claude-code) or the
-  [GitHub Copilot CLI](https://github.com/features/copilot/cli) is installed, the Overview
-  offers a summary of the pull request (pick the tool next to the button when both are). azdiffs
-  sends nothing until you click **Summarize changes**. The summary is written in the language of
-  the page. Copilot is offered on version 1.0.18, the one its no-tools setup was checked on.
+- **Review map (optional, AI).** **Analyze changes** shows what the pull request changes as
+  connected steps, with possible bugs and security, performance, design and accessibility
+  problems. Each finding points to a changed line and says how to check it. **Start guided
+  review** lists the files in that order. The findings are suggestions: verify each one.
+- **AI summary (optional).** **Summarize changes** writes a short text about the pull request.
+- **AI tools.** The map and the summary need [Claude Code](https://www.anthropic.com/claude-code)
+  or the [GitHub Copilot CLI](https://github.com/features/copilot/cli) on your computer (pick the
+  tool next to the buttons when both are installed). azdiffs sends nothing until you click one of
+  the two buttons. The answers are in the language of the page. Copilot is offered on version
+  1.0.18, the one its no-tools setup was checked on.
+- **Compare screenshots.** See two images of the description side by side.
+- **Review point.** Save the update you reviewed. After the next push, one click shows only what
+  changed since then.
+- **Copy feedback.** Pick open threads and copy them as a prompt for the author's coding
+  assistant. You see the exact text first, and azdiffs sends nothing.
 - **Languages.** The browser pages are in English, Brazilian Portuguese, and Spanish.
   azdiffs uses your browser's language by default. To change it, use the language menu
   at the bottom of the sidebar.
@@ -130,17 +140,18 @@ download it from a GitHub release or build it, see [Browser extension](docs/exte
 azdiffs has no hosted service. The page in your browser calls Azure DevOps directly.
 
 - **The server listens on loopback only.** It serves the page and hands the credential to
-  that page. It never receives repository content.
+  that page. It receives code only when you click **Analyze changes** or **Summarize
+  changes**.
 - **The page connects to three places only.** The Content Security Policy allows the
   local server, `dev.azure.com`, and `app.vssps.visualstudio.com`.
 - **The Azure CLI method stores no credential.** azdiffs asks the Azure CLI for a token
   that lasts about one hour, and keeps the token in memory.
 - **A Personal Access Token stays in a private file.** The file has mode `0600`, and
   azdiffs sends the token to `https://dev.azure.com` only.
-- **The AI summary is opt-in.** Only after you click **Summarize changes**, azdiffs gives
-  the diff to the tool you picked on your computer (Claude Code or Copilot), which sends it to
-  its provider (Anthropic or GitHub). The tool runs with no tools of its own: it cannot run
-  commands, read files, or browse.
+- **AI is opt-in.** Only after you click **Analyze changes** or **Summarize changes**, azdiffs
+  gives the diff, the title and the description to the tool you picked on your computer (Claude
+  Code or Copilot), which sends them to its provider (Anthropic or GitHub). The tool runs with no
+  tools of its own: it cannot run commands, read files, or browse.
 
 The full description: [Sign-in and security](docs/sign-in-and-security.md).
 
@@ -148,7 +159,8 @@ The full description: [Sign-in and security](docs/sign-in-and-security.md).
 
 - [Command line](docs/cli.md): arguments, options, the review queue, exit codes.
 - [Reviewing pull requests](docs/reviewing.md): the inbox, comments, suggestions,
-  completing, resolving conflicts, the AI summary.
+  comparing updates and screenshots, completing, resolving conflicts, the review map and the
+  AI summary.
 - [Browser extension](docs/extension.md): what the extension redirects and how to
   install it.
 - [Sign-in and security](docs/sign-in-and-security.md): `azdiffs setup`, saved settings,

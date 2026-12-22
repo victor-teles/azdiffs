@@ -1,6 +1,6 @@
 // The review top bar's "View options" popover: layout, long lines, whitespace changes,
-// the syntax theme, which comments show, and which changes are compared (all, or since an
-// earlier update).
+// the syntax theme, which comments show, which changes are compared (all, or since an
+// earlier update), and the saved review point.
 import type { Iteration } from '@azdiffs/azure-devops'
 import { type ReactNode, useId } from 'react'
 import { IconButton, Segmented } from '../../../components/ui/controls.tsx'
@@ -24,6 +24,8 @@ export interface ViewOptionsProps {
   iterations: readonly Iteration[]
   since: number | null
   onSinceChange(since: number | null): void
+  /** The saved review point, under the comparison it can open. */
+  reviewPoint: ReactNode | null
   commentFilter: CommentFilter
   onCommentFilterChange(filter: CommentFilter): void
   /** The syntax themes of the color mode in effect, and that mode's choice. */
@@ -84,6 +86,7 @@ export function ViewOptions(props: ViewOptionsProps) {
             </select>
           </Row>
         )}
+        {props.reviewPoint}
         <Row label={words.layout}>
           <Segmented<DiffStyle>
             label={words.layout}

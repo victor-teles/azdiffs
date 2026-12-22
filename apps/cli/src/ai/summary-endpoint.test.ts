@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
 import { request as httpRequest } from 'node:http'
 import { type RunningServer, startServer } from '../server.ts'
+import { GUIDE_SCHEMA } from './prompt.ts'
 import type { SummaryOutcome } from './run-tool.ts'
 import { createAiRoutes, MAX_PATCH_BYTES } from './summary-endpoint.ts'
 import type { DetectedTool } from './tools.ts'
@@ -44,6 +45,7 @@ function summaryBody(extra: Record<string, unknown> = {}) {
 describe('AI routes', () => {
   let running: RunningServer
   let prompts: string[] = []
+  let schemas: Array<string | undefined> = []
   let next: (signal: AbortSignal) => Promise<SummaryOutcome>
   let tools: DetectedTool[] = [CLAUDE]
   let now = Date.parse('2026-11-28T10:00:00Z')
@@ -56,8 +58,9 @@ describe('AI routes', () => {
         apiRoutes: createAiRoutes({
           launchKey: KEY,
           detectTools: async () => tools,
-          summarize: async (_tool, prompt, signal) => {
+          summarize: async (_tool, prompt, signal, schema) => {
             prompts.push(prompt)
+            schemas.push(schema)
             signal.addEventListener('abort', () => prompts.push('aborted'))
             return next(signal)
           },
@@ -70,6 +73,7 @@ describe('AI routes', () => {
   afterAll(() => running.close())
   beforeEach(() => {
     prompts = []
+    schemas = []
     tools = [CLAUDE]
     next = async () => ({ kind: 'ok', text: '**In short:** fine.' })
   })
@@ -259,6 +263,11 @@ describe('AI routes', () => {
       { ...summaryBody(), patch: '' },
       { ...summaryBody(), language: 'fr' },
       { ...summaryBody(), language: 'pt' },
+      { ...summaryBody(), mode: 'map' },
+      { ...summaryBody(), mode: 'summary' },
+      { ...summaryBody(), mode: null },
+      { ...summaryBody(), mode: 'guide', cachedOnly: true },
+      { ...summaryBody(), mode: 'guide', patch: '' },
     ]) {
       const response = await post('/api/ai/summary', body)
       expect(response.status).toBe(400)
@@ -311,6 +320,67 @@ describe('AI routes', () => {
     expect(json(busy)).toEqual({ error: 'busy' })
     release({ kind: 'ok', text: 'Done.' })
     expect((await first).status).toBe(200)
+  })
+
+  test('a guide has its own answer and never reads or writes the summary cache', async () => {
+    const pullRequest = { ...summaryBody().pullRequest, pullRequestId: 98 }
+    const body = summaryBody({ pullRequest, iterationId: 8, sourceCommit: '8'.repeat(40) })
+    const guide = { ...body, mode: 'guide' }
+    const lookup = () => post('/api/ai/summary', { ...body, cachedOnly: true })
+
+    next = async () => ({ kind: 'ok', text: '{"groups":[]}' })
+    const first = await post('/api/ai/summary', guide)
+    expect(first.status).toBe(200)
+    expect(first.headers['cache-control']).toBe('no-store')
+    expect(json(first)).toEqual({
+      guide: '{"groups":[]}',
+      tool: 'claude',
+      generatedAt: new Date(now).toISOString(),
+      iterationId: 8,
+      sourceCommit: '8'.repeat(40),
+      language: 'en',
+    })
+    expect(prompts).toHaveLength(1)
+    expect(prompts[0]).toContain('Answer with one JSON value in exactly this shape')
+    expect(schemas).toEqual([GUIDE_SCHEMA])
+    // The guide is not this update's summary...
+    expect(json(await lookup())).toEqual({ summary: null })
+
+    // ...asking again runs again...
+    await post('/api/ai/summary', guide)
+    expect(prompts).toHaveLength(2)
+
+    // ...and a cached summary is not a guide.
+    next = async () => ({ kind: 'ok', text: 'A summary.' })
+    await post('/api/ai/summary', body)
+    expect(prompts).toHaveLength(3)
+    expect(prompts[2]).toContain('### What changed')
+    expect(schemas[2]).toBeUndefined()
+    next = async () => ({ kind: 'ok', text: '{"groups":[1]}' })
+    expect(json(await post('/api/ai/summary', guide))).toMatchObject({ guide: '{"groups":[1]}' })
+    expect(prompts).toHaveLength(4)
+    expect(json(await lookup())).toMatchObject({ summary: 'A summary.' })
+  })
+
+  test('a guide and a summary share the run lock, in both directions', async () => {
+    const summary = summaryBody({ iterationId: 50, sourceCommit: '5'.repeat(40) })
+    const guide = { ...summary, mode: 'guide' }
+    for (const [running, refused] of [
+      [guide, summary],
+      [{ ...summary, regenerate: true }, guide],
+    ] as const) {
+      prompts = []
+      let release: (outcome: SummaryOutcome) => void = () => {}
+      next = () => new Promise((resolve) => (release = resolve))
+      const first = post('/api/ai/summary', running)
+      while (prompts.length === 0) await Bun.sleep(5)
+      const busy = await post('/api/ai/summary', refused)
+      expect(busy.status).toBe(429)
+      expect(json(busy)).toEqual({ error: 'busy' })
+      release({ kind: 'ok', text: 'Done.' })
+      expect((await first).status).toBe(200)
+      expect(prompts).toHaveLength(1)
+    }
   })
 
   test('tool failures map to statuses', async () => {

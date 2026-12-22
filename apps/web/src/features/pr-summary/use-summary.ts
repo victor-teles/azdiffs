@@ -1,6 +1,7 @@
-// The Summary card's state: the installed tools, the chosen one (remembered), the cached
-// summary of the latest update, and a run started by a click: collect the diff, send it,
-// cancel. Nothing loads file contents until the click.
+// The Overview's AI state: the installed tools, the chosen one (remembered), the latest
+// update's cached summary and review guide, and one run at a time started by a click:
+// collect the diff, send it for a summary or a guide, cancel. Nothing loads file contents
+// until the click.
 import type { Iteration, PullRequest } from '@azdiffs/azure-devops'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -11,15 +12,20 @@ import { fetchContent } from '../pr-files/use-file-contents.ts'
 import {
   type AiTool,
   type AiToolId,
+  generateGuide,
   generateSummary,
   listAiTools,
   lookupSummary,
   type Summary,
+  type SummaryContent,
   SummaryError,
   type SummaryErrorKind,
   type SummaryTarget,
 } from './api.ts'
 import { collectPatch } from './collect.ts'
+import { buildGuide, UnusableGuideError } from './guide.ts'
+import { type GuideRecord, useGuide } from './guide-store.ts'
+import { chooseTool, useChosenTool } from './tool-choice.ts'
 
 export const summaryKeys = {
   tools: ['ai', 'tools'] as const,
@@ -48,28 +54,13 @@ export function useAiTools() {
   })
 }
 
-const TOOL_STORAGE_KEY = 'azdiffs.summaryTool'
-
-function rememberedTool(): string | null {
-  try {
-    return window.localStorage.getItem(TOOL_STORAGE_KEY)
-  } catch {
-    return null
-  }
-}
-
-function rememberTool(id: AiToolId): void {
-  try {
-    window.localStorage.setItem(TOOL_STORAGE_KEY, id)
-  } catch {
-    // Storage disabled: the first tool is chosen next time.
-  }
-}
+/** What a run makes. Each click runs one of them, never both. */
+export type Operation = 'summary' | 'guide'
 
 export type RunState =
   | { kind: 'idle' }
-  | { kind: 'running'; startedAt: number }
-  | { kind: 'error'; error: SummaryErrorKind }
+  | { kind: 'running'; operation: Operation; startedAt: number }
+  | { kind: 'error'; operation: Operation; error: SummaryErrorKind }
 
 export interface SummaryController {
   tool: AiTool
@@ -78,10 +69,15 @@ export interface SummaryController {
   summary: Summary | null
   /** The summary describes an earlier update than the latest. */
   stale: boolean
+  /** This update's review guide, or null. An earlier update's never shows. */
+  guide: GuideRecord | null
   run: RunState
   /** False until the latest update's file list is known. */
   ready: boolean
-  start(options: { regenerate: boolean }): void
+  /** A guide is kept per signed-in user: false until they are known too. */
+  guideReady: boolean
+  /** `regenerate`: ask again although this update has a summary already. */
+  start(operation: Operation, options?: { regenerate: boolean }): void
   cancel(): void
 }
 
@@ -100,7 +96,7 @@ export function useSummary({
   changeSet: ChangeSet | undefined
 }): SummaryController {
   const queryClient = useQueryClient()
-  const [chosen, setChosen] = useState<string | null>(rememberedTool)
+  const chosen = useChosenTool()
   const tool = tools.find((candidate) => candidate.id === chosen) ?? (tools[0] as AiTool)
   const [run, setRun] = useState<RunState>({ kind: 'idle' })
   const controller = useRef<AbortController | null>(null)
@@ -130,16 +126,17 @@ export function useSummary({
     retry: false,
   })
   const summary = cached.data ?? null
+  const { key: guideKey, record: guide } = useGuide({ scope, pullRequest, latest, tool: tool.id })
 
   useEffect(() => () => controller.current?.abort(), [])
 
   const start = useCallback(
-    ({ regenerate }: { regenerate: boolean }) => {
-      if (changeSet === undefined) return
+    (operation: Operation, { regenerate } = { regenerate: false }) => {
+      if (changeSet === undefined || (operation === 'guide' && guideKey === null)) return
       controller.current?.abort()
       const current = new AbortController()
       controller.current = current
-      setRun({ kind: 'running', startedAt: Date.now() })
+      setRun({ kind: 'running', operation, startedAt: Date.now() })
       void (async () => {
         try {
           const collected = await collectPatch({
@@ -148,29 +145,46 @@ export function useSummary({
             signal: current.signal,
           })
           if (collected.files.included === 0) throw new SummaryError('nothing-to-summarize')
-          const result = await generateSummary(
-            target,
-            {
-              title: pullRequest.title,
-              description: pullRequest.description,
-              targetBranch: pullRequest.targetBranch,
-              sourceBranch: pullRequest.sourceBranch,
-              patch: collected.patch,
-              includedFiles: collected.files.included,
-              skipped: collected.skipped,
-            },
-            { regenerate, signal: current.signal },
-          )
-          if (current.signal.aborted) return
-          queryClient.setQueryData(summaryKeys.summary(target), result)
+          const { title, description, targetBranch, sourceBranch } = pullRequest
+          const content: SummaryContent = {
+            title,
+            description,
+            targetBranch,
+            sourceBranch,
+            patch: collected.patch,
+            includedFiles: collected.files.included,
+            skipped: collected.skipped,
+          }
+          if (operation === 'guide') {
+            const answer = await generateGuide(target, content, current.signal)
+            if (current.signal.aborted || guideKey === null) return
+            const record: GuideRecord = {
+              guide: buildGuide({ text: answer.guide, files: changeSet.files, collected }),
+              tool: answer.tool,
+              iterationId: answer.iterationId,
+              generatedAt: answer.generatedAt,
+              title,
+              description,
+            }
+            // Files looks the guide up by the chosen tool: make the one just used the choice.
+            chooseTool(tool.id)
+            queryClient.setQueryData(guideKey, record)
+          } else {
+            const result = await generateSummary(target, content, {
+              regenerate,
+              signal: current.signal,
+            })
+            if (current.signal.aborted) return
+            queryClient.setQueryData(summaryKeys.summary(target), result)
+          }
           setRun({ kind: 'idle' })
         } catch (error) {
           if (current.signal.aborted) return
-          setRun({ kind: 'error', error: error instanceof SummaryError ? error.kind : 'failed' })
+          setRun({ kind: 'error', operation, error: errorKind(error) })
         }
       })()
     },
-    [changeSet, queryClient, scope, target, pullRequest],
+    [changeSet, guideKey, queryClient, scope, target, tool.id, pullRequest],
   )
 
   const cancel = useCallback(() => {
@@ -180,20 +194,40 @@ export function useSummary({
     setRun({ kind: 'idle' })
   }, [])
 
-  const chooseTool = useCallback((id: AiToolId) => {
-    rememberTool(id)
-    setChosen(id)
-    setRun({ kind: 'idle' })
-  }, [])
+  // The prompt holds the title and the description: an answer about the old ones would be
+  // thrown away, so a guide that is being made stops when they change.
+  const makingGuide = run.kind === 'running' && run.operation === 'guide'
+  const input = `${pullRequest.title}\n${pullRequest.description}`
+  const guideInput = useRef(input)
+  useEffect(() => {
+    if (guideInput.current === input) return
+    guideInput.current = input
+    if (makingGuide) cancel()
+  }, [input, makingGuide, cancel])
+
+  const choose = useCallback(
+    (id: AiToolId) => {
+      cancel()
+      chooseTool(id)
+    },
+    [cancel],
+  )
 
   return {
     tool,
-    chooseTool,
+    chooseTool: choose,
     summary,
     stale: summary !== null && summary.iterationId !== latest.id,
+    guide,
     run,
     ready: changeSet !== undefined,
+    guideReady: changeSet !== undefined && guideKey !== null,
     start,
     cancel,
   }
+}
+
+function errorKind(error: unknown): SummaryErrorKind {
+  if (error instanceof SummaryError) return error.kind
+  return error instanceof UnusableGuideError ? 'unusable-guide' : 'failed'
 }

@@ -25,6 +25,7 @@ process.stdin.on('end', () => {
     cwdEntries: fs.readdirSync(process.cwd()),
     azdiffsNames: Object.keys(process.env).filter((name) => /^AZDIFFS_/i.test(name)),
     path: process.env.PATH,
+    safeMode: process.env.CLAUDE_CODE_SAFE_MODE ?? null,
     stdin: input,
     pid: process.pid,
   }))
@@ -34,6 +35,12 @@ process.stdin.on('end', () => {
       break
     case 'big':
       process.stdout.write('x'.repeat(100 * 1024))
+      break
+    case 'schema':
+      process.stdout.write(JSON.stringify({ result: 'done', structured_output: { groups: [] } }))
+      break
+    case 'declined':
+      process.stdout.write(JSON.stringify({ result: 'I cannot answer that.' }))
       break
     case 'empty':
       break
@@ -78,6 +85,7 @@ function setup(mode: string) {
     JSON.parse(readFileSync(record, 'utf8')) as {
       argv: string[]
       cwd: string
+      safeMode: string | null
       cwdEntries: string[]
       azdiffsNames: string[]
       stdin: string
@@ -86,7 +94,7 @@ function setup(mode: string) {
   return { executable, env, read }
 }
 
-function tool(id: 'claude' | 'codex', executable: string): DetectedTool {
+function tool(id: DetectedTool['id'], executable: string): DetectedTool {
   const adapter = AI_ADAPTERS.find((candidate) => candidate.id === id)
   if (adapter === undefined) throw new Error('no adapter')
   return { id, name: adapter.name, provider: adapter.provider, executable }
@@ -128,10 +136,42 @@ describe('createSummarizer', () => {
     ])
     expect(seen.argv.join(' ')).not.toContain('Summarize')
     expect(seen.azdiffsNames).toEqual([])
+    expect(seen.safeMode).toBe('1')
     expect(seen.cwdEntries).toEqual([])
     expect(seen.cwd).not.toBe(process.cwd())
     expect(existsSync(seen.cwd)).toBe(false)
     expect(logs).toEqual([])
+  })
+
+  test('with a schema, Claude Code enforces it and the answer comes from its envelope', async () => {
+    for (const [mode, text] of [
+      ['schema', '{"groups":[]}'],
+      ['declined', 'I cannot answer that.'],
+    ] as const) {
+      const fake = setup(mode)
+      const summarize = createSummarizer({ env: fake.env, log: () => {} })
+      const claude = tool('claude', fake.executable)
+      const outcome = await summarize(
+        claude,
+        'p',
+        new AbortController().signal,
+        '{"type":"object"}',
+      )
+      expect(outcome).toEqual({ kind: 'ok', text })
+      const { argv } = fake.read()
+      expect(argv.slice(-2)).toEqual(['--json-schema', '{"type":"object"}'])
+      expect(argv[argv.indexOf('--output-format') + 1]).toBe('json')
+      expect(argv[argv.indexOf('--tools') + 1]).toBe('')
+    }
+  })
+
+  test('a tool that cannot enforce a schema runs with its usual arguments', async () => {
+    const fake = setup('echo')
+    const summarize = createSummarizer({ env: fake.env, log: () => {} })
+    const copilot = tool('copilot', fake.executable)
+    const outcome = await summarize(copilot, 'p', new AbortController().signal, '{"type":"object"}')
+    expect(outcome).toEqual({ kind: 'ok', text: '**In short:** it works.' })
+    expect(fake.read().argv.join(' ')).not.toContain('schema')
   })
 
   test('a file-answer adapter is read from its answer file', async () => {
@@ -143,6 +183,7 @@ describe('createSummarizer', () => {
       new AbortController().signal,
     )
     expect(outcome).toEqual({ kind: 'ok', text: 'From the file.' })
+    expect(fake.read().safeMode).toBeNull()
     expect(fake.read().cwdEntries).toEqual([])
   })
 

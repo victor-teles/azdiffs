@@ -1,27 +1,31 @@
 #!/usr/bin/env node
 // A stand-in for Claude Code, found on the PATH of an e2e server started with AI tools.
 // It refuses anything but the exact no-tools invocation azdiffs promises: the fixed
-// arguments, the prompt on stdin, an empty working directory and no AZDIFFS_* variable.
+// arguments, safe mode, the prompt on stdin, an empty working directory and no AZDIFFS_*
+// variable.
 // FAKE_CLAUDE_STATE names a JSON file: { "mode": "ok" | "slow", "runs": file counting
 // runs (one line each), "prompt": file receiving the last prompt, "pid": file receiving
-// the process id of a slow run }.
+// the process id of a slow run, "guide": the answer to "Analyze changes" }.
 import { appendFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 
 const args = process.argv.slice(2)
 if (args.length === 1 && args[0] === '--version') {
-  process.stdout.write('2.1.332 (Claude Code)\n')
+  process.stdout.write('2.1.354 (Claude Code)\n')
   process.exit(0)
 }
 
+// "Analyze changes" also passes the answer's JSON schema and reads a JSON envelope.
+const schemaAt = args.indexOf('--json-schema')
 const EXPECTED = [
   '-p',
   '--output-format',
-  'text',
+  schemaAt === -1 ? 'text' : 'json',
   '--tools',
   '',
   '--strict-mcp-config',
   '--disable-slash-commands',
   '--no-session-persistence',
+  ...(schemaAt === -1 ? [] : ['--json-schema', args[schemaAt + 1]]),
 ]
 const refuse = (message) => {
   process.stderr.write(`fake claude: ${message}\n`)
@@ -30,7 +34,17 @@ const refuse = (message) => {
 if (JSON.stringify(args) !== JSON.stringify(EXPECTED)) refuse(`unexpected arguments ${JSON.stringify(args)}`)
 const leaked = Object.keys(process.env).filter((name) => /^AZDIFFS_/i.test(name))
 if (leaked.length > 0) refuse(`azdiffs variables reached the tool: ${leaked.join(', ')}`)
+if (process.env.CLAUDE_CODE_SAFE_MODE !== '1') refuse('safe mode is off')
 if (readdirSync(process.cwd()).length > 0) refuse('the working directory is not empty')
+
+/** Claude Code's JSON envelope; an answer that is not JSON has no structured output. */
+const envelope = (text) => {
+  let structured
+  try {
+    structured = JSON.parse(text)
+  } catch {}
+  return JSON.stringify({ type: 'result', result: text, structured_output: structured })
+}
 
 const state = JSON.parse(readFileSync(process.env.FAKE_CLAUDE_STATE ?? '', 'utf8'))
 let prompt = ''
@@ -42,7 +56,9 @@ process.stdin.on('end', () => {
   if (!prompt.includes('<pull_request>')) refuse('no prompt on stdin')
   appendFileSync(state.runs, 'run\n')
   writeFileSync(state.prompt, prompt)
-  const answer = [
+  const isGuide = prompt.includes('Answer with one JSON value')
+  if (isGuide && state.guide === null) refuse('no guide answer was set')
+  const summary = [
     '**In short:** Adds retry with backoff to the fixture client so brief network failures no longer fail a request.',
     '',
     '### What changed',
@@ -53,6 +69,9 @@ process.stdin.on('end', () => {
     '- **Possible bug** · `src/client/retry.ts:12`: a request that always fails might be retried forever when the count is 0.',
     '',
   ].join('\n')
+  if (isGuide !== (schemaAt !== -1)) refuse('the schema belongs to the guide, and only to it')
+  if (isGuide) JSON.parse(args[schemaAt + 1])
+  const answer = isGuide ? envelope(state.guide) : summary
   if (state.mode === 'slow') {
     writeFileSync(state.pid, String(process.pid))
     setTimeout(() => process.stdout.write(answer), 60_000)

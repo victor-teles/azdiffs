@@ -25,6 +25,13 @@ export interface AiAdapter extends AiToolInfo {
    * in azdiffs' own temporary directory, for tools that write their answer to a file.
    */
   args(answerFile: string): readonly string[]
+  /**
+   * The argument list that makes the tool hold its answer to a JSON schema and print it in
+   * Claude Code's JSON envelope. Absent when the tool cannot: the prompt alone asks then.
+   */
+  schemaArgs?(schema: string): readonly string[]
+  /** Fixed variables added to the tool's environment. */
+  env?: Readonly<Record<string, string>>
   answer: 'stdout' | 'file'
   /** Output of a failed run that means "sign in first". */
   signInHint: RegExp
@@ -43,28 +50,35 @@ export interface AiAdapter extends AiToolInfo {
   disabled: string | null
 }
 
+// `--tools ""`: no built-in tools. `--strict-mcp-config` without `--mcp-config`: no MCP
+// servers. `-p` reads the prompt from stdin when no prompt argument is given. Not
+// `--bare`: it skips the user's normal sign-in (OAuth and keychain).
+const claudeArgs = (format: 'text' | 'json'): readonly string[] => [
+  '-p',
+  '--output-format',
+  format,
+  '--tools',
+  '',
+  '--strict-mcp-config',
+  '--disable-slash-commands',
+  '--no-session-persistence',
+]
+
 export const AI_ADAPTERS: readonly AiAdapter[] = [
   {
     id: 'claude',
     name: 'Claude Code',
     provider: 'Anthropic',
     command: 'claude',
-    // `--tools ""`: no built-in tools. `--strict-mcp-config` without `--mcp-config`: no MCP
-    // servers. `-p` reads the prompt from stdin when no prompt argument is given. Not
-    // `--bare`: it skips the user's normal sign-in (OAuth and keychain).
-    args: () => [
-      '-p',
-      '--output-format',
-      'text',
-      '--tools',
-      '',
-      '--strict-mcp-config',
-      '--disable-slash-commands',
-      '--no-session-persistence',
-    ],
+    args: () => claudeArgs('text'),
+    schemaArgs: (schema) => [...claudeArgs('json'), '--json-schema', schema],
+    // Without safe mode the user's CLAUDE.md files shape the answer, and their hooks run:
+    // a UserPromptSubmit hook receives the whole prompt, diff included. Sign-in still works.
+    // The variable, not `--safe-mode`: versions before 2.1.169 refuse the unknown flag.
+    env: { CLAUDE_CODE_SAFE_MODE: '1' },
     answer: 'stdout',
     signInHint: /\/login|not logged in|log in|invalid api key|authenticat/i,
-    verifiedOn: '2.1.332',
+    verifiedOn: '2.1.354',
     disabled: null,
   },
   {

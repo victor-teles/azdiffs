@@ -1,5 +1,6 @@
-// The page's side of `/api/ai/*` on the local server: which AI tools are installed, and
-// summaries. Guarded by the launch key, like `/api/token`. Errors carry a kind only.
+// The page's side of `/api/ai/*` on the local server: which AI tools are installed,
+// summaries and review guides. Guarded by the launch key, like `/api/token`. Errors carry
+// a kind only.
 import * as v from 'valibot'
 import type { Locale } from '../../i18n/locale.ts'
 import { readLaunchKey } from '../session/launch-key.ts'
@@ -40,6 +41,16 @@ const SummarySchema = v.object({
 })
 export type Summary = v.InferOutput<typeof SummarySchema>
 
+const GuideAnswerSchema = v.object({
+  guide: v.string(),
+  tool: v.picklist(['claude', 'codex', 'copilot']),
+  generatedAt: v.string(),
+  iterationId: count,
+  sourceCommit: v.string(),
+})
+/** A review guide as the tool wrote it: text to parse and check (`guide.ts`). */
+export type GuideAnswer = v.InferOutput<typeof GuideAnswerSchema>
+
 const LookupSchema = v.union([SummarySchema, v.object({ summary: v.null() })])
 
 const ErrorSchema = v.object({ error: v.string() })
@@ -53,6 +64,8 @@ export type SummaryErrorKind =
   | 'failed'
   /** Every file was left out, or none could be loaded: there is nothing to send. */
   | 'nothing-to-summarize'
+  /** The tool answered, but not with a guide that matches the changes. */
+  | 'unusable-guide'
   /** The page has no launch key, the server refused it, or did not answer. */
   | 'server'
 
@@ -153,6 +166,19 @@ export async function generateSummary(
   )
   if (!response.ok) throw await errorOf(response)
   const parsed = v.safeParse(SummarySchema, await response.json().catch(() => null))
+  if (!parsed.success) throw new SummaryError('failed')
+  return parsed.output
+}
+
+/** Runs the tool for a review guide. Nothing keeps it but the caller. */
+export async function generateGuide(
+  target: SummaryTarget,
+  content: SummaryContent,
+  signal: AbortSignal,
+): Promise<GuideAnswer> {
+  const response = await post('/api/ai/summary', { ...target, ...content, mode: 'guide' }, signal)
+  if (!response.ok) throw await errorOf(response)
+  const parsed = v.safeParse(GuideAnswerSchema, await response.json().catch(() => null))
   if (!parsed.success) throw new SummaryError('failed')
   return parsed.output
 }
