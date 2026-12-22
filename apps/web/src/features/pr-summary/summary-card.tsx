@@ -1,5 +1,5 @@
 // The AI area of the Overview, shown only when an AI tool is installed. Idle, the card
-// offers "Analyze changes" (a review map, in a card of its own) and "Summarize changes",
+// offers "Analyze changes" (the review, in a card of its own) and "Summarize changes",
 // and says which provider receives the code; a click sends the latest update's diff to the
 // local server, which runs the tool for that one thing. Running shows the time and Cancel;
 // done shows the summary (Markdown, no raw HTML), who made it, for which update, what was
@@ -16,15 +16,14 @@ import { useChangeSet, useIterations } from '../pr-files/queries.ts'
 import { WarningIcon } from '../pr-overview/components/parts.tsx'
 import { usePullRequestPage } from '../pull-request/pull-request-layout.tsx'
 import type { AiTool } from './api.ts'
-import type { PullRequestEvidence } from './behavior-evidence.tsx'
-import { ReviewMapCard } from './review-map-card.tsx'
+import { ModelPicker } from './model-picker.tsx'
+import { ReviewCard } from './review-card.tsx'
 import { coverageText, elapsedText, errorText, providerNote } from './summary-text.ts'
 import { type RunState, type SummaryController, useAiTools, useSummary } from './use-summary.ts'
 
 const CARD = 'rounded-[10px] border border-border bg-surface px-4 py-3'
 
-/** `evidence`: what the page already shows about the whole pull request. */
-export function SummaryCard({ evidence }: { evidence: PullRequestEvidence }) {
+export function SummaryCard() {
   const { pullRequest, scope } = usePullRequestPage()
   const tools = useAiTools()
   const iterations = useIterations(pullRequest.supportsIterations ? scope : null)
@@ -37,7 +36,6 @@ export function SummaryCard({ evidence }: { evidence: PullRequestEvidence }) {
     <SummaryPanel
       key={`${latest.id}:${locale}`}
       tools={tools.data}
-      evidence={evidence}
       pullRequest={pullRequest}
       latest={{ ...latest, sourceCommit: latest.sourceCommit }}
     />
@@ -46,12 +44,10 @@ export function SummaryCard({ evidence }: { evidence: PullRequestEvidence }) {
 
 function SummaryPanel({
   tools,
-  evidence,
   pullRequest,
   latest,
 }: {
   tools: readonly AiTool[]
-  evidence: PullRequestEvidence
   pullRequest: PullRequest
   latest: Parameters<typeof useSummary>[0]['latest']
 }) {
@@ -64,31 +60,22 @@ function SummaryPanel({
   const t = useT()
   const headingId = useId()
   const section = useRef<HTMLElement>(null)
-  const map = useRef<HTMLElement>(null)
+  const review = useRef<HTMLElement>(null)
   const before = useRef({ running: false, guide })
   useEffect(() => {
     const running = run.kind === 'running'
     // Cancel or the end of a run removes the focused Cancel button: the focus goes to the
-    // map that was just made, else it stays here. Never away from somewhere else.
+    // review that was just made, else it stays here. Never away from somewhere else.
     if (before.current.running && !running && document.activeElement === document.body) {
       const made = guide !== null && guide !== before.current.guide
-      ;(made ? map : section).current?.focus()
+      ;(made ? review : section).current?.focus()
     }
     before.current = { running, guide }
   }, [run.kind, guide])
 
   return (
     <>
-      {guide !== null && (
-        <ReviewMapCard
-          ref={map}
-          record={guide}
-          tool={summary.tool}
-          evidence={evidence}
-          busy={run.kind === 'running'}
-          onRegenerate={() => summary.start('guide')}
-        />
-      )}
+      {guide !== null && <ReviewCard ref={review} record={guide} summary={summary} />}
       <section
         ref={section}
         tabIndex={-1}
@@ -112,7 +99,7 @@ function SummaryBody({ summary, tools }: { summary: SummaryController; tools: re
   let status: ReactNode = null
   if (run.kind === 'running') status = <Running summary={summary} run={run} />
   else if (run.kind === 'error') status = <Failed summary={summary} run={run} />
-  // Nothing made yet, or the map was not: what a click can make. Summarizing again has its
+  // Nothing made yet, or the review was not: what a click can make. Summarizing again has its
   // own Regenerate, under the summary.
   else if (!made || summary.guide === null) status = <Actions summary={summary} tools={tools} />
   // Regenerating replaces the summary; an analysis leaves it readable.
@@ -208,6 +195,7 @@ function Actions({ summary, tools }: { summary: SummaryController; tools: readon
             )}
           />
         )}
+        <ModelPicker summary={summary} />
       </div>
       <p className="min-w-0 text-xs text-muted" data-testid="summary-provider">
         {providerNote(summary.tool)}
@@ -313,7 +301,10 @@ function Done({ summary }: { summary: SummaryController }) {
       )}
       <div className="mt-3 space-y-0.5 border-t border-border pt-2.5 text-xs text-muted">
         <p data-testid="summary-footer">
-          {summary.tool.name} · {words.forUpdate(result.iterationId)} ·{' '}
+          {[summary.tool.name, result.model, words.forUpdate(result.iterationId)]
+            .filter((part) => part !== null)
+            .join(' · ')}{' '}
+          ·{' '}
           <time dateTime={result.generatedAt} title={absoluteTime(result.generatedAt)}>
             {relativeTime(result.generatedAt)}
           </time>{' '}

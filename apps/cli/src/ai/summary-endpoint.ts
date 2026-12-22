@@ -16,7 +16,14 @@ import {
   type SummaryLanguage,
 } from './prompt.ts'
 import { GUIDE_TIMEOUT_MS, type Summarizer } from './run-tool.ts'
-import { type AiToolId, type AiToolInfo, type DetectedTool, toolInfo } from './tools.ts'
+import {
+  type AiModel,
+  type AiToolId,
+  type AiToolInfo,
+  adapterFor,
+  type DetectedTool,
+  toolInfo,
+} from './tools.ts'
 
 export const AI_TOOLS_PATH = '/api/ai/tools'
 export const AI_SUMMARY_PATH = '/api/ai/summary'
@@ -54,7 +61,8 @@ const ERROR_STATUS: Readonly<Record<SummaryErrorKind, number>> = {
 }
 
 export interface AiToolsResponse {
-  tools: AiToolInfo[]
+  /** `models`: what can be chosen instead of the tool's default. */
+  tools: (AiToolInfo & { models: readonly AiModel[] })[]
 }
 
 export interface SummaryCoverage {
@@ -67,6 +75,8 @@ export interface SummaryCoverage {
 export interface SummaryResponse {
   summary: string
   tool: AiToolId
+  /** The model's name; null when the tool's default was used and it did not say which. */
+  model: string | null
   /** ISO 8601. */
   generatedAt: string
   iterationId: number
@@ -79,6 +89,8 @@ export interface SummaryResponse {
 export interface GuideResponse {
   guide: string
   tool: AiToolId
+  /** As in `SummaryResponse`. */
+  model: string | null
   /** ISO 8601. */
   generatedAt: string
   iterationId: number
@@ -90,6 +102,8 @@ export interface SummaryRequest {
   /** What to make; `summary` when the request names no mode. */
   mode: 'summary' | 'guide'
   tool: string
+  /** The id of one of the tool's models; null for its default. */
+  model: string | null
   pullRequest: { organization: string; project: string; repository: string; pullRequestId: number }
   iterationId: number
   sourceCommit: string
@@ -130,7 +144,12 @@ export function createAiRoutes(options: AiRoutesOptions): ApiRoute[] {
       if ((await readBody(request, 1024)) === null) {
         return send(response, 400, { error: 'invalid-request' })
       }
-      const body: AiToolsResponse = { tools: (await options.detectTools()).map(toolInfo) }
+      const body: AiToolsResponse = {
+        tools: (await options.detectTools()).map((tool) => ({
+          ...toolInfo(tool),
+          models: adapterFor(tool.id).models,
+        })),
+      }
       return send(response, 200, body)
     },
   }
@@ -152,6 +171,10 @@ export function createAiRoutes(options: AiRoutesOptions): ApiRoute[] {
       const tool = (await options.detectTools()).find((candidate) => candidate.id === parsed.tool)
       if (tool === undefined) return fail(response, 'tool-missing')
 
+      // Only a model from the fixed list reaches the command line.
+      const model = adapterFor(tool.id).models.find(({ id }) => id === parsed.model)
+      if (parsed.model !== null && model === undefined) return fail(response, 'invalid-request')
+
       if (parsed.cachedOnly) {
         return send(response, 200, cache.latest(parsed, tool.id) ?? { summary: null })
       }
@@ -170,18 +193,17 @@ export function createAiRoutes(options: AiRoutesOptions): ApiRoute[] {
       }
       response.once('close', onClose)
       try {
-        const outcome = await options.summarize(
-          tool,
-          promptFor(parsed),
-          controller.signal,
-          parsed.mode === 'guide' ? { schema: GUIDE_SCHEMA, timeoutMs: GUIDE_TIMEOUT_MS } : {},
-        )
+        const outcome = await options.summarize(tool, promptFor(parsed), controller.signal, {
+          ...(model === undefined ? {} : { model: model.id }),
+          ...(parsed.mode === 'guide' ? { schema: GUIDE_SCHEMA, timeoutMs: GUIDE_TIMEOUT_MS } : {}),
+        })
         if (outcome.kind === 'error') {
           if (outcome.error === 'aborted' || controller.signal.aborted) return
           return fail(response, outcome.error)
         }
         const made = {
           tool: tool.id,
+          model: outcome.model ?? model?.name ?? null,
           generatedAt: new Date((options.now ?? Date.now)()).toISOString(),
           iterationId: parsed.iterationId,
           sourceCommit: parsed.sourceCommit,
@@ -335,6 +357,7 @@ export function parseSummaryRequest(raw: string): SummaryRequest | 'invalid' | '
   const pr = body.pullRequest
   const cachedOnly = flag(body.cachedOnly)
   const regenerate = flag(body.regenerate)
+  const model = body.model === undefined ? null : body.model
   // Only the page's guide request names a mode; anything else keeps the summary contract.
   const mode = body.mode === undefined ? 'summary' : body.mode === 'guide' ? 'guide' : null
   const language =
@@ -345,6 +368,7 @@ export function parseSummaryRequest(raw: string): SummaryRequest | 'invalid' | '
     mode === null ||
     language === undefined ||
     !text(body.tool, 32, 1) ||
+    (model !== null && !text(model, 64, 1)) ||
     !text(pr.organization, MAX_NAME, 1) ||
     !text(pr.project, MAX_NAME, 1) ||
     !text(pr.repository, MAX_NAME, 1) ||
@@ -378,6 +402,7 @@ export function parseSummaryRequest(raw: string): SummaryRequest | 'invalid' | '
   return {
     mode,
     tool: body.tool,
+    model,
     pullRequest: {
       organization: pr.organization,
       project: pr.project,

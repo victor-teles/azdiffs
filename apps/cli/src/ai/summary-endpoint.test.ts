@@ -150,7 +150,18 @@ describe('AI routes', () => {
     expect(response.status).toBe(200)
     expect(response.headers['cache-control']).toBe('no-store')
     expect(json(response)).toEqual({
-      tools: [{ id: 'claude', name: 'Claude Code', provider: 'Anthropic' }],
+      tools: [
+        {
+          id: 'claude',
+          name: 'Claude Code',
+          provider: 'Anthropic',
+          models: [
+            { id: 'opus', name: 'Opus' },
+            { id: 'sonnet', name: 'Sonnet' },
+            { id: 'haiku', name: 'Haiku' },
+          ],
+        },
+      ],
     })
     tools = []
     expect(json(await post('/api/ai/tools', {}))).toEqual({ tools: [] })
@@ -164,6 +175,7 @@ describe('AI routes', () => {
     expect(json(first)).toEqual({
       summary: '**In short:** fine.',
       tool: 'claude',
+      model: null,
       generatedAt: '2026-11-28T10:00:00.000Z',
       iterationId: 2,
       sourceCommit: 'a'.repeat(40),
@@ -263,6 +275,10 @@ describe('AI routes', () => {
       { ...summaryBody(), patch: '' },
       { ...summaryBody(), language: 'fr' },
       { ...summaryBody(), language: 'pt' },
+      { ...summaryBody(), model: 3 },
+      { ...summaryBody(), model: '' },
+      { ...summaryBody(), model: 'claude-opus-5-6' },
+      { ...summaryBody(), model: '--tools' },
       { ...summaryBody(), mode: 'map' },
       { ...summaryBody(), mode: 'summary' },
       { ...summaryBody(), mode: null },
@@ -335,6 +351,7 @@ describe('AI routes', () => {
     expect(json(first)).toEqual({
       guide: '{"groups":[]}',
       tool: 'claude',
+      model: null,
       generatedAt: new Date(now).toISOString(),
       iterationId: 8,
       sourceCommit: '8'.repeat(40),
@@ -360,6 +377,27 @@ describe('AI routes', () => {
     expect(json(await post('/api/ai/summary', guide))).toMatchObject({ guide: '{"groups":[1]}' })
     expect(prompts).toHaveLength(4)
     expect(json(await lookup())).toMatchObject({ summary: 'A summary.' })
+  })
+
+  test('the chosen model reaches the tool, and the answer says which one wrote it', async () => {
+    const body = summaryBody({ iterationId: 60, sourceCommit: '6'.repeat(40), mode: 'guide' })
+    const chosen = await post('/api/ai/summary', { ...body, model: 'sonnet' })
+    expect(answers[0]).toMatchObject({ model: 'sonnet', schema: GUIDE_SCHEMA })
+    expect(json(chosen)).toMatchObject({ model: 'Sonnet' })
+
+    // What the tool reports is more exact than the name that was picked.
+    next = async () => ({ kind: 'ok', text: '{}', model: 'Sonnet 5.6' })
+    const reported = await post('/api/ai/summary', { ...body, model: 'sonnet' })
+    expect(json(reported)).toMatchObject({ model: 'Sonnet 5.6' })
+
+    await post('/api/ai/summary', { ...body, model: null })
+    expect(answers[2]).not.toHaveProperty('model')
+
+    // A tool without a list takes only its default.
+    tools = [{ ...CLAUDE, id: 'copilot' }]
+    const refused = await post('/api/ai/summary', { ...body, tool: 'copilot', model: 'sonnet' })
+    expect(refused.status).toBe(400)
+    expect(prompts).toHaveLength(3)
   })
 
   test('a guide and a summary share the run lock, in both directions', async () => {

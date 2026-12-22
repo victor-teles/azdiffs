@@ -1,4 +1,4 @@
-// The review guide in the Files sidebar: the same analysis as the Overview's map, as an
+// The review guide in the Files sidebar: the same analysis as the Overview's review, as an
 // ordered list of files. Each behavior's steps, then every other changed file with the
 // reason when it was not analyzed. "Viewed" is the same mark as in the tree and on the
 // file cards; nothing here sets it.
@@ -34,7 +34,7 @@ export function GuidePanel({
   const words = t.guide
   const headingId = useId()
   const { groups, other } = record.guide
-  const findings = openFindings(record, useGuideSession(record).marks)
+  const findings = openFindings(record, useGuideSession(record).dismissed)
   const paths = guidePaths(record.guide)
   const next = nextUnviewed(paths, viewed, currentPath)
   const done = paths.filter((path) => viewed.has(path)).length

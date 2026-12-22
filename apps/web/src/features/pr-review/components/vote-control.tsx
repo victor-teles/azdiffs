@@ -1,17 +1,13 @@
 // The reviewer's vote in the pull request header: "Approve" plus a menu with the other
 // votes. The header updates at once and rolls back if Azure DevOps refuses.
-import { type PullRequest, type Reviewer, setVote, VOTES, type Vote } from '@azdiffs/azure-devops'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { type PullRequest, VOTES, type Vote } from '@azdiffs/azure-devops'
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useId, useRef, useState } from 'react'
 import { CheckIcon, ChevronDownIcon } from '../../../components/ui/icons.tsx'
 import { MENU_SURFACE } from '../../../components/ui/menu.tsx'
 import { useT } from '../../../i18n/index.ts'
-import { clientFor } from '../../../lib/azure-devops.ts'
-import { type PullRequestLocation, pullRequestKeys } from '../../pull-request/queries.ts'
-import { useCurrentUser } from '../../session/queries.ts'
-import { credentialMethod } from '../../session/session.ts'
-import { sameId, voteOption, voteOptions, withVote } from '../votes.ts'
-import { describeWriteError } from '../write-errors.ts'
+import type { PullRequestLocation } from '../../pull-request/queries.ts'
+import { useVote } from '../use-vote.ts'
+import { voteOption, voteOptions } from '../votes.ts'
 
 const MENU_ITEM =
   'flex w-full items-center gap-2 rounded-[6px] px-2 py-1.5 text-left text-[13px] text-fg outline-none hover:bg-hover focus:bg-hover aria-disabled:cursor-not-allowed aria-disabled:text-muted'
@@ -27,90 +23,24 @@ export function VoteControl({
   pullRequest: PullRequest
 }) {
   const t = useT()
-  const user = useCurrentUser(location.organization)
-  const queryClient = useQueryClient()
+  const { current, ready, busy, problem, cast: castVote } = useVote(location, pullRequest)
   const [open, setOpen] = useState(false)
-  // The failure itself: its words are chosen while rendering, in the page's language.
-  const [error, setError] = useState<{ failure: unknown } | null>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   const items = useRef<(HTMLButtonElement | null)[]>([])
   const menuId = useId()
-  const key = pullRequestKeys.detail(location)
 
-  const mutation = useMutation<
-    Reviewer,
-    unknown,
-    { vote: Vote; previous: number },
-    { previous: number }
-  >({
-    retry: false,
-    mutationFn: ({ vote }) =>
-      setVote(clientFor(location.organization), {
-        project: location.project,
-        repositoryId: pullRequest.repository.id,
-        pullRequestId: pullRequest.pullRequestId,
-        reviewerId: (user.data as NonNullable<typeof user.data>).id,
-        vote,
-      }),
-    onMutate: async ({ vote, previous }) => {
-      setError(null)
-      await queryClient.cancelQueries({ queryKey: key })
-      const me = user.data
-      if (me !== undefined) {
-        queryClient.setQueryData<PullRequest>(key, (current) =>
-          current === undefined ? current : withVote(current, me, vote),
-        )
-      }
-      return { previous }
-    },
-    onSuccess: (reviewer) => {
-      queryClient.setQueryData<PullRequest>(key, (current) =>
-        current === undefined ? current : withVote(current, reviewer, reviewer.vote),
-      )
-    },
-    onError: (failure, _variables, context) => {
-      const me = user.data
-      if (me !== undefined && context !== undefined) {
-        queryClient.setQueryData<PullRequest>(key, (current) =>
-          current === undefined ? current : withVote(current, me, context.previous),
-        )
-      }
-      setError({ failure })
-    },
-  })
-
-  const me = user.data
-  const current =
-    me === undefined
-      ? 0
-      : (pullRequest.reviewers.find((entry) => sameId(entry.id, me.id))?.vote ?? 0)
   const currentOption = voteOption(current)
   /** The votes the menu offers as a choice; "Reset feedback" follows them. */
   const choices = voteOptions().filter((option) => option.vote !== VOTES.none)
-  const problem =
-    error === null
-      ? null
-      : describeWriteError(error.failure, {
-          repository: pullRequest.repository.name,
-          method: credentialMethod(location.organization),
-        })
-  const errorText =
-    problem === null
-      ? null
-      : problem.kind === 'sign-in'
-        ? t.review.voteControl.signInFailed
-        : problem.message
   // Buttons stay focusable while a vote is in flight (focus returns to the menu button);
   // a second vote waits until the first one settled.
-  const disabled = me === undefined
-  const busy = mutation.isPending
+  const disabled = !ready
 
   const cast = (vote: Vote) => {
     setOpen(false)
     trigger.current?.focus()
-    if (disabled || busy || vote === current) return
-    mutation.mutate({ vote, previous: current })
+    castVote(vote)
   }
 
   // The menu: focus the current vote (or the first item), close on outside press.
@@ -158,9 +88,9 @@ export function VoteControl({
   const showState = current !== VOTES.none && !approved
   return (
     <div className="relative flex items-center gap-2" data-testid="vote-control">
-      {errorText !== null && (
-        <p role="alert" className="max-w-[16rem] truncate text-xs text-danger" title={errorText}>
-          {errorText}
+      {problem !== null && (
+        <p role="alert" className="max-w-[16rem] truncate text-xs text-danger" title={problem}>
+          {problem}
         </p>
       )}
       <div className="flex items-center">

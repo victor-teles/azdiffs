@@ -154,7 +154,17 @@ Inter Variable (bundled, `@fontsource-variable/inter`, served from the page's or
   Measured contrast of the side colors: dark 8.4:1 / 9.3:1 on `surface`; light 6.3:1 /
   5.7:1 on white; chip text on its 12% tint ≥ 4.75:1 in both themes.
 
-**Story** (`story-view.tsx`): **Before** and **After** as two bordered panels, side by side from 640px
+**AI review** (`review-card.tsx`, `review-behavior.tsx`, `review-point.tsx`): one card with a 16px
+semibold sentence that says how many behaviors changed and how many need the reviewer, then one bordered
+list. A closed row is a title and a two-word tag on the right (danger or warning while something is
+open, muted otherwise). An open row has, in this order: the scenario table (Scenario, Before muted,
+After with ✓ or ! as well as a color), the toggles for the secondary views, the points, how to test. A
+point is a bordered block: impact, category and mono `file:line` in 12px, a 13px medium title, the text,
+the quoted line in a mono box, and small buttons with **Comment on the line** first. Once handled it
+shrinks to its title. There is one list of points and one place to act on each: do not repeat a line in
+a second section. A view that has nothing to show has no button; do not show it disabled.
+
+**Story** (`story-view.tsx`, opened with **Step by step**): **Before** and **After** as two bordered panels, side by side from 640px
 of card (760px with 4 actors), stacked below that. Each has the actors in equal columns with a thin
 line under each, then one row per step: the message in a 21px label centered on its arrow, the
 explanation, and its source in small muted text (**View change** with the line, "Inferred", or "Same before

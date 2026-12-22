@@ -16,6 +16,8 @@ if (args.length === 1 && args[0] === '--version') {
 
 // "Analyze changes" also passes the answer's JSON schema and reads a JSON envelope.
 const schemaAt = args.indexOf('--json-schema')
+const modelAt = args.indexOf('--model')
+const model = modelAt === -1 ? undefined : args[modelAt + 1]
 const EXPECTED = [
   '-p',
   '--output-format',
@@ -26,6 +28,7 @@ const EXPECTED = [
   '--disable-slash-commands',
   '--no-session-persistence',
   ...(schemaAt === -1 ? [] : ['--json-schema', args[schemaAt + 1]]),
+  ...(modelAt === -1 ? [] : ['--model', model]),
 ]
 const refuse = (message) => {
   process.stderr.write(`fake claude: ${message}\n`)
@@ -37,13 +40,21 @@ if (leaked.length > 0) refuse(`azdiffs variables reached the tool: ${leaked.join
 if (process.env.CLAUDE_CODE_SAFE_MODE !== '1') refuse('safe mode is off')
 if (readdirSync(process.cwd()).length > 0) refuse('the working directory is not empty')
 
+const MODELS = {
+  opus: 'claude-opus-5-6',
+  sonnet: 'claude-sonnet-5-6',
+  haiku: 'claude-haiku-5-5',
+}
+if (model !== undefined && MODELS[model] === undefined) refuse(`unknown model ${model}`)
+
 /** Claude Code's JSON envelope; an answer that is not JSON has no structured output. */
 const envelope = (text) => {
   let structured
   try {
     structured = JSON.parse(text)
   } catch {}
-  return JSON.stringify({ type: 'result', result: text, structured_output: structured })
+  const modelUsage = { [MODELS[model ?? 'opus']]: { outputTokens: 100 } }
+  return JSON.stringify({ type: 'result', result: text, structured_output: structured, modelUsage })
 }
 
 const state = JSON.parse(readFileSync(process.env.FAKE_CLAUDE_STATE ?? '', 'utf8'))

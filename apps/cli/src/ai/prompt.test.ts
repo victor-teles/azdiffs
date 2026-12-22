@@ -147,7 +147,9 @@ describe('buildGuidePrompt', () => {
       '"category":"bug|security|performance|design|accessibility"',
       '"impact":"high|medium|low"',
       '"side":"additions|deletions"',
-      '1 to 12 groups, 1 to 20 steps and 0 to 24 links',
+      '1 to 12 groups, 1 to 20 steps, 0 to 24 links and 1 to 4 cases',
+      '"change":"better|worse|different|same"',
+      'Write to the author as a\npolite colleague',
       'at most 12 for the whole pull request',
       'most serious consequences first',
       'one question that the reviewer can answer',
@@ -188,7 +190,7 @@ describe('buildGuidePrompt', () => {
     const format = prompt.slice(prompt.indexOf('<format>'), prompt.indexOf('</format>'))
     const shown = new Set([...format.matchAll(/"([A-Za-z]+)":/g)].map((match) => match[1] ?? ''))
     expect([...names].sort()).toEqual([...shown].sort())
-    // A behavior may have no story, and a beat no line that shows it.
+    // A behavior may have no story, and a case or a beat no line that shows it.
     expect([...new Set(optional)].sort()).toEqual(['evidence', 'story'])
   })
 

@@ -37,10 +37,12 @@ function graph(count: number, links: string) {
 }
 
 function drawn(count: number, links: string, width = 788): MapLayout {
-  const result = layoutMap(graph(count, links), width, labelWidth)
-  if (result.kind !== 'map') throw new Error(`not drawn: ${result.reason}`)
-  return result.layout
+  const layout = layoutMap(graph(count, links), width, labelWidth)
+  if (layout === null) throw new Error('not drawn')
+  return layout
 }
+
+const labelsOf = (layout: MapLayout) => layout.connectors.map((entry) => entry.label)
 
 const inflate = (box: Box, by: number): Box => ({
   x: box.x - by,
@@ -49,10 +51,10 @@ const inflate = (box: Box, by: number): Box => ({
   height: box.height + 2 * by,
 })
 
-/** What a reader needs from any drawn map, whatever its shape. */
-function expectReadable(layout: MapLayout): void {
+/** What a reader needs from any drawn map, whatever its shape. `apart`: no two lines merge. */
+function expectReadable(layout: MapLayout, apartToo = true): void {
   const bounds = { x: 0, y: 0, width: layout.width, height: layout.height }
-  for (const box of [...layout.nodes, ...layout.connectors.map((entry) => entry.label)]) {
+  for (const box of [...layout.nodes, ...labelsOf(layout).filter((label) => label !== null)]) {
     expect(box.x).toBeGreaterThanOrEqual(bounds.x)
     expect(box.y).toBeGreaterThanOrEqual(bounds.y)
     expect(box.x + box.width).toBeLessThanOrEqual(bounds.width)
@@ -61,7 +63,7 @@ function expectReadable(layout: MapLayout): void {
   for (const [index, node] of layout.nodes.entries()) {
     for (const other of layout.nodes.slice(index + 1)) expect(overlaps(node, other)).toBe(false)
     for (const { label, points } of layout.connectors) {
-      expect(overlaps(node, label)).toBe(false)
+      expect(label !== null && overlaps(node, label)).toBe(false)
       // Lines end at a step's edge and never run behind one.
       for (const piece of segmentBoxes(points)) {
         expect(overlaps(inflate(node, -1), inflate(piece, 0.5))).toBe(false)
@@ -73,16 +75,20 @@ function expectReadable(layout: MapLayout): void {
     const to = layout.nodes.find((node) => node.stepId === connector.to) as Box
     const first = connector.points[0] as { x: number; y: number }
     const last = connector.points.at(-1) as { x: number; y: number }
-    if (layout.direction === 'across') {
-      expect([first.x, last.x]).toEqual([from.x + from.width, to.x])
-    } else {
-      expect([first.y, last.y]).toEqual([from.y + from.height, to.y])
-    }
+    // A link that leads back is drawn from the front of its step to the end of the other.
+    const across = layout.direction === 'across'
+    const back = across ? to.x < from.x : to.y < from.y
+    const [near, far] = back ? [to, from] : [from, to]
+    const ends = across ? [near.x + near.width, far.x] : [near.y + near.height, far.y]
+    const drawnEnds = across ? [first.x, last.x] : [first.y, last.y]
+    expect(back ? drawnEnds.reverse() : drawnEnds).toEqual(ends)
     for (const piece of segmentBoxes(connector.points)) {
       expect(piece.width === 0 || piece.height === 0).toBe(true)
     }
     for (const other of layout.connectors.slice(index + 1)) {
-      expect(overlaps(connector.label, other.label)).toBe(false)
+      const both = connector.label !== null && other.label !== null
+      expect(both && overlaps(connector.label as Box, other.label as Box)).toBe(false)
+      if (!apartToo) continue
       // Two lines may cross, but never run on top of each other.
       for (const a of segmentBoxes(connector.points)) {
         for (const b of segmentBoxes(other.points)) {
@@ -107,7 +113,7 @@ describe('rankSteps', () => {
       steps.map((step) => step.id),
       edges,
     )
-    return result === null ? null : steps.map((step) => result.get(step.id))
+    return steps.map((step) => result.get(step.id))
   }
 
   test('a step comes after everything that leads to it; loose steps start at the front', () => {
@@ -117,9 +123,8 @@ describe('rankSteps', () => {
     expect(ranks(3, '')).toEqual([0, 0, 0])
   })
 
-  test('a cycle has no ranks, even next to an unrelated chain', () => {
-    expect(ranks(2, '0>1 1>0')).toBeNull()
-    expect(ranks(5, '0>1 2>3 3>4 4>2')).toBeNull()
+  test('a cycle is refused instead of being walked for ever', () => {
+    expect(() => ranks(5, '0>1 2>3 3>4 4>2')).toThrow('cycle')
   })
 })
 
@@ -138,23 +143,44 @@ describe('layoutMap', () => {
     expect(drawn(4, '0>1 1>2:supplies 3>1:tests')).toEqual(layout)
   })
 
-  test('a narrow pane gets the same flow from top to bottom, or the list', () => {
+  test('a narrow pane gets the same flow from top to bottom', () => {
     const layout = drawn(3, '0>1 1>2', 420)
     expect(layout.direction).toBe('down')
     const [first, second, third] = layout.nodes as unknown as [Box, Box, Box]
     expect(first.y).toBeLessThan(second.y)
     expect(second.y).toBeLessThan(third.y)
     expectReadable(layout)
-    expect(layoutMap(graph(3, '0>1 1>2'), NODE_WIDTH - 1, labelWidth)).toEqual({
-      kind: 'list',
-      reason: 'no-fit',
-    })
+    // Where nothing fits it takes the least room it can, and the page scrolls.
+    const tight = drawn(3, '0>1 1>2', NODE_WIDTH - 1)
+    expect(tight).toEqual(layout)
   })
 
-  test('steps without links stay on the map', () => {
+  test('steps without links are not on the map; without any link there is none', () => {
     const layout = drawn(4, '0>1')
-    expect(layout.nodes).toHaveLength(4)
+    expect(layout.nodes.map((node) => node.stepId)).toEqual(['s0', 's1'])
     expectReadable(layout)
+    expect(layoutMap(graph(3, ''), 788, labelWidth)).toBeNull()
+  })
+
+  test('a link that leads back is drawn, pointing the way it says', () => {
+    for (const [count, links] of [
+      [2, '0>1 1>0'],
+      [4, '0>1 1>2 2>3 3>1'],
+    ] as const) {
+      const layout = drawn(count, links)
+      expect(layout.connectors.map(({ from, to }) => `${from}>${to}`.replaceAll('s', ''))).toEqual(
+        links.split(' '),
+      )
+      expectReadable(layout)
+    }
+  })
+
+  test('many steps and links are drawn too', () => {
+    const links = '0>1 0>2 0>3 0>4 0>5 1>6 2>6 3>7 4>8 5>9 6>10 7>10 8>11 9>11'
+    const layout = drawn(12, links)
+    expect(layout.nodes).toHaveLength(12)
+    expect(layout.connectors).toHaveLength(14)
+    expectReadable(layout, false)
   })
 
   test('two relations between the same steps share one line and one label', () => {
@@ -174,18 +200,7 @@ describe('layoutMap', () => {
     expectReadable(drawn(4, '0>3 1>2'))
   })
 
-  test('no links, a cycle and a dense group are shown as a list, with the reason', () => {
-    const reason = (count: number, links: string) => {
-      const result = layoutMap(graph(count, links), 788, labelWidth)
-      return result.kind === 'list' ? result.reason : null
-    }
-    expect(reason(3, '')).toBe('no-links')
-    expect(reason(2, '0>1 1>0')).toBe('cycle')
-    expect(reason(9, '0>1')).toBe('dense')
-    expect(reason(6, '0>1 0>2 0>3 0>4 0>5 1>2 1>3 1>4 1>5 2>3 2>4')).toBe('dense')
-  })
-
-  test('whatever is drawn is readable, at any width, and most small flows are drawn', () => {
+  test('any flow is drawn and readable; small ones fit with every label', () => {
     // A fixed sequence, so a failure can be reproduced.
     let seed = 7
     const random = (limit: number) => {
@@ -193,31 +208,27 @@ describe('layoutMap', () => {
       // The low bits of this generator repeat quickly.
       return Math.floor(seed / 65536) % limit
     }
-    let drawnCount = 0
-    let sparse = 0
-    for (let round = 0; round < 600; round++) {
-      const count = 2 + random(7)
+    let small = 0
+    let complete = 0
+    for (let round = 0; round < 400; round++) {
+      const count = 2 + random(9)
       const links = new Set<string>()
-      for (let link = 0; link < 1 + random(10); link++) {
+      for (let link = 0; link < 1 + random(12); link++) {
         const a = random(count)
         const b = random(count)
-        if (a !== b) links.add(`${Math.min(a, b)}>${Math.max(a, b)}`)
+        if (a !== b) links.add(`${a}>${b}`)
       }
       if (links.size === 0) continue
-      const width = [360, 480, 620, 788][random(4)] as number
-      const result = layoutMap(graph(count, [...links].join(' ')), width, labelWidth)
-      const small = count <= 4 && links.size <= 3 && width === 788
-      if (small) sparse++
-      if (result.kind === 'list') {
-        expect(result.reason).toBe('no-fit')
-        continue
-      }
-      if (small) drawnCount++
-      expect(result.layout.width).toBeLessThanOrEqual(width)
-      expectReadable(result.layout)
+      const width = [360, 480, 620, 740][random(4)] as number
+      const layout = drawn(count, [...links].join(' '), width)
+      expect(layout.connectors).toHaveLength(links.size)
+      expectReadable(layout, false)
+      if (count > 5 || links.size > 5 || width < 620) continue
+      small++
+      if (layout.width <= width && !labelsOf(layout).includes(null)) complete++
     }
-    expect(sparse).toBeGreaterThan(20)
-    expect(drawnCount / sparse).toBeGreaterThan(0.9)
+    expect(small).toBeGreaterThan(20)
+    expect(complete / small).toBeGreaterThan(0.9)
   })
 })
 

@@ -137,11 +137,15 @@ export function cleanOutput(text: string): string {
 
 export type SummaryFailure = 'tool-missing' | 'not-signed-in' | 'timeout' | 'failed' | 'aborted'
 
-export type SummaryOutcome = { kind: 'ok'; text: string } | { kind: 'error'; error: SummaryFailure }
+export type SummaryOutcome =
+  /** `model`: the one that answered (`Opus 5.6`), when the tool says so. */
+  { kind: 'ok'; text: string; model?: string } | { kind: 'error'; error: SummaryFailure }
 
 export interface AnswerOptions {
   /** The JSON schema of the answer, for a tool that can enforce one. */
   schema?: string
+  /** One of the adapter's `models`; the tool's default when absent. */
+  model?: string
   /** `SUMMARY_TIMEOUT_MS` when absent. */
   timeoutMs?: number
 }
@@ -175,7 +179,7 @@ export interface SummarizerOptions {
 
 export function createSummarizer(options: SummarizerOptions): Summarizer {
   const run = options.run ?? runToolProcess
-  return async (tool, prompt, signal, { schema, timeoutMs = SUMMARY_TIMEOUT_MS } = {}) => {
+  return async (tool, prompt, signal, { schema, model, timeoutMs = SUMMARY_TIMEOUT_MS } = {}) => {
     const adapter = adapterFor(tool.id)
     const schemaArgs = schema === undefined ? undefined : adapter.schemaArgs?.(schema)
     // `work` stays empty: the tool's working directory. The answer file sits next to it.
@@ -186,7 +190,10 @@ export function createSummarizer(options: SummarizerOptions): Summarizer {
       await mkdir(work)
       const result = await run({
         executable: tool.executable,
-        args: schemaArgs ?? adapter.args(answerFile),
+        args: [
+          ...(schemaArgs ?? adapter.args(answerFile)),
+          ...(model === undefined ? [] : ['--model', model]),
+        ],
         stdin: prompt,
         cwd: work,
         env: { ...childEnvironment(options.env), ...adapter.env },
@@ -220,9 +227,9 @@ export function createSummarizer(options: SummarizerOptions): Summarizer {
         adapter.answer === 'stdout'
           ? result.stdout
           : await readFile(answerFile, 'utf8').catch(() => '')
-      const raw = schemaArgs === undefined ? printed : envelopeAnswer(printed)
-      const text = cleanOutput(truncateUtf8(raw, MAX_ANSWER_BYTES))
-      return text.length > 0 ? { kind: 'ok', text } : { kind: 'error', error: 'failed' }
+      const answer = schemaArgs === undefined ? { text: printed } : readEnvelope(printed)
+      const text = cleanOutput(truncateUtf8(answer.text, MAX_ANSWER_BYTES))
+      return text.length > 0 ? { ...answer, kind: 'ok', text } : { kind: 'error', error: 'failed' }
     } finally {
       await rm(root, { recursive: true, force: true })
     }
@@ -230,17 +237,40 @@ export function createSummarizer(options: SummarizerOptions): Summarizer {
 }
 
 /**
- * The answer inside Claude Code's JSON envelope. Without a structured answer (the model
- * declined, for example) its plain text is passed on: the page checks every answer anyway.
+ * The answer inside Claude Code's JSON envelope, and the model that wrote it. Without a
+ * structured answer (the model declined, for example) its plain text is passed on: the page
+ * checks every answer anyway.
  */
-function envelopeAnswer(stdout: string): string {
+function readEnvelope(stdout: string): { text: string; model?: string } {
   try {
-    const envelope = JSON.parse(stdout) as { structured_output?: unknown; result?: unknown }
-    if (envelope.structured_output != null) return JSON.stringify(envelope.structured_output)
-    return typeof envelope.result === 'string' ? envelope.result : ''
+    const { structured_output, result, modelUsage } = JSON.parse(stdout) as {
+      structured_output?: unknown
+      result?: unknown
+      modelUsage?: Record<string, { outputTokens?: number }>
+    }
+    const text =
+      structured_output != null
+        ? JSON.stringify(structured_output)
+        : typeof result === 'string'
+          ? result
+          : ''
+    // A smaller model may have done a side task: the one that wrote most is the answer's.
+    const [used] = Object.entries(modelUsage ?? {}).sort(
+      ([, a], [, b]) => (b.outputTokens ?? 0) - (a.outputTokens ?? 0),
+    )
+    const model = used === undefined ? null : modelName(used[0])
+    return model === null ? { text } : { text, model }
   } catch {
-    return ''
+    return { text: '' }
   }
+}
+
+/** `claude-opus-5-6` → `Opus 5.6`; null for an id of another form. */
+function modelName(id: string): string | null {
+  const [, family, major, minor] = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?!\d)/.exec(id) ?? []
+  if (family === undefined || major === undefined) return null
+  const version = minor === undefined ? major : `${major}.${minor}`
+  return `${family.charAt(0).toUpperCase()}${family.slice(1)} ${version}`
 }
 
 function truncateUtf8(text: string, maxBytes: number): string {

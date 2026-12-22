@@ -3,11 +3,10 @@
 // would mislead, so anything wrong in its telling drops all of it. Only a citation can go
 // alone: its beat stays and counts as inferred.
 import * as v from 'valibot'
-import { answerId, list, prose } from './answer-fields.ts'
+import { answerId, prose } from './answer-fields.ts'
 import type { CitedLine } from './changed-lines.ts'
 
 export const MAX_STORIES = 6
-const MAX_UNSURE = 3
 
 export interface StoryActor {
   id: string
@@ -36,10 +35,6 @@ export interface Story {
   after: StoryBeat[]
   /** How many opening beats both tellings have in common. */
   shared: number
-  takeaway: string
-  tryIt: string
-  /** What the diff cannot tell about the story. */
-  unsure: string[]
 }
 
 /** What reading a part of an answer needs from the reading of the whole. */
@@ -74,12 +69,7 @@ const StorySchema = v.object({
   ),
   before: BeatsSchema,
   after: BeatsSchema,
-  takeaway: prose(130),
-  tryIt: prose(320),
-  unsure: list,
 })
-
-const UnsureSchema = prose(200)
 
 /** The story, or null (and one item dropped) when any part of its telling is unusable. */
 export function readStory(raw: unknown, reader: PartReader): Story | null {
@@ -90,16 +80,9 @@ export function readStory(raw: unknown, reader: PartReader): Story | null {
     reader.drop(1)
     return null
   }
-  const { example, actors, takeaway, tryIt } = parsed.output
-  const unsure = parsed.output.unsure.flatMap((entry) => {
-    const text = v.safeParse(UnsureSchema, entry)
-    return text.success ? [text.output] : []
-  })
-  const kept = unsure.slice(0, MAX_UNSURE)
-  reader.drop(parsed.output.unsure.length - kept.length)
-  const story = { example, actors, takeaway, tryIt, unsure: kept }
+  const { example, actors } = parsed.output
   const told = { before: before.map(withCitation), after: after.map(withCitation) }
-  return { ...story, ...told, shared: sharedOpening(told.before, told.after) }
+  return { example, actors, ...told, shared: sharedOpening(told.before, told.after) }
 
   function withCitation({ evidence, ...beat }: ToldBeat): StoryBeat {
     if (evidence === undefined || evidence === null) return { ...beat, cited: null }

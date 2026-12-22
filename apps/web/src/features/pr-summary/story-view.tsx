@@ -5,7 +5,7 @@
 import { type KeyboardEvent, type ReactNode, useRef, useState } from 'react'
 import { SMALL_BUTTON } from '../../components/ui/controls.tsx'
 import { useT } from '../../i18n/index.ts'
-import { type GuideRecord, updateGuideSession, useGuideSession } from './guide-store.ts'
+import { behaviorOf, type GuideRecord, updateBehavior, useGuideSession } from './guide-store.ts'
 import { GuideLinkButton } from './review-map-view.tsx'
 import {
   hasCitation,
@@ -20,15 +20,19 @@ import {
 type Side = 'before' | 'after'
 const SIDES = ['before', 'after'] as const satisfies readonly Side[]
 
-/** A text link inside a story, a list or the evidence. */
+/** A text link inside a story or a table. */
 export const TEXT_LINK = 'text-left font-medium text-fg hover:underline'
-/** Labelled facts under a story: the label beside its text, or above it when narrow. */
-export const FACTS =
-  'grid gap-x-3.5 gap-y-1.5 text-[13px] @min-[560px]:grid-cols-[auto_minmax(0,1fr)] [&_dt]:text-xs [&_dt]:leading-5 [&_dt]:text-muted [&_dd]:min-w-0 [&_dd]:break-words [&_dd]:text-fg'
-
-export function StoryView({ record, story }: { record: GuideRecord; story: Story }) {
+export function StoryView({
+  record,
+  groupId,
+  story,
+}: {
+  record: GuideRecord
+  groupId: string
+  story: Story
+}) {
   const words = useT().guide.story
-  const { storyStep } = useGuideSession(record)
+  const { storyStep } = behaviorOf(useGuideSession(record), groupId)
   // Coming back to a highlighted step is not a move: only a selection made here animates.
   const [moved, setMoved] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -40,7 +44,7 @@ export function StoryView({ record, story }: { record: GuideRecord; story: Story
   const select = (step: number) => {
     if (step < 1 || step > total) return
     setMoved(true)
-    updateGuideSession(record, { storyStep: step })
+    updateBehavior(record, groupId, { storyStep: step })
   }
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
@@ -129,22 +133,6 @@ export function StoryView({ record, story }: { record: GuideRecord; story: Story
           )}
         </p>
       </div>
-      <dl className={`mt-3 ${FACTS}`}>
-        <dt>{words.takeaway}</dt>
-        <dd>{story.takeaway}</dd>
-        <dt>{words.tryIt}</dt>
-        <dd data-testid="story-try">{story.tryIt}</dd>
-        {story.unsure.length > 0 && (
-          <>
-            <dt>{words.unsure}</dt>
-            <dd data-testid="story-unsure">
-              {story.unsure.map((text) => (
-                <p key={text}>{text}</p>
-              ))}
-            </dd>
-          </>
-        )}
-      </dl>
     </div>
   )
 }
@@ -241,8 +229,8 @@ function Beat({
               record={record}
               target={{ kind: 'line', line: cited }}
               className={TEXT_LINK}
-              onFollow={() => updateGuideSession(record, { storyStep: step })}
               testId="beat-change"
+              onFollow={onSelect}
             >
               {t.viewChange}
             </GuideLinkButton>{' '}

@@ -5,7 +5,6 @@ import type { SkippedFile } from './collect.ts'
 import {
   buildGuide,
   CATEGORIES,
-  firstGroupId,
   guidePaths,
   IMPACTS,
   MAX_FINDINGS,
@@ -405,7 +404,6 @@ describe('buildGuide: findings', () => {
     expect(new Set(guide.findings.map((entry) => entry.id)).size).toBe(4)
     expect(guide.discarded).toBe(1)
     expect(guide.unverified).toBe(0)
-    expect(firstGroupId(guide)).toBe('g0')
   })
 
   test('a repeated concern keeps its most serious version', () => {
@@ -443,15 +441,100 @@ describe('buildGuide: findings', () => {
     expect(guide.discarded).toBe(1)
   })
 
-  test('with no findings the first group comes first; else the most serious one’s', () => {
-    const groups = (impact?: string) => [
-      group([step('a', 'a.ts')]),
-      group([step('b', 'b.ts')], {
-        findings: impact === undefined ? [] : [finding('b', 'b.ts', { impact })],
-      }),
-    ]
-    expect(firstGroupId(build({ groups: groups() }, paths))).toBe('g0')
-    expect(firstGroupId(build({ groups: groups('low') }, paths))).toBe('g1')
+  test('a finding keeps the comment for the author; without a usable one it stays', () => {
+    const guide = withFindings([
+      finding('a', 'a.ts', { comment: 'Can the old\nresponse be dropped?' }),
+      finding('b', 'b.ts', { comment: 'x'.repeat(601) }),
+      finding('b', 'b.ts', { category: 'design' }),
+    ])
+    expect(guide.findings.map((entry) => entry.comment)).toEqual([
+      'Can the old response be dropped?',
+      null,
+      null,
+    ])
+    expect(guide.discarded).toBe(0)
+  })
+
+  test('behaviors come in the order they need the reviewer: impact, a line to read, the rest', () => {
+    const line = { step: 'c', side: 'additions', line: 2, quote: 'changed(c.ts)' }
+    const guide = build(
+      {
+        groups: [
+          group([step('x', 'x.ts')], { title: 'calm' }),
+          group([step('c', 'c.ts')], {
+            title: 'to read',
+            mustRead: [{ topic: 'access', why: 'Decides who may export.', evidence: line }],
+          }),
+          group([step('a', 'a.ts')], {
+            title: 'low',
+            findings: [finding('a', 'a.ts', { impact: 'low' })],
+          }),
+          group([step('b', 'b.ts')], {
+            title: 'high',
+            findings: [finding('b', 'b.ts', { impact: 'high' })],
+          }),
+          group([step('y', 'y.ts')], { title: 'calm too' }),
+        ],
+      },
+      [...paths, 'x.ts', 'y.ts'],
+    )
+    expect(guide.groups.map((entry) => entry.title)).toEqual([
+      'high',
+      'low',
+      'to read',
+      'calm',
+      'calm too',
+    ])
+    // What belongs to a behavior still finds it.
+    expect(guide.linesToRead[0]?.groupId).toBe(guide.groups[2]?.id as string)
+    expect(guide.linesToRead[0]?.comment).toBeNull()
+  })
+})
+
+describe('buildGuide: situations', () => {
+  const read = (extra: object) => {
+    const guide = build({ groups: [group([step('a', 'a.ts')], extra)] }, ['a.ts'])
+    return { ...(guide.groups[0] as ReviewGuide['groups'][number]), discarded: guide.discarded }
+  }
+  const situation = (extra: object = {}) => ({
+    when: 'Empty search',
+    before: 'Dead end',
+    after: 'Offers a reset',
+    change: 'better',
+    ...extra,
+  })
+  const evidence = { step: 'a', side: 'additions', line: 2, quote: 'changed(a.ts)' }
+
+  test('are kept with the line that shows them, or as inferred', () => {
+    const { cases, discarded } = read({
+      cases: [situation({ evidence }), situation({ change: 'same' })],
+    })
+    expect(cases.map((entry) => entry.cited?.line ?? null)).toEqual([2, null])
+    expect(discarded).toBe(0)
+  })
+
+  test('a wrong line goes alone; a situation that cannot be read, and a fifth one, go whole', () => {
+    const { cases, discarded } = read({
+      cases: [
+        situation({ evidence: { ...evidence, line: 3 } }),
+        situation({ when: ' ' }),
+        situation({ after: 'x'.repeat(81) }),
+        situation({ change: 'great' }),
+        'Empty search',
+        ...Array.from({ length: 4 }, () => situation()),
+      ],
+    })
+    expect(cases).toHaveLength(4)
+    expect(cases[0]?.cited).toBeNull()
+    expect(discarded).toBe(6)
+  })
+
+  test('how to test it and what the diff does not show are optional', () => {
+    expect(read({})).toMatchObject({ cases: [], tryIt: null, unsure: [], discarded: 0 })
+    expect(
+      read({ tryIt: 'Search for a word.', unsure: ['One', '', 'Two', 'One', 'Three', 'Four'] }),
+    ).toMatchObject({ tryIt: 'Search for a word.', unsure: ['One', 'Two', 'Three'], discarded: 3 })
+    expect(read({ tryIt: 'x'.repeat(321) })).toMatchObject({ tryIt: null, discarded: 1 })
   })
 })
 

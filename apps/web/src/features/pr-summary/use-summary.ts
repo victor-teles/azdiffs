@@ -25,7 +25,7 @@ import {
 import { collectPatch } from './collect.ts'
 import { buildGuide, UnusableGuideError } from './guide.ts'
 import { type GuideRecord, useGuide } from './guide-store.ts'
-import { chooseTool, useChosenTool } from './tool-choice.ts'
+import { chooseModel, chooseTool, useChosenModel, useChosenTool } from './tool-choice.ts'
 
 export const summaryKeys = {
   tools: ['ai', 'tools'] as const,
@@ -65,6 +65,10 @@ export type RunState =
 export interface SummaryController {
   tool: AiTool
   chooseTool(id: AiToolId): void
+  /** The model the next run asks for; null for the tool's default. */
+  model: AiTool['models'][number] | null
+  /** By id; what was made before stays as it is. */
+  chooseModel(id: string | null): void
   /** This update's summary, or an earlier update's (see `stale`), or null. */
   summary: Summary | null
   /** The summary describes an earlier update than the latest. */
@@ -98,6 +102,8 @@ export function useSummary({
   const queryClient = useQueryClient()
   const chosen = useChosenTool()
   const tool = tools.find((candidate) => candidate.id === chosen) ?? (tools[0] as AiTool)
+  const model = useChosenModel(tool)
+  const modelId = model?.id ?? null
   const [run, setRun] = useState<RunState>({ kind: 'idle' })
   const controller = useRef<AbortController | null>(null)
   const language = useLocale()
@@ -156,11 +162,15 @@ export function useSummary({
             skipped: collected.skipped,
           }
           if (operation === 'guide') {
-            const answer = await generateGuide(target, content, current.signal)
+            const answer = await generateGuide(target, content, {
+              model: modelId,
+              signal: current.signal,
+            })
             if (current.signal.aborted || guideKey === null) return
             const record: GuideRecord = {
               guide: buildGuide({ text: answer.guide, files: changeSet.files, collected }),
               tool: answer.tool,
+              model: answer.model,
               iterationId: answer.iterationId,
               generatedAt: answer.generatedAt,
               title,
@@ -171,6 +181,7 @@ export function useSummary({
             queryClient.setQueryData(guideKey, record)
           } else {
             const result = await generateSummary(target, content, {
+              model: modelId,
               regenerate,
               signal: current.signal,
             })
@@ -184,7 +195,7 @@ export function useSummary({
         }
       })()
     },
-    [changeSet, guideKey, queryClient, scope, target, tool.id, pullRequest],
+    [changeSet, guideKey, queryClient, scope, target, tool.id, modelId, pullRequest],
   )
 
   const cancel = useCallback(() => {
@@ -216,6 +227,8 @@ export function useSummary({
   return {
     tool,
     chooseTool: choose,
+    model,
+    chooseModel: (id) => chooseModel(tool.id, id),
     summary,
     stale: summary !== null && summary.iterationId !== latest.id,
     guide,

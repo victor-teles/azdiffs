@@ -14,6 +14,8 @@ const ToolSchema = v.object({
   id: v.picklist(['claude', 'codex', 'copilot']),
   name: v.pipe(v.string(), v.minLength(1)),
   provider: v.pipe(v.string(), v.minLength(1)),
+  /** What can be chosen instead of the tool's default; often nothing. */
+  models: v.optional(v.array(v.object({ id: v.string(), name: v.string() })), []),
 })
 export type AiTool = v.InferOutput<typeof ToolSchema>
 
@@ -24,6 +26,8 @@ const count = v.pipe(v.number(), v.integer(), v.minValue(0))
 const SummarySchema = v.object({
   summary: v.string(),
   tool: v.picklist(['claude', 'codex', 'copilot']),
+  /** The model that wrote it; null when it is not known. */
+  model: v.optional(v.nullable(v.string()), null),
   generatedAt: v.string(),
   iterationId: count,
   sourceCommit: v.string(),
@@ -44,6 +48,7 @@ export type Summary = v.InferOutput<typeof SummarySchema>
 const GuideAnswerSchema = v.object({
   guide: v.string(),
   tool: v.picklist(['claude', 'codex', 'copilot']),
+  model: v.optional(v.nullable(v.string()), null),
   generatedAt: v.string(),
   iterationId: count,
   sourceCommit: v.string(),
@@ -157,11 +162,11 @@ export async function lookupSummary(target: SummaryTarget): Promise<Summary | nu
 export async function generateSummary(
   target: SummaryTarget,
   content: SummaryContent,
-  options: { regenerate: boolean; signal: AbortSignal },
+  options: { model: string | null; regenerate: boolean; signal: AbortSignal },
 ): Promise<Summary> {
   const response = await post(
     '/api/ai/summary',
-    { ...target, ...content, regenerate: options.regenerate },
+    { ...target, ...content, model: options.model, regenerate: options.regenerate },
     options.signal,
   )
   if (!response.ok) throw await errorOf(response)
@@ -174,9 +179,10 @@ export async function generateSummary(
 export async function generateGuide(
   target: SummaryTarget,
   content: SummaryContent,
-  signal: AbortSignal,
+  { model, signal }: { model: string | null; signal: AbortSignal },
 ): Promise<GuideAnswer> {
-  const response = await post('/api/ai/summary', { ...target, ...content, mode: 'guide' }, signal)
+  const body = { ...target, ...content, model, mode: 'guide' }
+  const response = await post('/api/ai/summary', body, signal)
   if (!response.ok) throw await errorOf(response)
   const parsed = v.safeParse(GuideAnswerSchema, await response.json().catch(() => null))
   if (!parsed.success) throw new SummaryError('failed')

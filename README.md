@@ -80,15 +80,17 @@ All arguments and options: [Command line](docs/cli.md).
 - **Suggestions.** A reviewer suggests a change to the commented lines. The author
   commits the suggestion from azdiffs. Suggestions use the Azure DevOps format, so they
   also work in the Azure DevOps web interface.
-- **Review map (optional, AI).** **Analyze changes** tells each changed behavior as a before and
-  after story, names the code a person should still read, and shows the changed files as
-  connected steps, with possible bugs and security, performance, design and accessibility
-  problems. Each finding points to a changed line and says how to check it. **Start guided
-  review** lists the files in that order. The findings are suggestions: verify each one.
+- **AI review (optional).** **Analyze changes** lists each changed behavior with its scenarios
+  before and after the change, and the lines to raise with the author: possible bugs and
+  security, performance, design and accessibility problems. **Comment on the line** starts
+  a comment with a suggested text, which you edit and send. A step by step example and a map of the
+  files are one click away. **Start guided review** lists the files in that order. The
+  points are suggestions: verify each one.
 - **AI summary (optional).** **Summarize changes** writes a short text about the pull request.
-- **AI tools.** The map and the summary need [Claude Code](https://www.anthropic.com/claude-code)
+- **AI tools.** The review and the summary need [Claude Code](https://www.anthropic.com/claude-code)
   or the [GitHub Copilot CLI](https://github.com/features/copilot/cli) on your computer (pick the
-  tool next to the buttons when both are installed). azdiffs sends nothing until you click one of
+  tool next to the buttons when both are installed). With Claude Code you can also pick the
+  model. azdiffs sends nothing until you click one of
   the two buttons. The answers are in the language of the page. Copilot is offered on version
   1.0.18, the one its no-tools setup was checked on.
 - **Compare screenshots.** See two images of the description side by side.
@@ -160,7 +162,7 @@ The full description: [Sign-in and security](docs/sign-in-and-security.md).
 
 - [Command line](docs/cli.md): arguments, options, the review queue, exit codes.
 - [Reviewing pull requests](docs/reviewing.md): the inbox, comments, suggestions,
-  comparing updates and screenshots, completing, resolving conflicts, the review map and the
+  comparing updates and screenshots, completing, resolving conflicts, the AI review and the
   AI summary.
 - [Browser extension](docs/extension.md): what the extension redirects and how to
   install it.

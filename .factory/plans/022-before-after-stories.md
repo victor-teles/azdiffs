@@ -16,6 +16,8 @@
   longer, and shows claims to people who may not read the code. LOW for 2, MED for 3.
 - **Depends on** 021 (committed at `ee748cf`), and through it 005, 007, 012 and 017.
 - **Category** direction. **Planned at** `ee748cf`, 2026-12-21.
+- **Superseded in part** by [023](023-simpler-review.md): the story is now a secondary view, and
+  **Read this in code**, the evidence and the answers are gone.
 - **Mock** [`022-before-after.html`](../design/mocks/022-before-after.html): a real answer, shortened, for the
   public pull request victor-teles/azdiffs#5, in azdiffs' look. Open it in a browser. It shows all
   three increments together.

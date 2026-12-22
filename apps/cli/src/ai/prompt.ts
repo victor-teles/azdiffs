@@ -165,8 +165,9 @@ export function buildSummaryPrompt(input: PromptInput): string {
 }
 
 /**
- * The review guide: changed behaviors as connected steps with findings, each told as a story
- * before and after the change, as one JSON value. The page checks every field against the diff
+ * The review guide: changed behaviors as scenarios before and after the change, with what to
+ * point out to the author, the files as connected steps and one example told step by step, as
+ * one JSON value. The page checks every field against the diff
  * it sent (pr-summary/guide.ts), so the rules here only raise the share of answers that survive
  * that check.
  */
@@ -178,10 +179,10 @@ function guideInstructions(words: LanguageWords): string {
   const language =
     words.name === null
       ? ''
-      : `\n\nWrite every title, question, label, reason, trigger, consequence and verify text, and
-every text of a story and of "mustRead", in ${words.name}.
-Keep the JSON keys, the ids, the fixed words for relation, category, impact, side, outcome and
-topic, the paths and the quotes exactly as they are.`
+      : `\n\nWrite every title, question, label, reason, trigger, consequence, verify and comment text, and
+every text of a case, of a story and of "mustRead", in ${words.name}.
+Keep the JSON keys, the ids, the fixed words for relation, category, impact, side, change, outcome
+and topic, the paths and the quotes exactly as they are.`
   return `You are preparing a map of a pull request for the teammate who reviews it. Group the
 changed files by the behavior they change, so the reviewer can follow each behavior from
 its entry point through the implementation and its callers to the relevant tests.
@@ -229,6 +230,9 @@ const GUIDE_FORMAT = `Answer with one JSON value in exactly this shape, and noth
 Each GROUP is one object:
 {"title":"<the behavior, at most 100 characters>",
  "question":"<what the reviewer should check, at most 280 characters>",
+ "cases":[CASE, ...],
+ "tryIt":"<how to see it in the product in under a minute, at most 280 characters>",
+ "unsure":["<what this diff cannot tell about the behavior, at most 160 characters>", ...],
  "steps":[STEP, ...],
  "links":[{"from":"<step id>","to":"<step id>","relation":"calls|supplies|tests"}, ...],
  "findings":[FINDING, ...],
@@ -238,22 +242,23 @@ Each GROUP is one object:
 Each STEP is one object:
 {"id":"<unique in the group: a-z, 0-9, _ or -, at most 32>","label":"<an action or a responsibility, at most 48 characters>","path":"<the file's path>","reason":"<what changed here and why it matters, at most 280 characters>"}
 
+Each CASE is one situation, before and after this change:
+{"when":"<the situation, at most 60 characters>","before":"<what happened, at most 60 characters>","after":"<what happens now, at most 60 characters>","change":"better|worse|different|same","evidence":EVIDENCE}
+
 Each FINDING is one object:
 {"step":"<step id>","category":"bug|security|performance|design|accessibility","impact":"high|medium|low",
  "title":"<at most 100 characters; say "may" when not sure>",
  "trigger":"<when it happens, at most 280 characters>",
  "consequence":"<what goes wrong, at most 280 characters>",
  "evidence":{"side":"additions|deletions","line":42,"quote":"<the changed line>"},
- "verify":"<how the reviewer can check it, at most 280 characters>"}
+ "verify":"<how the reviewer can check it, at most 280 characters>",
+ "comment":"<what the reviewer can send to the author, at most 400 characters>"}
 
 A STORY is one object:
 {"example":"<a named person, file or number that travels through both, at most 160 characters>",
  "actors":[ACTOR, ...],
  "before":[BEAT, ...],
- "after":[BEAT, ...],
- "takeaway":"<the practical consequence, at most 110 characters>",
- "tryIt":"<how to see it in the product in under a minute, at most 280 characters>",
- "unsure":["<what this diff cannot tell about the story, at most 160 characters>", ...]}
+ "after":[BEAT, ...]}
 
 Each ACTOR is one object:
 {"id":"<a-z, 0-9, _ or ->","name":"<at most 16 characters>","role":"<at most 28 characters>"}
@@ -262,13 +267,13 @@ Each BEAT is one thing passing from one actor to another:
 {"from":"<actor id>","to":"<actor id>","message":"<at most 18 characters>","explain":"<plain words, at most 90 characters>","outcome":"none|good|bad","evidence":EVIDENCE}
 
 Each MUST_READ is one object:
-{"topic":"access|secrets|deletion|migration|concurrency|external","why":"<at most 160 characters>","evidence":EVIDENCE}
+{"topic":"access|secrets|deletion|migration|concurrency|external","why":"<at most 160 characters>","comment":"<a question that settles it, at most 280 characters>","evidence":EVIDENCE}
 
 EVIDENCE is one object:
 {"step":"<step id of this group>","side":"additions|deletions","line":42,"quote":"<the changed line>"}
 </format>
 
-Limits: 1 to 12 groups, 1 to 20 steps and 0 to 24 links in a group. A story has 2 to 4
+Limits: 1 to 12 groups, 1 to 20 steps, 0 to 24 links and 1 to 4 cases in a group. A story has 2 to 4
 actors and 2 to 4 beats on each side; at most 6 groups have one. Every text is plain
 text on one line: no Markdown, no HTML, no links.
 
@@ -281,14 +286,25 @@ starts with + and its line number in the new version; "deletions" means a line t
 with - and its line number in the old version. Count from the numbers in the @@ header. The
 quote is that whole line without the + or -, at most 512 characters. A finding whose quote
 does not match that exact line is thrown away, so leave out a finding when you cannot
-point to one changed line. The same rules apply to the evidence of a beat and of "mustRead",
+point to one changed line. The same rules apply to the evidence of a case, a beat and "mustRead",
 where "step" names the step whose file has the line.
+
+"cases" is what the reviewer reads first, without opening code. Start with the situation this
+change is about. Then add the ones that decide whether it is right: the ordinary situation that
+must keep working ("same"), an empty, repeated, late or refused one, or another kind of user.
+Name each situation in words a tester would use, and keep before and after short and parallel:
+"Refused" and "Processed", not a sentence. "worse" is a problem for someone, "different" is
+neither better nor worse. Leave the "evidence" out when no changed line shows it. Do not pretend.
+
+"comment" is a draft that the reviewer edits and sends on that line. Write to the author as a
+polite colleague: what happens, when, and the change to ask for. When you are not sure, ask.
+Do not greet, praise or mention an AI, and do not repeat the file or the line.
 
 "story" explains the behavior to a teammate who will NOT read code: the same concrete example
 told twice, before this change and after it. Leave "story" out when nothing a user, caller or
 operator can observe changes. Actors are things the teammate can picture (a person, a screen, a
 service), never a file or a function. The two tellings share their opening and differ where the
-change acts. Leave the "evidence" of a beat out when no changed line shows it. Do not pretend.
+change acts. It is the first case, step by step. The evidence rule of a case applies to a beat too.
 
 "mustRead" lists changed lines that a person should read in code even if the story looks right,
 because a mistake there is costly or invisible in the product: "access" (who may do or see
@@ -333,6 +349,20 @@ export const GUIDE_SCHEMA = JSON.stringify(
         {
           title: text,
           question: text,
+          cases: every(
+            object(
+              {
+                when: text,
+                before: text,
+                after: text,
+                change: oneOf('better', 'worse', 'different', 'same'),
+                evidence,
+              },
+              ['evidence'],
+            ),
+          ),
+          tryIt: text,
+          unsure: every(text),
           steps: every(object({ id: text, label: text, path: text, reason: text })),
           links: every(
             object({ from: text, to: text, relation: oneOf('calls', 'supplies', 'tests') }),
@@ -347,6 +377,7 @@ export const GUIDE_SCHEMA = JSON.stringify(
               consequence: text,
               evidence: object(changedLine),
               verify: text,
+              comment: text,
             }),
           ),
           story: object({
@@ -354,14 +385,12 @@ export const GUIDE_SCHEMA = JSON.stringify(
             actors: every(object({ id: text, name: text, role: text })),
             before: every(beat),
             after: every(beat),
-            takeaway: text,
-            tryIt: text,
-            unsure: every(text),
           }),
           mustRead: every(
             object({
               topic: oneOf('access', 'secrets', 'deletion', 'migration', 'concurrency', 'external'),
               why: text,
+              comment: text,
               evidence,
             }),
           ),

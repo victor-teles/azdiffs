@@ -464,7 +464,6 @@ const EMPTY_STATE = {
   busy: new Set<string>(),
   errors: new Map<string, unknown>(),
   focus: null,
-  prefilled: 0,
 }
 
 /** The first line of a comment without Markdown punctuation, for a collapsed thread. */
