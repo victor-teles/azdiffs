@@ -182,9 +182,14 @@ test.describe('the review', () => {
     await points.first().getByTestId('point-code').click()
     await expect(page).toHaveURL(`${server.origin}${PR_PATH}/files?panel=guide`)
     await expect(page.getByTestId('guide-panel')).toBeVisible()
-    await expect(
-      line(page, SEARCH_PATHS.filters, 'addition', 'setFilters(defaultFilters)'),
-    ).toBeInViewport()
+    const added = line(page, SEARCH_PATHS.filters, 'addition', 'setFilters(defaultFilters)')
+    await expect(added).toBeInViewport()
+    await expect(added).toHaveAttribute('data-guide-line', 'cited')
+    await expect(page.locator('[data-line][data-guide-line]')).toHaveText([
+      'return {',
+      'clear: () => setFilters(defaultFilters),',
+      '}',
+    ])
     await expect(page.getByTestId('jump-notice')).toHaveCount(0)
 
     // Back finds the review as it was; another point leads to the old side of a file.
@@ -571,7 +576,39 @@ test.describe('the guide in Files', () => {
     await guide.getByRole('button', { name: /of: Recover from an empty search/ }).click()
     await expect(files.nth(1)).toHaveAttribute('aria-current', 'true')
     await guide.getByTestId('guide-finding').filter({ hasText: 'slow search' }).click()
-    await expect(line(page, SEARCH_PATHS.load, 'deletion', 'controller.signal')).toBeInViewport()
+    const cited = line(page, SEARCH_PATHS.load, 'deletion', 'controller.signal')
+    await expect(cited).toBeInViewport()
+    await expect(cited).toHaveAttribute('data-guide-line')
+    await expect(page.locator('[data-line][data-guide-line]')).toHaveText([
+      'show(await request(query, controller.signal))',
+      '// load, line 21',
+    ])
+    await expect(page.locator('[data-guide-line][data-column-number]')).toHaveText(['20', '21'])
+    await expect(cited).not.toHaveCSS('box-shadow', 'none')
+    await expect(page.locator('[data-selected-line]')).toHaveCount(0)
+
+    // Changing layouts keeps the mark. A new finding moves it; a file jump clears it.
+    await page.keyboard.press('s')
+    await expect(fileItem(page, SEARCH_PATHS.load).locator('pre[data-diff-type]')).toHaveAttribute(
+      'data-diff-type',
+      'single',
+    )
+    await expect(cited).toHaveAttribute('data-guide-line')
+    await guide
+      .getByTestId('guide-finding')
+      .filter({ hasText: 'lose the selected workspace' })
+      .click()
+    await expect(
+      line(page, SEARCH_PATHS.filters, 'addition', 'setFilters(defaultFilters)'),
+    ).toHaveAttribute('data-guide-line')
+    await expect(page.locator('[data-guide-line][data-column-number]')).toHaveText([
+      '41',
+      '42',
+      '43',
+    ])
+    await expect(page.locator('[data-line][data-guide-line]')).toHaveCount(3)
+    await files.nth(1).click()
+    await expect(page.locator('[data-guide-line]')).toHaveCount(0)
 
     // The tree is one click or `t` away, with its filter; the guide stays available.
     await page.getByTestId('show-tree').click()
@@ -659,6 +696,7 @@ test('a point on a hidden whitespace change waits for the reviewer', async ({
   await page.getByTestId('point-code').click()
   const notice = page.getByTestId('jump-notice')
   await expect(notice).toContainText('The cited line is hidden: only its whitespace changed.')
+  await expect(page.locator('[data-guide-line]')).toHaveCount(0)
   const retry = fileItem(page, 'src/client/retry.ts')
   await expect(retry.locator('[data-line-type="change-addition"]').first()).toBeVisible()
   await notice.getByRole('button', { name: 'Show whitespace changes in this file' }).click()
@@ -668,6 +706,7 @@ test('a point on a hidden whitespace change waits for the reviewer', async ({
   await threads
   await everyDiffLoaded(page)
   await expect(cited).toBeInViewport()
+  await expect(cited).toHaveAttribute('data-guide-line')
   // Only this file: the reviewer's setting stays.
   expect(await page.evaluate(() => localStorage.getItem('azdiffs:files-view'))).toContain('hide')
 })
