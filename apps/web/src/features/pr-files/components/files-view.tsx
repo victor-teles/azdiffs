@@ -71,6 +71,7 @@ import {
 } from '../diff-items.ts'
 import { rememberTotals, totalsKey } from '../diff-totals-cache.ts'
 import { isGeneratedFile } from '../generated-files.ts'
+import { clearGuideBlock, guideHighlight } from '../guide-highlight.ts'
 import type { JumpProblem } from '../guide-jump.ts'
 import { useShortcuts } from '../keyboard.ts'
 import {
@@ -353,18 +354,33 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
   const initialPanel = source.kind === 'pull-request' ? source.initialPanel : undefined
   const [panel, setPanel] = useState<SidebarPanel>(initialPanel === 'commits' ? 'commits' : 'files')
 
+  // Keep the citation separate from the selection used for comments. Update mounted
+  // files directly so a jump doesn't force CodeView to render every visible diff.
+  const highlighted = useRef<ReturnType<typeof guideHighlight> | null>(null)
+  const highlight = useCallback((cited: CitedLine | null) => {
+    const previous = highlighted.current
+    if ((previous?.cited ?? null) === cited) return
+    const next = cited === null ? null : guideHighlight(cited)
+    highlighted.current = next
+    for (const { id, element, item } of handle.current?.getInstance()?.getRenderedItems() ?? []) {
+      if (id === next?.cited.path && item.type === 'diff') next.paint(element, item.fileDiff)
+      else if (id === previous?.cited.path) clearGuideBlock(element)
+    }
+  }, [])
+
   // A file the reviewer jumped to stays current while it is on screen, even when it cannot
   // reach the top (the last files of the diff).
   const pinned = useRef<string | null>(null)
   const scroller = useRef<HTMLDivElement | null>(null)
   const scrollToFile = useCallback(
     (path: string) => {
+      highlight(null)
       pinned.current = path
       setCurrentPath(path)
       prioritize([path])
       handle.current?.scrollTo({ type: 'item', id: path, align: 'start' })
     },
-    [prioritize],
+    [prioritize, highlight],
   )
 
   // Which file is at the top of the diff: binary search over the item offsets.
@@ -459,6 +475,9 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
   const guideLookup = useGuide({ scope, pullRequest, latest: comparison?.iteration })
   const comparesAll = comparison !== null && comparison.since === null
   const guide = comparesAll ? guideLookup.record : null
+  useEffect(() => {
+    if (guide === null) highlight(null)
+  }, [guide, highlight])
   const [guideShown, setGuideShown] = useState(initialPanel === 'guide')
   const guidePanel = useRef<HTMLElement>(null)
   const guideReview = useGuideReview({
@@ -468,21 +487,25 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
     summaries,
     threadsLoading: threads.isLoading,
     openFile: openFromTree,
-    scrollTo: useCallback((path: string, cited: CitedLine | null) => {
-      pinned.current = path
-      setCurrentPath(path)
-      handle.current?.scrollTo(
-        cited === null
-          ? { type: 'item', id: path, align: 'start' }
-          : {
-              type: 'line',
-              id: path,
-              lineNumber: cited.line,
-              side: cited.side,
-              align: 'center',
-            },
-      )
-    }, []),
+    scrollTo: useCallback(
+      (path: string, cited: CitedLine | null) => {
+        highlight(cited)
+        pinned.current = path
+        setCurrentPath(path)
+        handle.current?.scrollTo(
+          cited === null
+            ? { type: 'item', id: path, align: 'start' }
+            : {
+                type: 'line',
+                id: path,
+                lineNumber: cited.line,
+                side: cited.side,
+                align: 'center',
+              },
+        )
+      },
+      [highlight],
+    ),
     showWhitespace: showWhitespaceIn,
   })
   // Asking for the guide shows it, even with the sidebar hidden.
@@ -540,6 +563,7 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
       threadCursor.current = nextIndex
       const target = targets[nextIndex]
       if (target === undefined) return
+      highlight(null)
       pinned.current = target.id
       setCurrentPath(target.id)
       const item = itemsRef.current.find((entry) => entry.id === target.id)
@@ -558,7 +582,7 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
         }
       })
     },
-    [current, setCollapsed],
+    [current, setCollapsed, highlight],
   )
 
   const goToFile = useCallback(
@@ -694,6 +718,13 @@ export function FilesWorkspace({ location, pullRequest, source }: FilesWorkspace
       itemMetrics: { diffHeaderHeight: FILE_HEADER_HEIGHT },
       layout: { paddingTop: 16, paddingBottom: 64, gap: 12 },
       unsafeCSS: CODE_VIEW_CSS,
+      // Virtualized rows can mount or be replaced after the jump.
+      onPostRender(node, _instance, phase, { item }) {
+        const active = highlighted.current
+        if (active?.cited.path !== item.id || item.type !== 'diff') return
+        if (phase === 'unmount') clearGuideBlock(node)
+        else active.paint(node, item.fileDiff)
+      },
       hunkSeparators: 'line-info',
       collapsedContextThreshold: COLLAPSED_CONTEXT_THRESHOLD,
       lineDiffType: 'word-alt',

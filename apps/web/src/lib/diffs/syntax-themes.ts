@@ -290,6 +290,20 @@ export const CODE_VIEW_CSS = `
 [data-gutter-utility-slot] {
   right: -22px;
 }
+[data-guide-line] {
+  --guide-tint: color-mix(in srgb, var(--azd-accent) 15%, transparent);
+  background-image: linear-gradient(var(--guide-tint), var(--guide-tint));
+  box-shadow: inset 0 1px var(--guide-top, transparent), inset 0 -1px var(--guide-bottom, transparent);
+}
+[data-guide-line~="start"] {
+  --guide-top: var(--azd-accent);
+}
+[data-guide-line~="end"] {
+  --guide-bottom: var(--azd-accent);
+}
+[data-guide-line~="cited"] {
+  --guide-tint: color-mix(in srgb, var(--azd-accent) 26%, transparent);
+}
 `
 
 /**

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { type FileContents, parseDiffFromFile } from '@pierre/diffs'
-import { checkCitedLine } from './guide-jump.ts'
+import { checkCitedLine, guideBlock } from './guide-jump.ts'
 import { whitespaceHiddenDiff } from './whitespace.ts'
 
 // Hand-written fixtures only: no real organization, person, or code.
@@ -72,5 +72,70 @@ describe('checkCitedLine', () => {
     expect(without({ kind: 'too-large', reason: 'size', bytes: 1 })).toBe('unavailable')
     expect(without({ kind: 'error', message: 'x' })).toBe('unavailable')
     expect(check('additions', 40, 'LINE 40', { summary: undefined })).toBe('unavailable')
+  })
+})
+
+describe('guideBlock', () => {
+  const file = (lines: string[]) => ({ name: 'src/a.ts', contents: lines.join('\r\n') })
+  const source = [
+    'function run() {',
+    '  const options = {',
+    '    from: start,',
+    '',
+    '    to: end,',
+    '  }',
+    '  return fetch(options)',
+    '}',
+    'other()',
+  ]
+  const cited = (line: number, quote: string) => ({
+    path: 'src/a.ts',
+    side: 'additions' as const,
+    line,
+    quote,
+  })
+
+  test('a new file highlights the nearest block including blank lines, from any cited edge', () => {
+    const diff = parseDiffFromFile(null, file(source))
+    for (const n of [2, 3, 5, 6]) {
+      expect(guideBlock(diff, cited(n, source[n - 1] as string))).toEqual({
+        startLine: 2,
+        endLine: 6,
+      })
+    }
+    expect(guideBlock(diff, cited(7, '  return fetch(options)'))).toEqual({
+      startLine: 1,
+      endLine: 8,
+    })
+  })
+
+  test('a one-line edit can include unchanged block boundaries on either side', () => {
+    const before = ['run(', '  old,', ')']
+    const after = ['run(', '  next,', ')']
+    const diff = parseDiffFromFile(file(before), file(after))
+    const block = { startLine: 1, endLine: 3 }
+    expect(guideBlock(diff, cited(2, '  next,'))).toEqual(block)
+    expect(guideBlock(diff, { ...cited(2, '  old,'), side: 'deletions' })).toEqual(block)
+    expect(guideBlock(diff, cited(2, '  old,'))).toBeNull()
+    expect(guideBlock(diff, cited(1, 'run('))).toBeNull()
+  })
+
+  test('an indented block ends before its sibling or at EOF', () => {
+    const diff = parseDiffFromFile(null, file(['first:', '\ta', '\tb', 'next:', '\tc']))
+    expect(guideBlock(diff, cited(2, '\ta'))).toEqual({ startLine: 1, endLine: 3 })
+    expect(guideBlock(diff, cited(4, 'next:'))).toEqual({ startLine: 4, endLine: 5 })
+  })
+
+  test('a closing brace outside the hunk falls back to just the contiguous change', () => {
+    const tail = [...Array.from({ length: 12 }, (_, i) => `  step${i}()`), '}']
+    const diff = parseDiffFromFile(
+      file(['run {', ...tail]),
+      file(['run {', '  a()', '  b()', ...tail]),
+    )
+    expect(guideBlock(diff, cited(2, '  a()'))).toEqual({ startLine: 2, endLine: 3 })
+  })
+
+  test('hiding a whitespace change removes its highlight', () => {
+    expect(guideBlock(withoutWhitespace, cited(10, '  line 10'))).toBeNull()
   })
 })
