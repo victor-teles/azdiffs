@@ -151,6 +151,74 @@ test('description: the draft survives a reload; Cancel asks before discarding', 
   expect(problems.list).toEqual([])
 })
 
+test('description: a restored draft still knows the text it started from', async ({
+  page,
+  problems,
+  azureDevOps,
+}) => {
+  await openOverview(page)
+  await page.getByTestId('edit-description').click()
+  const composer = page.getByTestId('description-composer')
+  const save = composer.getByRole('button', { name: 'Save', exact: true })
+  const changed = composer.getByText('This changed in Azure DevOps while you were editing.')
+  await composer.getByRole('textbox', { name: 'Pull request description' }).fill('Mine.')
+
+  // Someone else saves theirs; the reload shows the draft over a page that already has it.
+  azureDevOps.state.pullRequest.description = 'Theirs, written meanwhile.'
+  await page.reload()
+  await expect(composer).toBeVisible()
+  await save.click()
+  await expect(changed).toBeVisible()
+  await composer.getByTestId('show-theirs').click()
+  await expect(composer.getByTestId('theirs')).toHaveText('Theirs, written meanwhile.')
+
+  // Leaving the editor and coming back does not turn the warning off either.
+  await page.getByTestId('tab-discussion').click()
+  await expect(composer).toHaveCount(0)
+  await page.getByTestId('tab-description').click()
+  await expect(composer).toBeVisible()
+  await save.click()
+  await expect(changed).toBeVisible()
+  expect(pullRequestPatches(azureDevOps)).toEqual([])
+
+  // Their text being the same as mine is no conflict.
+  azureDevOps.state.pullRequest.description = 'Mine.'
+  await save.click()
+  await expect(composer).toHaveCount(0)
+  expect(pullRequestPatches(azureDevOps).map((write) => write.body)).toEqual([
+    { description: 'Mine.' },
+  ])
+  expect(problems.list).toEqual([])
+})
+
+test('description: discarding a draft also forgets the text it started from', async ({
+  page,
+  problems,
+  azureDevOps,
+}) => {
+  await openOverview(page)
+  await page.getByTestId('edit-description').click()
+  const composer = page.getByTestId('description-composer')
+  const textarea = composer.getByRole('textbox', { name: 'Pull request description' })
+  await textarea.fill('Mine.')
+  azureDevOps.state.pullRequest.description = 'Theirs, written meanwhile.'
+  await page.reload()
+
+  // The next edit starts from theirs, and saves without asking.
+  await composer.getByRole('button', { name: 'Cancel' }).click()
+  await composer.getByRole('button', { name: 'Discard' }).click()
+  await page.getByTestId('edit-description').click()
+  await expect(textarea).toHaveValue('Theirs, written meanwhile.')
+  await textarea.fill('Theirs, and mine.')
+  await page.reload()
+  await composer.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(composer).toHaveCount(0)
+  expect(pullRequestPatches(azureDevOps).map((write) => write.body)).toEqual([
+    { description: 'Theirs, and mine.' },
+  ])
+  expect(problems.list).toEqual([])
+})
+
 test('description: over 4,000 characters the count shows and nothing can be sent', async ({
   page,
   problems,

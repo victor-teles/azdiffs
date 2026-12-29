@@ -38,8 +38,10 @@
   of the text; `pr-edit/write-problems.ts` and `pr-edit/use-rail-edits.ts` are extra files;
   the live check section lives in `scripts/live-check-edit.ts` (like Plan 013's). In the
   work item picker, Enter does nothing until the typed text settled and its own results
-  arrived (it chose an earlier search's result before). Known limit: a description draft
-  restored after a reload compares against the description as it was when it reopened.
+  arrived (it chose an earlier search's result before). A description draft keeps the
+  description it was started from (key `description-base`), so one restored after a reload is
+  still compared with that text (fixed 2026-12-29: it was compared with the description as it
+  was when it reopened, and could overwrite someone else's edit without asking).
 
 ## Why this matters
 

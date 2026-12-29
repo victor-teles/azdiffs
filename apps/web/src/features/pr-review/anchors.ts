@@ -43,6 +43,8 @@ export const PULL_REQUEST_COMPOSER_KEY = 'new|pull-request'
  * thread, reply, edit or new-thread key.
  */
 export const DESCRIPTION_DRAFT_KEY = 'description'
+/** The description that draft was started from. Means nothing without the draft. */
+export const DESCRIPTION_BASE_KEY = 'description-base'
 
 export const replyKey = (threadId: number): string => `reply|${threadId}`
 export const editKey = (threadId: number, commentId: number): string =>
