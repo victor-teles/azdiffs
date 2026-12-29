@@ -122,7 +122,8 @@ code to the local server and to an AI provider. One click sends one request:
 1. The page sends the latest update's diff, the names of the repository and the branches, the
    pull request's title and description, and the paths of the files it left out to
    `POST /api/ai/summary` on the loopback server. The same checks protect this endpoint as
-   the token endpoint above.
+   the token endpoint above. For **Analyze changes** the diff also holds the unchanged code of the
+   changed files: the whole file when it fits, else up to 40 lines around each change.
 2. The server starts the AI tool you picked (Claude Code or GitHub Copilot CLI) in an empty
    temporary folder, with no tools of its own: it cannot run commands, read files, browse or
    reach an MCP server. Claude Code runs in its safe mode, so your own `CLAUDE.md` files and

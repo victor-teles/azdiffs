@@ -1,16 +1,22 @@
-// The text a comment on a point starts with (pure). It comes from an AI tool that read
+// The text a comment on a problem starts with (pure). It comes from an AI tool that read
 // untrusted text, and the reviewer edits it before it is sent, so it is escaped only where
 // Markdown or Azure DevOps would act on it: nothing in it may link, mention, embed or refer
-// to a work item. Code between backticks stays code.
-import type { Point } from './points.ts'
+// to a work item. Code between backticks stays code. The code of a fix goes in a suggestion
+// block, which the author can commit as it is.
+import { suggestionInsert } from '../pr-review/suggestions.ts'
+import type { GuideFinding } from './guide.ts'
 
-export function commentDraft({ findings, toRead }: Point): string {
-  const texts = findings.map(
-    ({ comment, trigger, consequence }) => comment ?? `${trigger} ${consequence}`,
-  )
-  // The question about a line that has findings would only repeat them.
-  if (texts.length === 0 && toRead !== null) texts.push(toRead.comment ?? toRead.why)
-  return texts.map(escapeProse).join('\n\n')
+export function commentDraft({
+  title,
+  fix,
+  comment,
+  assumes,
+  replacement,
+}: Pick<GuideFinding, 'title' | 'fix' | 'comment' | 'assumes' | 'replacement'>): string {
+  const text = comment === null ? [title, fix].map(escapeProse).join('\n\n') : escapeProse(comment)
+  // A question asks; it does not come with code to commit.
+  if (replacement === null || assumes !== null) return text
+  return `${text}\n\n${suggestionInsert(replacement.split('\n')).text}`
 }
 
 /** One line of prose. */
@@ -26,7 +32,8 @@ export function escapeProse(text: string): string {
 function escapeOutsideCode(text: string): string {
   return (
     text
-      .replace(/\\(?=[!-/:-@[-`{-~])/g, '\\\\')
+      // At the end too: code may follow, and a backslash would take its first backtick.
+      .replace(/\\(?=[!-/:-@[-`{-~]|$)/g, '\\\\')
       .replace(/[`*[\]<>|$]/g, (sign) => `\\${sign}`)
       .replace(/~(?=~)/g, '\\~')
       // Inside a word an underscore is only an underscore: `snake_case`.

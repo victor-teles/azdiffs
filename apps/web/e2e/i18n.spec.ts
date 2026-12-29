@@ -36,7 +36,7 @@ test.describe('a Brazilian Portuguese browser', () => {
       await page.goto(withKey(`${server.origin}${PR_PATH}`))
       const card = page.getByTestId('summary-card')
       await expect(card.getByTestId('summary-provider')).toHaveText(
-        'Envia as alterações deste pull request para Anthropic (Claude Code)',
+        'Envia os arquivos alterados deste pull request para Anthropic (Claude Code)',
       )
       const request = page.waitForRequest('**/api/ai/summary')
       await card.getByRole('button', { name: 'Resumir alterações' }).click()

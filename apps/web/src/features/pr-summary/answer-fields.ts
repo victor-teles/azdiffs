@@ -18,6 +18,19 @@ export const prose = (max: number) =>
     v.check((text) => !UNSAFE_TEXT.test(text)),
   )
 
+/** The same without line breaks and tabs in the set: code has both. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: refusing control characters is the point.
+const UNSAFE_CODE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/
+
+/** A few lines of code, kept as they are except for line endings and trailing blank lines. */
+export const code = v.pipe(
+  v.string(),
+  v.transform((text) => text.replace(/\r\n?/g, '\n').trimEnd()),
+  v.minLength(1),
+  v.maxLength(2000),
+  v.check((text) => !UNSAFE_CODE.test(text)),
+)
+
 /**
  * A list whose items are read one by one. A value that is not a list becomes one item, so
  * it is checked and counted like any other instead of reading as "none".
@@ -42,5 +55,5 @@ export const changedLine = {
   quote: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(512)),
 }
 
-/** A changed line of one step's file: the evidence of a beat or of a line to read. */
+/** A changed line of one step's file: the evidence of a case or of a beat. */
 export const EvidenceSchema = v.object({ step: v.string(), ...changedLine })

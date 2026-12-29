@@ -1,8 +1,8 @@
 // Review guides in memory only: the guide itself in the query cache, keyed by everything
 // that makes it true (who, which update, which language and tool), and what the reviewer
-// does with it (what is open, points set aside, behaviors that look right) next to it. Both
-// are gone on reload. Nothing of a guide reaches storage or a URL, except a comment the
-// reviewer edited and has not sent yet, which is a draft like any other.
+// does with it (what is open, problems set aside) next to it. Both are gone on reload.
+// Nothing of a guide reaches storage or a URL, except a comment the reviewer edited and has
+// not sent yet, which is a draft like any other.
 import type { Iteration, PullRequest } from '@azdiffs/azure-devops'
 import { skipToken, useQuery } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
@@ -119,7 +119,7 @@ export function useGuide({
 
 // --- the reviewer's side --------------------------------------------------------------
 
-/** What a behavior can show besides its situations and points. */
+/** What a behavior can show besides its situations. */
 export type ExtraView = 'story' | 'map' | 'files'
 
 /** How one behavior is shown. */
@@ -139,10 +139,8 @@ export interface GuideSession {
   behaviors: ReadonlyMap<string, BehaviorSession>
   /** The files outside every behavior are listed. */
   otherOpen: boolean
-  /** Points (their line ids) the reviewer said are no problem. */
+  /** Findings the reviewer said are no problem. */
   dismissed: ReadonlySet<string>
-  /** Behaviors that look right to the reviewer. It is a note, never a vote. */
-  right: ReadonlySet<string>
 }
 
 /** Where an action on the guide leads in Files: one changed line, one file, or the first unviewed one. */
@@ -163,14 +161,13 @@ const sessions = new WeakMap<GuideRecord, SessionEntry>()
 function entryOf(record: GuideRecord): SessionEntry {
   const existing = sessions.get(record)
   if (existing !== undefined) return existing
-  // The first behavior is the one that needs the reviewer most (guide.ts).
-  const first = record.guide.groups[0]
+  // With nothing to decide first, the review starts at what changed.
+  const first = record.guide.findings.length === 0 ? record.guide.groups[0] : undefined
   const entry: SessionEntry = {
     state: {
       behaviors: new Map(first === undefined ? [] : [[first.id, { ...CLOSED, open: true }]]),
       otherOpen: false,
       dismissed: new Set(),
-      right: new Set(),
     },
     target: null,
     listeners: new Set(),
@@ -211,11 +208,11 @@ export function updateBehavior(
   updateGuideSession(record, { behaviors })
 }
 
-/** Adds the id to what the reviewer marked, or takes it back. */
-export function toggleMark(record: GuideRecord, mark: 'dismissed' | 'right', id: string): void {
-  const marked = new Set(entryOf(record).state[mark])
-  if (!marked.delete(id)) marked.add(id)
-  updateGuideSession(record, { [mark]: marked })
+/** Sets a finding aside, or takes it back. */
+export function toggleDismissed(record: GuideRecord, id: string): void {
+  const dismissed = new Set(entryOf(record).state.dismissed)
+  if (!dismissed.delete(id)) dismissed.add(id)
+  updateGuideSession(record, { dismissed })
 }
 
 /** Leaves a target for the Files page, which takes it once when it opens. */

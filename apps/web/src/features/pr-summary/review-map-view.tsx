@@ -7,7 +7,6 @@ import { type Messages, messages, useT } from '../../i18n/index.ts'
 import { WarningIcon } from '../pr-overview/components/parts.tsx'
 import { PullRequestLink } from '../pull-request/links.tsx'
 import { usePullRequestPage } from '../pull-request/pull-request-layout.tsx'
-import { lineId } from './changed-lines.ts'
 import type { GuideFinding, GuideGroup, GuideLink, GuideStep, Relation } from './guide.ts'
 import {
   behaviorOf,
@@ -69,9 +68,11 @@ function useSteps(record: GuideRecord, group: GuideGroup): StepsProps {
   }
 }
 
-/** The findings the reviewer has not set aside: what counts on the files of a behavior. */
+/** The problems the reviewer has not set aside: what counts on a behavior and its files. */
 export function openFindings(record: GuideRecord, dismissed: ReadonlySet<string>): GuideFinding[] {
-  return record.guide.findings.filter((finding) => !dismissed.has(lineId(finding)))
+  return record.guide.findings.filter(
+    (finding) => finding.assumes === null && !dismissed.has(finding.id),
+  )
 }
 
 interface StepsProps {

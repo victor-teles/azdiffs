@@ -77,11 +77,18 @@ const LOSES_WORKSPACE = {
   step: 'clear',
   category: 'bug',
   impact: 'high',
-  title: 'Clearing filters may lose the selected workspace',
-  trigger: 'A user clears filters while a specific workspace is selected.',
-  consequence: 'The refreshed results may come from the default workspace.',
+  title: 'Clearing the filters moves Ana to another workspace',
+  example: 'Ana works in Finance. The default workspace is Sales. Her search finds nothing.',
+  trace: [
+    { text: 'Ana presses Clear filters', value: 'workspace: Finance' },
+    { text: 'Every filter gets its default value', value: 'workspace: Sales' },
+    { text: 'The page searches again', value: '120 results of Sales' },
+  ],
+  expected: 'All results of Finance',
+  actual: 'All results of Sales',
   evidence: { side: 'additions', line: 42, quote: 'clear: () => setFilters(defaultFilters),' },
-  verify: 'Choose another workspace, clear the filters and check the active workspace.',
+  fix: 'Keep `filters.workspace` when the filters are cleared.',
+  replacement: '    clear: () => setFilters({ ...defaultFilters, workspace: filters.workspace }),',
   comment:
     'Clearing the filters also resets the workspace. Can `clear` keep `filters.workspace`? See #12 and @ana.',
 }
@@ -90,32 +97,43 @@ const STALE_RESULTS = {
   step: 'load',
   category: 'bug',
   impact: 'medium',
-  title: 'A slow search may replace newer results',
-  trigger: 'Two searches run and the first one answers last.',
-  consequence: 'The list shows results of a query that is no longer on screen.',
+  title: 'A slow search replaces newer results',
+  example: 'Ana types "inv", then "invoice". The first search takes 3 s, the second 1 s.',
+  trace: [
+    { text: 'The answer to "invoice" arrives', value: '4 results' },
+    { text: 'The answer to "inv" arrives and is shown', value: '90 results' },
+  ],
+  expected: '4 results for "invoice"',
+  actual: '90 results for "inv"',
   evidence: {
     side: 'deletions',
     line: 20,
     quote: 'show(await request(query, controller.signal))',
   },
-  verify: 'Delay the first answer, type again and compare the list with the query.',
+  fix: 'Pass `controller.signal` to `request` again.',
   comment: 'The signal is no longer passed on. Can a slow search still replace a newer one?',
 }
 
-/** Without a comment: the page words one. */
+/** A question, and without a comment: the page words one. */
 const FOCUS_IS_LOST = {
   step: 'empty',
-  category: 'accessibility',
-  impact: 'low',
-  title: 'Focus may disappear with the reset button',
-  trigger: 'A keyboard user presses Clear filters.',
-  consequence: 'The button unmounts and the focus goes back to the top of the page.',
+  category: 'bug',
+  impact: 'medium',
+  title: 'The keyboard focus goes back to the top of the page',
+  example: 'Ana uses only the keyboard and her search finds nothing.',
+  trace: [
+    { text: 'Ana presses Enter on Clear filters', value: 'focus: the button' },
+    { text: 'The results replace the button', value: 'focus: none' },
+  ],
+  expected: 'The next Tab goes to the first result',
+  actual: 'The next Tab goes to the page menu',
   evidence: {
     side: 'additions',
     line: 12,
     quote: '<button onClick={clear}>Clear filters</button>',
   },
-  verify: 'Press the button with Enter, then Tab, and see where the focus goes.',
+  assumes: 'The page moves the focus nowhere else after a search.',
+  fix: 'Move the focus to the list of results.',
 }
 
 const SEARCH_GROUP = {
@@ -144,7 +162,6 @@ const SEARCH_GROUP = {
     },
   ],
   tryIt: 'Search for a word that does not exist, then press Clear filters.',
-  unsure: ['Whether the workspace is chosen again elsewhere.'],
   steps: [
     {
       id: 'empty',
@@ -268,7 +285,7 @@ export const WHITESPACE_GUIDE = {
         {
           ...STALE_RESULTS,
           step: 'retry',
-          title: 'An indented line may hide an edit',
+          title: 'An indented line hides an edit',
           evidence: { side: 'additions', line: 10, quote: 'export const setting10 = 10' },
         },
       ],
@@ -335,13 +352,6 @@ export const STORY_GUIDE = {
       ],
       findings: [LOSES_WORKSPACE],
       story: SEARCH_STORY,
-      mustRead: [
-        {
-          topic: 'deletion',
-          why: 'Resets every filter, the workspace included.',
-          evidence: { step: 'clear', ...LOSES_WORKSPACE.evidence },
-        },
-      ],
     },
     {
       title: 'Show the newest results',
@@ -350,14 +360,6 @@ export const STORY_GUIDE = {
       links: [],
       findings: [],
       story: { ...SEARCH_STORY, after: [SEARCHES, beat('ghost', 'ana', 'Appears', 'Who is it?')] },
-      mustRead: [
-        {
-          topic: 'concurrency',
-          why: 'The request can no longer be cancelled.',
-          comment: 'What cancels a search that is no longer needed?',
-          evidence: { step: 'load', ...STALE_RESULTS.evidence },
-        },
-      ],
     },
     AUDIT_GROUP,
   ],
@@ -379,9 +381,21 @@ export const LONGEST_STORY_GUIDE = {
         evidence: { step: 'clear', ...LOSES_WORKSPACE.evidence },
       })),
       tryIt: long(320, 'Abra a página e pesquise '),
-      unsure: [long(200, 'Não se sabe daqui ')],
-      findings: [{ ...LOSES_WORKSPACE, title: long(100, 'Limparperdeaáreadetrabalho') }],
-      mustRead: [],
+      findings: [
+        {
+          ...LOSES_WORKSPACE,
+          title: long(120, 'Limparperdeaáreadetrabalho'),
+          example: long(220, 'Ana trabalha em Financeiro '),
+          trace: Array.from({ length: 5 }, () => ({
+            text: long(130, 'Anaapertaolimparfiltrosdapágina '),
+            value: long(48, 'áreadetrabalho:Financeiro'),
+          })),
+          expected: long(120, 'Resultadosdofinanceiro '),
+          actual: long(120, 'Resultadosdevendas '),
+          assumes: long(200, 'A página não escolhe a área '),
+          fix: long(280, 'Mantenha `filters.workspace` '),
+        },
+      ],
       story: {
         example: long(200, 'Ana pesquisa faturas '),
         actors: ['a', 'b', 'c', 'd'].map((id) => ({

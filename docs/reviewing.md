@@ -267,7 +267,7 @@ squash only, since rebase cannot keep them.
 With an AI tool installed and signed in, the Overview offers two buttons. Each click runs the
 tool once, for that one thing:
 
-- **Analyze changes** makes a review: what changed in behavior, and the lines to raise with the author.
+- **Analyze changes** makes a review: the problems worth raising with the author, and what changed in behavior.
   A large pull request can take a few minutes; the tool is stopped after 5.
 - **Summarize changes** writes what the pull request does and what deserves a closer look.
 
@@ -292,35 +292,50 @@ repository and branches and the pull request's title and description, to the loc
 server runs the tool with no tools of its own (no commands, files, web or MCP servers), in an
 empty temporary folder. Comments, work items and images are not sent.
 
+**Analyze changes** also sends the unchanged code of the changed files: the whole file when it fits,
+else up to 40 lines around each change. With only the changed lines the tool would have to guess
+what a type allows or whether a check already exists. It never sees files that did not change.
+
 Generated and binary files, files with a very large diff and anything past 300 KB are left out.
 The review names each file that was left out, with the reason. The summary says how many.
 
 ### The review
 
-The review lists every **behavior** that changed. The ones with something for you to decide come first, and
-the first one is open. Each behavior has:
+The review starts with the **problems**: at most five, the ones the code shows before the ones it
+only suggests, the most serious first. Often there is none. Each problem is one example that you
+can follow without opening the code:
+
+- **Example**: how it starts, with names and numbers.
+- **The steps**, with what the code holds at each one.
+- **Should be** and **With this code**: the right result next to the wrong one.
+- **Fix**: the smallest change that solves it. When it fits in place of the line, you see the code.
+
+azdiffs keeps a problem only when the quoted line is really in the diff and the example is complete.
+
+**Questions the code leaves open** are apart. Each one is a problem only if something outside this
+code is so, and **Only if** says what. Check that first.
+
+**What changed** lists every changed **behavior**. Open one to see:
 
 - **A table of scenarios**: what happened before and what happens now. ✓ marks an improvement and
   ! a possible problem. A file name under a scenario leads to the changed line behind it. A
   scenario marked **Inferred** has no such line.
-- **What to raise with the author**: one entry for each changed line that may be a problem or that is worth
-  reading, the most serious first. It says when the problem happens, what may go wrong and how to
-  check it. azdiffs keeps an entry only when the quoted line is really in the diff.
-- **How to test**, and what the diff does not show.
+- **How to test** it.
 
 The last row lists the files in no behavior, and says which ones the tool did not see.
 
 ### Tell the author what to change
 
-Each entry has three actions:
+Each problem has three actions:
 
 - **Comment on the line** opens a comment with a suggested text. Edit it, then send it. azdiffs publishes
-  it on that line at once. Nothing is published before you send it.
+  it on that line at once. Nothing is published before you send it. When the fix is code for that
+  line, the comment has it as a suggestion, which the author can commit.
 - **View in code** opens the line in the Files tab.
-- **Not a problem** sets the entry aside. **Reopen** brings it back.
+- **Not a problem** sets the problem aside. **Reopen** brings it back.
 
 After your first comment, the review offers **Copy feedback** and **Wait for author**, which is your
-vote in Azure DevOps. **Looks right** on a behavior is only a note for you. It is not a vote.
+vote in Azure DevOps.
 
 ### Look inside a behavior
 
@@ -335,11 +350,11 @@ These views are closed until you ask for them:
 
 ### What the review does not prove
 
-All of this is inferred from the diff. The tool did not run the code, see the screenshots or read the
+All of this is inferred from the changed files. The tool did not run the code, see the screenshots or read the
 checks, so:
 
-- An entry is a suggestion until you verify it, and a scenario can be wrong.
-- "Nothing was pointed out" does not mean that the change is safe.
+- A problem is a suggestion until you verify it, and a scenario can be wrong.
+- "No problem found" does not mean that the change is safe.
 - The connections do not prove how the program behaves when it runs.
 
 ### Guided review
@@ -351,7 +366,7 @@ update, so a comparison since an earlier update shows the tree.
 
 ### How long results are kept
 
-- **The review and your notes** stay in the memory of this page. They are gone when you reload it or
+- **The review and what you set aside** stay in the memory of this page. They are gone when you reload it or
   close the tab, and about an hour after you leave the pull request. A new push, or an edit of the
   title or the description, needs a new analysis. Your comments stay in Azure DevOps, and a new
   analysis of the same update shows which lines you already commented on.
