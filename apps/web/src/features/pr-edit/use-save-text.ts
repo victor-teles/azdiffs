@@ -1,7 +1,8 @@
 // Saving the title or the description (Plan 020, decision 6): a save never silently
 // overwrites someone else's edit. It re-reads the pull request first; when the field no
-// longer equals the text the edit started from, nothing is sent and the editor is told
-// what is there now. "Save mine anyway" sends without that check. One save at a time.
+// longer equals the text the edit started from (nor the text being saved), nothing is sent
+// and the editor is told what is there now. "Save mine anyway" sends without that check.
+// One save at a time.
 import { getPullRequest, type PullRequest, updatePullRequestText } from '@azdiffs/azure-devops'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRef } from 'react'
@@ -52,7 +53,9 @@ export function useSaveText(location: PullRequestLocation, scope: OverviewScope)
           project: location.project,
           pullRequestId: location.pullRequestId,
         })
-        if (comparable(field, latest[field]) !== comparable(field, base)) {
+        const now = comparable(field, latest[field])
+        // Already what is being saved: there is nothing of theirs to lose.
+        if (now !== comparable(field, base) && now !== comparable(field, next)) {
           queryClient.setQueryData<PullRequest>(key, latest)
           return { kind: 'changed', theirs: latest[field] }
         }
