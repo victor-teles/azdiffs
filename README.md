@@ -80,12 +80,12 @@ All arguments and options: [Command line](docs/cli.md).
 - **Suggestions.** A reviewer suggests a change to the commented lines. The author
   commits the suggestion from azdiffs. Suggestions use the Azure DevOps format, so they
   also work in the Azure DevOps web interface.
-- **AI review (optional).** **Analyze changes** lists each changed behavior with its scenarios
-  before and after the change, and the lines to raise with the author: possible bugs and
-  security, performance, design and accessibility problems. **Comment on the line** starts
-  a comment with a suggested text, which you edit and send. A step by step example and a map of the
-  files are one click away. **Start guided review** lists the files in that order. The
-  points are suggestions: verify each one.
+- **AI review (optional).** **Analyze changes** looks for real problems (bugs, security and
+  performance) and shows each one as an example with real values: the steps, what should happen,
+  what happens with this code, and the fix. What the code does not prove is listed apart, as a
+  question. **Comment on the line** starts a comment with a suggested text, which you edit and
+  send. Below the problems, each changed behavior has its scenarios before and after. **Start
+  guided review** lists the files in that order. The AI can be wrong: verify each problem.
 - **AI summary (optional).** **Summarize changes** writes a short text about the pull request.
 - **AI tools.** The review and the summary need [Claude Code](https://www.anthropic.com/claude-code)
   or the [GitHub Copilot CLI](https://github.com/features/copilot/cli) on your computer (pick the
@@ -152,7 +152,8 @@ azdiffs has no hosted service. The page in your browser calls Azure DevOps direc
 - **A Personal Access Token stays in a private file.** The file has mode `0600`, and
   azdiffs sends the token to `https://dev.azure.com` only.
 - **AI is opt-in.** Only after you click **Analyze changes** or **Summarize changes**, azdiffs
-  gives the diff, the title and the description to the tool you picked on your computer (Claude
+  gives the diff, the title and the description (and, for **Analyze changes**, the rest of the
+  changed files) to the tool you picked on your computer (Claude
   Code or Copilot), which sends them to its provider (Anthropic or GitHub). The tool runs with no
   tools of its own: it cannot run commands, read files, or browse.
 

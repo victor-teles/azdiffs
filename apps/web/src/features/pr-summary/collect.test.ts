@@ -127,6 +127,44 @@ describe('collectPatch', () => {
     expect(asked.some((key) => key.includes('bun.lock') || key.includes('dist/'))).toBe(false)
   })
 
+  test('the code around a change is added for a review, whole file first, within the limits', async () => {
+    const lines = (count: number, width: number, change = '') =>
+      Array.from({ length: count }, (_, index) =>
+        index === count / 2 ? `changed${change}` : `${index}-${'x'.repeat(width)}`,
+      ).join('\n')
+    // The second file is too long to send whole.
+    const files = [file('src/small.ts'), file('src/long.ts')]
+    const { load } = store({
+      'old:src/small.ts': lines(200, 10),
+      'new:src/small.ts': lines(200, 10, '!'),
+      'old:src/long.ts': lines(2000, 40),
+      'new:src/long.ts': lines(2000, 40, '!'),
+    })
+    const few = await collectPatch({ changeSet: changeSet(files), load })
+    const more = await collectPatch({ changeSet: changeSet(files), load, surroundings: true })
+    expect(few.patch.match(/^ /gm)).toHaveLength(2 * 6)
+    expect(more.patch).toContain(' 0-xxxxxxxxxx\n')
+    expect(more.patch.match(/^ /gm)).toHaveLength(199 + 80)
+    // What may be cited is the same.
+    expect(more.changedLines).toEqual(few.changedLines)
+    expect(more.files).toEqual(few.files)
+  })
+
+  test('the code around a change never costs another file its place', async () => {
+    const body = (change: string) =>
+      `${change}\n${Array.from({ length: 1000 }, (_, index) => `${index}-${'x'.repeat(24)}`).join('\n')}`
+    const files = Array.from({ length: 14 }, (_, index) => file(`src/f${index}.ts`))
+    const blobs: Record<string, string> = {}
+    for (const { path } of files) {
+      blobs[`old:${path}`] = body('old')
+      blobs[`new:${path}`] = body('new')
+    }
+    const { load } = store(blobs)
+    const result = await collectPatch({ changeSet: changeSet(files), load, surroundings: true })
+    expect(result.files).toEqual({ included: 14, total: 14 })
+    expect(encoder.encode(result.patch).byteLength).toBeLessThanOrEqual(MAX_PATCH_BYTES)
+  })
+
   test('the 300 KB budget: files from the first that does not fit on are left out', async () => {
     // Each file's diff is a bit over 30 KB: ten fit, the eleventh does not.
     const body = (seed: number) =>

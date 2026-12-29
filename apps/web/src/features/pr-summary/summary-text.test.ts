@@ -24,7 +24,7 @@ describe('summary text', () => {
 
   test('the provider note names who receives the code', () => {
     expect(providerNote(claude)).toBe(
-      "Sends this pull request's changes to Anthropic (Claude Code)",
+      "Sends this pull request's changed files to Anthropic (Claude Code)",
     )
   })
 

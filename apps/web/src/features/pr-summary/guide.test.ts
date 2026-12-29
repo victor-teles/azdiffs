@@ -60,10 +60,15 @@ const finding = (stepId: string, path: string, extra: object = {}) => ({
   category: 'bug',
   impact: 'medium',
   title: `Concern in ${path}`,
-  trigger: 'A request is slow.',
-  consequence: 'An older response may replace a newer one.',
+  example: 'Ana types "a", then "ab". The first answer takes 3 s, the second 1 s.',
+  trace: [
+    { text: 'The answer to "ab" arrives', value: '4 results' },
+    { text: 'The answer to "a" arrives and replaces it' },
+  ],
+  expected: '4 results for "ab"',
+  actual: '90 results for "a"',
   evidence: { side: 'additions', line: 2, quote: `changed(${path})` },
-  verify: 'Delay the first response and compare.',
+  fix: 'Ignore an answer that is not for the last search.',
   ...extra,
 })
 
@@ -357,9 +362,16 @@ describe('buildGuide: findings', () => {
       evidence('additions', Number.MAX_SAFE_INTEGER + 1, 'changed(a.ts)'),
       finding('missing', 'a.ts'),
       finding('a', 'a.ts', { category: 'risk' }),
-      finding('a', 'a.ts', { impact: 'critical' }),
-      finding('a', 'a.ts', { verify: '' }),
-      finding('a', 'a.ts', { consequence: 'x'.repeat(281) }),
+      finding('a', 'a.ts', { impact: 'low' }),
+      finding('a', 'a.ts', { fix: '' }),
+      finding('a', 'a.ts', { example: 'x'.repeat(221) }),
+      // An example with a hole, or without a wrong result, explains nothing.
+      finding('a', 'a.ts', { trace: [{ text: 'Only one moment' }] }),
+      finding('a', 'a.ts', { trace: [{ text: 'One' }, { text: ' ' }] }),
+      finding('a', 'a.ts', { trace: 'One, then two' }),
+      finding('a', 'a.ts', { expected: 'Refused', actual: 'refused' }),
+      // Shown without its condition, a question would look like a problem.
+      finding('a', 'a.ts', { assumes: 'x'.repeat(201) }),
     ]
     const none = withFindings(refused)
     expect(none.findings).toEqual([])
@@ -368,24 +380,41 @@ describe('buildGuide: findings', () => {
     expect(none.groups).toHaveLength(1)
   })
 
-  test('every category is accepted, and a file without findings claims nothing', () => {
-    const guide = withFindings(
-      CATEGORIES.map((category) => finding('a', 'a.ts', { category, title: category })),
+  test('every category is accepted', () => {
+    const paths = ['a.ts', 'b.ts', 'c.ts']
+    const guide = build(
+      {
+        groups: [
+          group(
+            paths.map((path, index) => step(`s${index}`, path)),
+            {
+              findings: CATEGORIES.map((category, index) =>
+                finding(`s${index}`, paths[index] as string, { category }),
+              ),
+            },
+          ),
+        ],
+      },
+      paths,
     )
     expect(guide.findings.map((entry) => entry.category)).toEqual([...CATEGORIES])
-    expect(guide.findings.every((entry) => entry.path === 'a.ts')).toBe(true)
   })
 
-  test('order: impact, then group, step and the answer’s own order; one per line and category', () => {
+  test('order: problems before questions, then impact, group, step; one per line', () => {
     const guide = build(
       {
         groups: [
           group([step('a', 'a.ts'), step('b', 'b.ts')], {
             findings: [
-              finding('b', 'b.ts', { impact: 'low', title: 'b low' }),
-              finding('b', 'b.ts', { impact: 'high', title: 'b high again', category: 'security' }),
-              finding('a', 'a.ts', { impact: 'low', title: 'a low' }),
-              finding('a', 'a.ts', { impact: 'low', title: 'a low, repeated' }),
+              finding('b', 'b.ts', { title: 'b medium' }),
+              finding('b', 'b.ts', { impact: 'high', title: 'b high', category: 'security' }),
+              finding('a', 'a.ts', { title: 'a medium' }),
+              finding('a', 'a.ts', {
+                impact: 'high',
+                title: 'a open',
+                assumes: 'The server answers out of order.',
+                evidence: { side: 'additions', line: 3, quote: 'added(a.ts)' },
+              }),
             ],
           }),
           group([step('c', 'c.ts')], {
@@ -396,25 +425,38 @@ describe('buildGuide: findings', () => {
       paths,
     )
     expect(guide.findings.map((entry) => entry.title)).toEqual([
-      'b high again',
+      'b high',
       'c high',
-      'a low',
-      'b low',
+      'a medium',
+      'a open',
+    ])
+    expect(guide.findings.map((entry) => entry.assumes)).toEqual([
+      null,
+      null,
+      null,
+      'The server answers out of order.',
     ])
     expect(new Set(guide.findings.map((entry) => entry.id)).size).toBe(4)
-    expect(guide.discarded).toBe(1)
-    expect(guide.unverified).toBe(0)
+    // The less serious one on b's line matches the changes: it is left out, not wrong.
+    expect(guide).toMatchObject({ truncated: 1, discarded: 0, unverified: 0 })
   })
 
-  test('a repeated concern keeps its most serious version', () => {
-    const guide = withFindings([
-      finding('a', 'a.ts', { impact: 'low' }),
-      finding('a', 'a.ts', { impact: 'high' }),
-    ])
-    expect(guide.findings.map((entry) => entry.impact)).toEqual(['high'])
+  test('a moment may have no value; a replacement needs a line of the new version', () => {
+    const replacement = '  changed(a.ts, signal)\r\n  // done\n'
+    const [first] = withFindings([finding('a', 'a.ts', { replacement })]).findings
+    expect(first?.trace.map((moment) => moment.value)).toEqual(['4 results', null])
+    expect(first?.replacement).toBe('  changed(a.ts, signal)\n  // done')
+    for (const extra of [
+      { replacement: 'changed(a.ts)' },
+      { replacement: 'x\u202ey' },
+      { replacement, evidence: { side: 'deletions', line: 2, quote: 'old(a.ts)' } },
+    ]) {
+      const [only] = withFindings([finding('a', 'a.ts', extra)]).findings
+      expect(only?.replacement).toBeNull()
+    }
   })
 
-  test('more than 12 valid findings: the most serious 12, the rest counted apart', () => {
+  test('more than 5 valid findings: the most serious 5, the rest counted apart', () => {
     const many = Array.from({ length: 15 }, (_, index) => `many-${index}.ts`)
     const guide = build(
       {
@@ -424,7 +466,7 @@ describe('buildGuide: findings', () => {
             {
               findings: [
                 ...many.map((path, index) =>
-                  finding(`s${index}`, path, { impact: IMPACTS[index % 3] }),
+                  finding(`s${index}`, path, { impact: IMPACTS[index % 2] }),
                 ),
                 finding('s0', many[0] as string, { evidence: null }),
               ],
@@ -435,8 +477,8 @@ describe('buildGuide: findings', () => {
       many,
     )
     expect(guide.findings).toHaveLength(MAX_FINDINGS)
-    expect(guide.findings.slice(0, 5).every((entry) => entry.impact === 'high')).toBe(true)
-    expect(guide.truncated).toBe(3)
+    expect(guide.findings.every((entry) => entry.impact === 'high')).toBe(true)
+    expect(guide.truncated).toBe(10)
     expect(guide.unverified).toBe(1)
     expect(guide.discarded).toBe(1)
   })
@@ -445,30 +487,20 @@ describe('buildGuide: findings', () => {
     const guide = withFindings([
       finding('a', 'a.ts', { comment: 'Can the old\nresponse be dropped?' }),
       finding('b', 'b.ts', { comment: 'x'.repeat(601) }),
-      finding('b', 'b.ts', { category: 'design' }),
     ])
     expect(guide.findings.map((entry) => entry.comment)).toEqual([
       'Can the old response be dropped?',
-      null,
       null,
     ])
     expect(guide.discarded).toBe(0)
   })
 
-  test('behaviors come in the order they need the reviewer: impact, a line to read, the rest', () => {
-    const line = { step: 'c', side: 'additions', line: 2, quote: 'changed(c.ts)' }
+  test('behaviors come in the order of their most serious finding', () => {
     const guide = build(
       {
         groups: [
           group([step('x', 'x.ts')], { title: 'calm' }),
-          group([step('c', 'c.ts')], {
-            title: 'to read',
-            mustRead: [{ topic: 'access', why: 'Decides who may export.', evidence: line }],
-          }),
-          group([step('a', 'a.ts')], {
-            title: 'low',
-            findings: [finding('a', 'a.ts', { impact: 'low' })],
-          }),
+          group([step('a', 'a.ts')], { title: 'medium', findings: [finding('a', 'a.ts')] }),
           group([step('b', 'b.ts')], {
             title: 'high',
             findings: [finding('b', 'b.ts', { impact: 'high' })],
@@ -478,16 +510,9 @@ describe('buildGuide: findings', () => {
       },
       [...paths, 'x.ts', 'y.ts'],
     )
-    expect(guide.groups.map((entry) => entry.title)).toEqual([
-      'high',
-      'low',
-      'to read',
-      'calm',
-      'calm too',
-    ])
+    expect(guide.groups.map((entry) => entry.title)).toEqual(['high', 'medium', 'calm', 'calm too'])
     // What belongs to a behavior still finds it.
-    expect(guide.linesToRead[0]?.groupId).toBe(guide.groups[2]?.id as string)
-    expect(guide.linesToRead[0]?.comment).toBeNull()
+    expect(guide.findings[0]?.groupId).toBe(guide.groups[0]?.id as string)
   })
 })
 
@@ -529,11 +554,9 @@ describe('buildGuide: situations', () => {
     expect(discarded).toBe(6)
   })
 
-  test('how to test it and what the diff does not show are optional', () => {
-    expect(read({})).toMatchObject({ cases: [], tryIt: null, unsure: [], discarded: 0 })
-    expect(
-      read({ tryIt: 'Search for a word.', unsure: ['One', '', 'Two', 'One', 'Three', 'Four'] }),
-    ).toMatchObject({ tryIt: 'Search for a word.', unsure: ['One', 'Two', 'Three'], discarded: 3 })
+  test('how to test it is optional', () => {
+    expect(read({})).toMatchObject({ cases: [], tryIt: null, discarded: 0 })
+    expect(read({ tryIt: 'Search for a word.' }).tryIt).toBe('Search for a word.')
     expect(read({ tryIt: 'x'.repeat(321) })).toMatchObject({ tryIt: null, discarded: 1 })
   })
 })

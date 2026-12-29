@@ -1,9 +1,9 @@
 // The AI review on the Overview, shown once "Analyze changes" made a guide of the latest
-// update: how many behaviors changed and how many need the reviewer, then one list with all
-// of them, and under it what was already sent to the author. What comes from an AI tool says
-// so; code opens and comments are published only on an explicit action.
+// update. First the problems, since they need a decision, then the questions the code leaves
+// open, then what changed. What comes from an AI tool says so; code opens and comments are
+// published only on an explicit action.
 import { type CommentThread, VOTES } from '@azdiffs/azure-devops'
-import { type Ref, useId, useMemo } from 'react'
+import { type ReactNode, type Ref, useId, useMemo } from 'react'
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../components/ui/controls.tsx'
 import { useT } from '../../i18n/index.ts'
 import { absoluteTime, relativeTime } from '../../lib/relative-time.ts'
@@ -12,12 +12,13 @@ import { useOverviewThreads } from '../pr-overview/queries.ts'
 import { useReview } from '../pr-review/review-controller.tsx'
 import { useVote } from '../pr-review/use-vote.ts'
 import { usePullRequestPage } from '../pull-request/pull-request-layout.tsx'
+import type { GuideFinding } from './guide.ts'
 import { type GuideRecord, useGuideSession } from './guide-store.ts'
 import { ModelPicker } from './model-picker.tsx'
 import { ownComments } from './own-comments.ts'
-import { pointsOf, sensitiveFiles } from './points.ts'
-import { type BehaviorRow, needsAttention, OtherFiles, ReviewBehavior } from './review-behavior.tsx'
+import { OtherFiles, ReviewBehavior } from './review-behavior.tsx'
 import { GuideLinkButton } from './review-map-view.tsx'
+import { type ProblemState, ReviewProblem } from './review-problem.tsx'
 import type { SummaryController } from './use-summary.ts'
 
 export function ReviewCard({
@@ -31,30 +32,26 @@ export function ReviewCard({
 }) {
   const words = useT().guide
   const headingId = useId()
-  const { dismissed, right } = useGuideSession(record)
+  const { dismissed } = useGuideSession(record)
   const comments = useOwnComments(record.iterationId)
   const { guide } = record
-  const rows = useMemo(
-    () =>
-      guide.groups.map((group): BehaviorRow => {
-        const points = pointsOf(guide, group.id)
-        return {
-          group,
-          points: points.map((point) => ({
-            point,
-            state: comments.has(point.id)
-              ? 'commented'
-              : dismissed.has(point.id)
-                ? 'dismissed'
-                : 'open',
-          })),
-          sensitive: sensitiveFiles(group, points),
-          right: right.has(group.id),
-        }
-      }),
-    [guide, comments, dismissed, right],
+  const stateOf = ({ id }: GuideFinding): ProblemState =>
+    comments.has(id) ? 'commented' : dismissed.has(id) ? 'dismissed' : 'open'
+  const problems = guide.findings.filter((finding) => finding.assumes === null)
+  const questions = guide.findings.filter((finding) => finding.assumes !== null)
+  const waiting = problems.filter((finding) => stateOf(finding) === 'open').length
+  const list = (findings: readonly GuideFinding[]) => (
+    <ul className="space-y-2.5">
+      {findings.map((finding) => (
+        <ReviewProblem
+          key={finding.id}
+          record={record}
+          finding={finding}
+          state={stateOf(finding)}
+        />
+      ))}
+    </ul>
   )
-  const points = rows.flatMap((row) => row.points)
   return (
     <section
       ref={ref}
@@ -86,22 +83,53 @@ export function ReviewCard({
         className="mt-2 text-[16px] leading-snug font-semibold text-balance text-fg-strong"
         data-testid="headline"
       >
-        {words.headline(rows.length, rows.filter(needsAttention).length, points.length)}
+        {words.headline(problems.length, waiting, questions.length)}
       </p>
       <p className="mt-0.5 text-xs text-muted">{words.note}</p>
-      {points.length === 0 && guide.unverified > 0 && (
+      {guide.findings.length === 0 && guide.unverified > 0 && (
         <p className="mt-1 text-xs text-warning" data-testid="unverified">
           {words.unverified}
         </p>
       )}
-      <ul className="mt-3 overflow-hidden rounded-[10px] border border-border">
-        {rows.map((row) => (
-          <ReviewBehavior key={row.group.id} record={record} row={row} />
-        ))}
-        <OtherFiles record={record} />
-      </ul>
-      <Sent count={points.filter(({ state }) => state === 'commented').length} />
+      {problems.length > 0 && <div className="mt-3">{list(problems)}</div>}
+      {questions.length > 0 && (
+        <Part title={words.questions.heading} note={words.questions.note} testId="questions">
+          {list(questions)}
+        </Part>
+      )}
+      <Part title={words.changed(guide.groups.length)} testId="what-changed">
+        <ul className="overflow-hidden rounded-[10px] border border-border">
+          {guide.groups.map((group) => (
+            <ReviewBehavior key={group.id} record={record} group={group} />
+          ))}
+          <OtherFiles record={record} />
+        </ul>
+      </Part>
+      <Sent count={guide.findings.filter((finding) => stateOf(finding) === 'commented').length} />
       <Footer record={record} summary={summary} />
+    </section>
+  )
+}
+
+function Part({
+  title,
+  note,
+  testId,
+  children,
+}: {
+  title: string
+  note?: string
+  testId: string
+  children: ReactNode
+}) {
+  const headingId = useId()
+  return (
+    <section aria-labelledby={headingId} className="mt-5" data-testid={testId}>
+      <h3 id={headingId} className="text-[14px] font-semibold text-fg-strong">
+        {title}
+      </h3>
+      {note !== undefined && <p className="mt-0.5 text-xs text-muted">{note}</p>}
+      <div className="mt-2">{children}</div>
     </section>
   )
 }

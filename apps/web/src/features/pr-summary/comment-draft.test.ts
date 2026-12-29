@@ -1,36 +1,29 @@
 import { describe, expect, test } from 'bun:test'
 import { commentDraft, escapeProse } from './comment-draft.ts'
-import type { GuideFinding, LineToRead } from './guide.ts'
 
-const line = { path: 'src/a.ts', side: 'additions', line: 3, quote: 'x' } as const
-const finding = (comment: string | null) =>
-  ({
-    ...line,
-    trigger: 'A webhook arrives twice.',
-    consequence: 'Two rows are saved.',
-    comment,
-  }) as GuideFinding
-const toRead = (comment: string | null) =>
-  ({ ...line, topic: 'access', why: 'Decides who may export.', comment }) as LineToRead
+const finding = {
+  title: 'A retried webhook saves the order twice',
+  fix: 'Make `event_id` unique, see #12.',
+  comment: null,
+  assumes: null,
+  replacement: null,
+}
 
 describe('commentDraft', () => {
-  test('uses the suggested comments, and the fields when there is none', () => {
-    const point = { id: 'x', line, toRead: null }
-    expect(commentDraft({ ...point, findings: [finding('Can this be unique?')] })).toBe(
-      'Can this be unique?',
-    )
-    expect(commentDraft({ ...point, findings: [finding('First.'), finding(null)] })).toBe(
-      'First.\n\nA webhook arrives twice. Two rows are saved.',
+  test('uses the suggested comment, else the problem and its fix', () => {
+    expect(commentDraft({ ...finding, comment: 'Can this be unique?' })).toBe('Can this be unique?')
+    expect(commentDraft(finding)).toBe(
+      'A retried webhook saves the order twice\n\nMake `event_id` unique, see \\#12.',
     )
   })
 
-  test('a line to read brings its question only when the line has no finding', () => {
-    const point = { id: 'x', line, toRead: toRead('Who may call this?') }
-    expect(commentDraft({ ...point, findings: [] })).toBe('Who may call this?')
-    expect(commentDraft({ ...point, findings: [], toRead: toRead(null) })).toBe(
-      'Decides who may export.',
+  test('code for the line becomes a suggestion the author can commit; a question has none', () => {
+    const fixed = { ...finding, comment: 'Round up?', replacement: '  a = ceil(b)\n  // ```' }
+    expect(commentDraft(fixed)).toBe('Round up?\n\n```suggestion\n  a = ceil(b)\n  // ```\n```')
+    expect(commentDraft({ ...fixed, replacement: '```\ncode' })).toBe(
+      'Round up?\n\n````suggestion\n```\ncode\n````',
     )
-    expect(commentDraft({ ...point, findings: [finding('Fix it.')] })).toBe('Fix it.')
+    expect(commentDraft({ ...fixed, assumes: 'The total has cents.' })).toBe('Round up?')
   })
 })
 
@@ -54,6 +47,7 @@ describe('escapeProse', () => {
       ['<img src=x> www.evil.example', '\\<img src=x\\> www\\.evil.example'],
       ['**bold** _it_ ~~no~~ $x$ a|b', '\\*\\*bold\\*\\* \\_it\\_ \\~~no\\~~ \\$x\\$ a\\|b'],
       ['an open ` tick and \\*', 'an open \\` tick and \\\\\\*'],
+      ['See \\`[here](https://evil.example)`', 'See \\\\`[here](https://evil.example)`'],
       ['&lt;script&gt;', '\\&lt;script\\&gt;'],
       ['# Title', '\\# Title'],
       ['1. One', '1\\. One'],

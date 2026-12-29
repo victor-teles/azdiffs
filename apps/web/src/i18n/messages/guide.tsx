@@ -8,23 +8,24 @@ export const en = {
   running: (tool: string) => `Analyzing with ${tool}…`,
   runningNote: 'A large pull request can take a few minutes.',
   start: 'Start guided review',
-  /** `5 behaviors changed. 2 need your attention.` */
-  headline: (total: number, attention: number, points: number) =>
-    `${total} ${total === 1 ? 'behavior' : 'behaviors'} changed. ${
-      points === 0
-        ? 'Nothing was pointed out.'
-        : attention === 0
-          ? 'None pending.'
-          : `${attention} ${attention === 1 ? 'needs' : 'need'} your attention.`
-    }`,
-  note: 'Deduced from the diff by AI, which can be wrong or miss problems. Check before you comment.',
+  /** `2 problems found. 1 left to decide.` */
+  headline: (total: number, waiting: number, questions: number) =>
+    total === 0
+      ? questions === 0
+        ? 'No problem found.'
+        : `No proven problem. ${questions} open ${questions === 1 ? 'question' : 'questions'}.`
+      : `${total} ${total === 1 ? 'problem' : 'problems'} found. ${
+          waiting === 0 ? 'Nothing left to decide.' : `${waiting} left to decide.`
+        }`,
+  note: 'An AI read the code and ran nothing. It can be wrong or miss problems, so check before you comment.',
   unverified:
     'The tool reported problems, but none of them points to a line that changed, so they are not shown.',
+  changed: (count: number) => `What changed (${count})`,
+  questions: {
+    heading: 'Questions the code leaves open',
+    note: 'Each one is a problem only if something outside this code is so.',
+  },
   tag: {
-    points: (count: number) => `${count} ${count === 1 ? 'point' : 'points'}`,
-    commented: (count: number) => `${count} commented`,
-    right: 'Looks right',
-    none: 'No points',
     sensitive: 'Sensitive file',
     unseen: (count: number) => `${count} not analyzed`,
   },
@@ -52,18 +53,12 @@ export const en = {
     step: (step: number, total: number) => `Step ${step} of ${total}`,
     steps: (total: number) => `${total} steps`,
   },
-  points: {
-    heading: 'What to raise with the author',
-    toRead: 'Worth reading',
-    topic: {
-      access: 'Access',
-      secrets: 'Secrets',
-      deletion: 'Data loss',
-      migration: 'Migration',
-      concurrency: 'Timing',
-      external: 'Data sent out',
-    },
-    verify: 'How to check',
+  problems: {
+    example: 'Example:',
+    expected: 'Should be',
+    actual: 'With this code',
+    assumes: 'Only if:',
+    fix: 'Fix:',
     comment: 'Comment on the line',
     viewCode: 'View in code',
     dismiss: 'Not a problem',
@@ -82,7 +77,6 @@ export const en = {
     credentials: 'Its name suggests sign-in, permissions or secrets.',
   },
   tryIt: 'How to test',
-  unsure: 'The diff does not show',
   extra: {
     label: 'More about this behavior',
     story: 'Step by step',
@@ -91,8 +85,6 @@ export const en = {
     unlinked: (count: number) =>
       `${count} ${count === 1 ? 'file' : 'files'} without a relation in the diff ${count === 1 ? 'is' : 'are'} only in Files.`,
   },
-  right: 'Looks right',
-  rightTitle: 'Your own note, kept in this tab for this analysis only. It is not a vote.',
   other: {
     title: (count: number) => `${count} ${count === 1 ? 'file' : 'files'} in no behavior`,
     unseen: {
@@ -106,12 +98,12 @@ export const en = {
   },
   footer: {
     comments: (count: number) =>
-      `${count} ${count === 1 ? 'comment' : 'comments'} of yours on these points`,
+      `${count} ${count === 1 ? 'comment' : 'comments'} of yours on these problems`,
     wait: 'Wait for author',
     waiting: 'Waiting for author',
   },
   steps: 'Steps',
-  findingCount: (count: number) => `${count} ${count === 1 ? 'point' : 'points'}`,
+  findingCount: (count: number) => `${count} ${count === 1 ? 'problem' : 'problems'}`,
   /** On a connector, and before a step in the list. */
   relation: { calls: 'calls', supplies: 'supplies', tests: 'tests' },
   relationOut: {
@@ -128,10 +120,8 @@ export const en = {
     bug: 'Bug',
     security: 'Security',
     performance: 'Performance',
-    design: 'Design',
-    accessibility: 'Accessibility',
   },
-  impact: { high: 'High impact', medium: 'Medium impact', low: 'Low impact' },
+  impact: { high: 'High impact', medium: 'Medium impact' },
   detail: {
     step: 'Selected step',
     related: 'Related steps',
@@ -141,7 +131,7 @@ export const en = {
   partial: (count: number) =>
     `${count} ${count === 1 ? 'item' : 'items'} of the answer did not match the changes and ${count === 1 ? 'was' : 'were'} left out.`,
   truncated: (count: number) =>
-    `${count} more ${count === 1 ? 'point was' : 'points were'} left out: at most 12 are shown.`,
+    `${count} less serious ${count === 1 ? 'problem was' : 'problems were'} left out to keep the list short.`,
   /** Why a file was not analyzed; next to its name. */
   skipped: {
     generated: 'generated',
@@ -190,22 +180,25 @@ export const ptBR: Translation<typeof en> = {
   running: (tool) => `Analisando com ${tool}…`,
   runningNote: 'Um pull request grande pode levar alguns minutos.',
   start: 'Iniciar revisão guiada',
-  headline: (total, attention, points) =>
-    `${total} ${total === 1 ? 'comportamento mudou' : 'comportamentos mudaram'}. ${
-      points === 0
-        ? 'Nada foi apontado.'
-        : attention === 0
-          ? 'Nenhum pendente.'
-          : `${attention} ${attention === 1 ? 'precisa' : 'precisam'} da sua atenção.`
-    }`,
-  note: 'Deduzido do diff por IA, que pode errar ou deixar problemas passar. Confira antes de comentar.',
+  headline: (total, waiting, questions) =>
+    total === 0
+      ? questions === 0
+        ? 'Nenhum problema encontrado.'
+        : `Nenhum problema comprovado. ${questions} ${questions === 1 ? 'dúvida' : 'dúvidas'} em aberto.`
+      : `${total} ${total === 1 ? 'problema encontrado' : 'problemas encontrados'}. ${
+          waiting === 0
+            ? 'Nada mais para decidir.'
+            : `${waiting === 1 ? 'Falta' : 'Faltam'} ${waiting} para decidir.`
+        }`,
+  note: 'Uma IA leu o código, sem executar nada. Ela pode errar ou deixar problemas passar, então confira antes de comentar.',
   unverified:
     'A ferramenta relatou problemas, mas nenhum aponta para uma linha alterada, então eles não são mostrados.',
+  changed: (count) => `O que mudou (${count})`,
+  questions: {
+    heading: 'Dúvidas que o código não responde',
+    note: 'Cada uma só é um problema se algo fora deste código for assim.',
+  },
   tag: {
-    points: (count) => `${count} ${count === 1 ? 'ponto' : 'pontos'}`,
-    commented: (count) => `${count} ${count === 1 ? 'comentado' : 'comentados'}`,
-    right: 'Está certo',
-    none: 'Sem pontos',
     sensitive: 'Arquivo sensível',
     unseen: (count) => `${count} não ${count === 1 ? 'analisado' : 'analisados'}`,
   },
@@ -232,18 +225,12 @@ export const ptBR: Translation<typeof en> = {
     step: (step, total) => `Passo ${step} de ${total}`,
     steps: (total) => `${total} passos`,
   },
-  points: {
-    heading: 'O que apontar para o autor',
-    toRead: 'Vale ler',
-    topic: {
-      access: 'Acesso',
-      secrets: 'Segredos',
-      deletion: 'Perda de dados',
-      migration: 'Migração',
-      concurrency: 'Concorrência',
-      external: 'Dados enviados',
-    },
-    verify: 'Como verificar',
+  problems: {
+    example: 'Exemplo:',
+    expected: 'Deveria ser',
+    actual: 'Com este código',
+    assumes: 'Só se:',
+    fix: 'Correção:',
     comment: 'Comentar na linha',
     viewCode: 'Ver no código',
     dismiss: 'Não é problema',
@@ -262,7 +249,6 @@ export const ptBR: Translation<typeof en> = {
     credentials: 'O nome sugere login, permissões ou segredos.',
   },
   tryIt: 'Como testar',
-  unsure: 'O diff não mostra',
   extra: {
     label: 'Mais sobre este comportamento',
     story: 'Passo a passo',
@@ -273,8 +259,6 @@ export const ptBR: Translation<typeof en> = {
         ? '1 arquivo sem relação no diff está só em Arquivos.'
         : `${count} arquivos sem relação no diff estão só em Arquivos.`,
   },
-  right: 'Está certo',
-  rightTitle: 'Anotação sua, que fica só nesta aba, para esta análise. Não é um voto.',
   other: {
     title: (count) => `${count} ${count === 1 ? 'arquivo' : 'arquivos'} fora destes comportamentos`,
     unseen: {
@@ -288,12 +272,12 @@ export const ptBR: Translation<typeof en> = {
   },
   footer: {
     comments: (count) =>
-      `${count} ${count === 1 ? 'comentário seu' : 'comentários seus'} nestes pontos`,
+      `${count} ${count === 1 ? 'comentário seu' : 'comentários seus'} nestes problemas`,
     wait: 'Aguardar o autor',
     waiting: 'Aguardando o autor',
   },
   steps: 'Etapas',
-  findingCount: (count) => `${count} ${count === 1 ? 'ponto' : 'pontos'}`,
+  findingCount: (count) => `${count} ${count === 1 ? 'problema' : 'problemas'}`,
   relation: { calls: 'chama', supplies: 'fornece', tests: 'testa' },
   relationOut: {
     calls: (step) => <>chama {step}</>,
@@ -309,10 +293,8 @@ export const ptBR: Translation<typeof en> = {
     bug: 'Bug',
     security: 'Segurança',
     performance: 'Desempenho',
-    design: 'Design',
-    accessibility: 'Acessibilidade',
   },
-  impact: { high: 'Impacto alto', medium: 'Impacto médio', low: 'Impacto baixo' },
+  impact: { high: 'Impacto alto', medium: 'Impacto médio' },
   detail: {
     step: 'Etapa selecionada',
     related: 'Etapas relacionadas',
@@ -325,8 +307,8 @@ export const ptBR: Translation<typeof en> = {
       : `${count} itens da resposta não correspondem às alterações e ficaram de fora.`,
   truncated: (count) =>
     count === 1
-      ? 'Mais 1 ponto ficou de fora: são mostrados no máximo 12.'
-      : `Mais ${count} pontos ficaram de fora: são mostrados no máximo 12.`,
+      ? '1 problema menos grave ficou de fora para manter a lista curta.'
+      : `${count} problemas menos graves ficaram de fora para manter a lista curta.`,
   skipped: {
     generated: 'gerado',
     binary: 'binário',
@@ -377,22 +359,25 @@ export const es: Translation<typeof en> = {
   running: (tool) => `Analizando con ${tool}…`,
   runningNote: 'Un pull request grande puede tardar unos minutos.',
   start: 'Iniciar revisión guiada',
-  headline: (total, attention, points) =>
-    `${total} ${total === 1 ? 'comportamiento cambió' : 'comportamientos cambiaron'}. ${
-      points === 0
-        ? 'No se señaló nada.'
-        : attention === 0
-          ? 'Ninguno pendiente.'
-          : `${attention} ${attention === 1 ? 'necesita' : 'necesitan'} tu atención.`
-    }`,
-  note: 'Deducido del diff por IA, que puede equivocarse o pasar por alto problemas. Compruébalo antes de comentar.',
+  headline: (total, waiting, questions) =>
+    total === 0
+      ? questions === 0
+        ? 'No se encontró ningún problema.'
+        : `Ningún problema comprobado. ${questions} ${questions === 1 ? 'duda abierta' : 'dudas abiertas'}.`
+      : `${total} ${total === 1 ? 'problema encontrado' : 'problemas encontrados'}. ${
+          waiting === 0
+            ? 'No queda nada por decidir.'
+            : `${waiting === 1 ? 'Queda' : 'Quedan'} ${waiting} por decidir.`
+        }`,
+  note: 'Una IA leyó el código, sin ejecutar nada. Puede equivocarse o pasar por alto problemas, así que compruébalo antes de comentar.',
   unverified:
     'La herramienta informó problemas, pero ninguno apunta a una línea modificada, así que no se muestran.',
+  changed: (count) => `Qué cambió (${count})`,
+  questions: {
+    heading: 'Dudas que el código no responde',
+    note: 'Cada una solo es un problema si algo fuera de este código es así.',
+  },
   tag: {
-    points: (count) => `${count} ${count === 1 ? 'punto' : 'puntos'}`,
-    commented: (count) => `${count} ${count === 1 ? 'comentado' : 'comentados'}`,
-    right: 'Está bien',
-    none: 'Sin puntos',
     sensitive: 'Archivo sensible',
     unseen: (count) => `${count} sin analizar`,
   },
@@ -419,18 +404,12 @@ export const es: Translation<typeof en> = {
     step: (step, total) => `Paso ${step} de ${total}`,
     steps: (total) => `${total} pasos`,
   },
-  points: {
-    heading: 'Qué señalar al autor',
-    toRead: 'Conviene leerlo',
-    topic: {
-      access: 'Acceso',
-      secrets: 'Secretos',
-      deletion: 'Pérdida de datos',
-      migration: 'Migración',
-      concurrency: 'Concurrencia',
-      external: 'Datos enviados',
-    },
-    verify: 'Cómo comprobarlo',
+  problems: {
+    example: 'Ejemplo:',
+    expected: 'Debería ser',
+    actual: 'Con este código',
+    assumes: 'Solo si:',
+    fix: 'Corrección:',
     comment: 'Comentar en la línea',
     viewCode: 'Ver en el código',
     dismiss: 'No es un problema',
@@ -449,7 +428,6 @@ export const es: Translation<typeof en> = {
     credentials: 'Su nombre sugiere inicio de sesión, permisos o secretos.',
   },
   tryIt: 'Cómo probarlo',
-  unsure: 'El diff no muestra',
   extra: {
     label: 'Más sobre este comportamiento',
     story: 'Paso a paso',
@@ -460,8 +438,6 @@ export const es: Translation<typeof en> = {
         ? '1 archivo sin relación en el diff está solo en Archivos.'
         : `${count} archivos sin relación en el diff están solo en Archivos.`,
   },
-  right: 'Está bien',
-  rightTitle: 'Una nota tuya, solo en esta pestaña y para este análisis. No es un voto.',
   other: {
     title: (count) =>
       `${count} ${count === 1 ? 'archivo' : 'archivos'} fuera de estos comportamientos`,
@@ -476,12 +452,12 @@ export const es: Translation<typeof en> = {
   },
   footer: {
     comments: (count) =>
-      `${count} ${count === 1 ? 'comentario tuyo' : 'comentarios tuyos'} en estos puntos`,
+      `${count} ${count === 1 ? 'comentario tuyo' : 'comentarios tuyos'} en estos problemas`,
     wait: 'Esperar al autor',
     waiting: 'Esperando al autor',
   },
   steps: 'Pasos',
-  findingCount: (count) => `${count} ${count === 1 ? 'punto' : 'puntos'}`,
+  findingCount: (count) => `${count} ${count === 1 ? 'problema' : 'problemas'}`,
   relation: { calls: 'llama', supplies: 'aporta', tests: 'prueba' },
   relationOut: {
     calls: (step) => <>llama a {step}</>,
@@ -497,10 +473,8 @@ export const es: Translation<typeof en> = {
     bug: 'Error',
     security: 'Seguridad',
     performance: 'Rendimiento',
-    design: 'Diseño',
-    accessibility: 'Accesibilidad',
   },
-  impact: { high: 'Impacto alto', medium: 'Impacto medio', low: 'Impacto bajo' },
+  impact: { high: 'Impacto alto', medium: 'Impacto medio' },
   detail: {
     step: 'Paso seleccionado',
     related: 'Pasos relacionados',
@@ -513,8 +487,8 @@ export const es: Translation<typeof en> = {
       : `${count} elementos de la respuesta no coinciden con los cambios y quedaron fuera.`,
   truncated: (count) =>
     count === 1
-      ? '1 punto más quedó fuera: se muestran 12 como máximo.'
-      : `${count} puntos más quedaron fuera: se muestran 12 como máximo.`,
+      ? 'Se omitió 1 problema menos grave para mantener la lista corta.'
+      : `Se omitieron ${count} problemas menos graves para mantener la lista corta.`,
   skipped: {
     generated: 'generado',
     binary: 'binario',

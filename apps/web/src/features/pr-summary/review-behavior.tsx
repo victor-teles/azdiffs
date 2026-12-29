@@ -1,51 +1,46 @@
-// One changed behavior in the review's list. Closed, a line with its title and what is left
-// to do. Open: its situations before and after the change, the points to raise with the
-// author, and how to test it. How it works inside (step by step, as a map, its files) is
-// there for who asks.
+// One changed behavior in the review's list. Closed, a line with its title. Open: its
+// situations before and after the change and how to test it. How it works inside (step by
+// step, as a map, its files) is there for who asks. Its problems are listed above all of
+// this, in the review itself.
 import { type ReactNode, useId } from 'react'
 import { SMALL_BUTTON } from '../../components/ui/controls.tsx'
 import { ChevronDownIcon, ChevronRightIcon } from '../../components/ui/icons.tsx'
 import { useT } from '../../i18n/index.ts'
+import { sensitiveFiles, unseenCount } from './file-notes.ts'
 import type { CaseChange, GuideCase, GuideGroup, OtherFile } from './guide.ts'
 import {
   behaviorOf,
   type ExtraView,
   type GuideRecord,
-  toggleMark,
   updateBehavior,
   updateGuideSession,
   useGuideSession,
 } from './guide-store.ts'
 import { sensitiveKind } from './path-kinds.ts'
-import { type Point, type SensitiveFile, unseenCount } from './points.ts'
-import { BehaviorFiles, BehaviorMap, GuideLinkButton } from './review-map-view.tsx'
-import { IMPACT_TONE, type PointState, ReviewPoint } from './review-point.tsx'
+import { BehaviorFiles, BehaviorMap, GuideLinkButton, openFindings } from './review-map-view.tsx'
 import { StoryView, TEXT_LINK } from './story-view.tsx'
 
 const TOGGLE = `${SMALL_BUTTON} aria-pressed:border-border-strong aria-pressed:bg-[var(--azd-selected)] aria-pressed:text-fg-strong`
 const LABEL = 'text-xs font-medium text-muted'
 
-/** A behavior with what the reviewer has done about it. */
-export interface BehaviorRow {
-  group: GuideGroup
-  points: { point: Point; state: PointState }[]
-  sensitive: SensitiveFile[]
-  right: boolean
-}
-
-/** Whether something in it still waits for the reviewer. */
-export function needsAttention({ points, right }: BehaviorRow): boolean {
-  return !right && points.some(({ state }) => state === 'open')
-}
-
-export function ReviewBehavior({ record, row }: { record: GuideRecord; row: BehaviorRow }) {
+export function ReviewBehavior({ record, group }: { record: GuideRecord; group: GuideGroup }) {
   const words = useT().guide
-  const { group, points, sensitive, right } = row
-  const { open, extra } = behaviorOf(useGuideSession(record), group.id)
+  const session = useGuideSession(record)
+  const { open, extra } = behaviorOf(session, group.id)
+  const problems = openFindings(record, session.dismissed).filter(
+    (finding) => finding.groupId === group.id,
+  ).length
+  const sensitive = sensitiveFiles(group, record.guide.findings)
   return (
     <Row
       title={group.title}
-      tag={<Tag row={row} />}
+      tag={
+        problems > 0 ? (
+          <span className="text-warning">{words.findingCount(problems)}</span>
+        ) : (
+          sensitive.length > 0 && <span className="text-warning">{words.tag.sensitive}</span>
+        )
+      }
       open={open}
       onToggle={() => updateBehavior(record, group.id, { open: !open })}
       testId="behavior"
@@ -55,20 +50,15 @@ export function ReviewBehavior({ record, row }: { record: GuideRecord; row: Beha
       ) : (
         <p className="text-[13px] break-words text-fg">{group.question}</p>
       )}
-      <Extra record={record} group={group} shown={extra} />
-      {points.length > 0 && (
-        <section className="mt-4">
-          <h4 className={LABEL}>{words.points.heading}</h4>
-          <ul className="mt-1.5 space-y-2">
-            {points.map(({ point, state }) => (
-              <ReviewPoint key={point.id} record={record} point={point} state={state} />
-            ))}
-          </ul>
+      {group.tryIt !== null && (
+        <section className="mt-3" data-testid="try-it">
+          <h5 className={LABEL}>{words.tryIt}</h5>
+          <p className="mt-0.5 text-[13px] break-words text-fg">{group.tryIt}</p>
         </section>
       )}
       {sensitive.length > 0 && (
-        <section className="mt-4">
-          <h4 className={LABEL}>{words.tag.sensitive}</h4>
+        <section className="mt-3">
+          <h5 className={LABEL}>{words.tag.sensitive}</h5>
           <ul className="mt-1">
             {sensitive.map(({ path, kind }) => (
               <FileRow key={path} record={record} path={path} reason={words.sensitive[kind]} />
@@ -76,37 +66,7 @@ export function ReviewBehavior({ record, row }: { record: GuideRecord; row: Beha
           </ul>
         </section>
       )}
-      {group.tryIt !== null && (
-        <section className="mt-4" data-testid="try-it">
-          <h4 className={LABEL}>{words.tryIt}</h4>
-          <p className="mt-0.5 text-[13px] break-words text-fg">{group.tryIt}</p>
-        </section>
-      )}
-      {group.unsure.length > 0 && (
-        <section className="mt-3" data-testid="unsure">
-          <h4 className={LABEL}>{words.unsure}</h4>
-          <ul className="mt-0.5 list-disc pl-4 text-[13px] text-fg marker:text-muted">
-            {group.unsure.map((text) => (
-              <li key={text} className="break-words">
-                {text}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      <div className="mt-3 flex justify-end">
-        <button
-          type="button"
-          aria-pressed={right}
-          title={words.rightTitle}
-          onClick={() => toggleMark(record, 'right', group.id)}
-          className={TOGGLE}
-          data-testid="looks-right"
-        >
-          {right && <span aria-hidden="true">✓</span>}
-          {words.right}
-        </button>
-      </div>
+      <Extra record={record} group={group} shown={extra} />
     </Row>
   )
 }
@@ -131,7 +91,7 @@ function Row({
   const Chevron = open ? ChevronDownIcon : ChevronRightIcon
   return (
     <li className="border-t border-border first:border-t-0" data-testid={testId} data-open={open}>
-      <h3>
+      <h4>
         <button
           type="button"
           aria-expanded={open}
@@ -145,7 +105,7 @@ function Row({
             {tag}
           </span>
         </button>
-      </h3>
+      </h4>
       {open && (
         <div id={bodyId} className="px-3 pb-3.5 @min-[560px]:pl-[34px]">
           {children}
@@ -153,24 +113,6 @@ function Row({
       )}
     </li>
   )
-}
-
-/** What is left to do in a behavior, in two words. */
-function Tag({ row }: { row: BehaviorRow }) {
-  const words = useT().guide.tag
-  const { points, sensitive, right } = row
-  const waiting = points.filter(({ state }) => state === 'open')
-  const commented = points.filter(({ state }) => state === 'commented').length
-  if (needsAttention(row)) {
-    const high = waiting.some(({ point }) => point.findings[0]?.impact === 'high')
-    return (
-      <span className={IMPACT_TONE[high ? 'high' : 'medium']}>{words.points(waiting.length)}</span>
-    )
-  }
-  if (commented > 0) return <span className="text-muted">{words.commented(commented)}</span>
-  if (right) return <span className="text-added">✓ {words.right}</span>
-  if (sensitive.length > 0) return <span className="text-warning">{words.sensitive}</span>
-  return <span className="font-normal text-muted">{words.none}</span>
 }
 
 const CHANGE: Readonly<Record<'better' | 'worse', { sign: string; tone: string }>> = {
@@ -270,7 +212,7 @@ function Extra({
     ['files', words.files(group.steps.length)],
   ]
   return (
-    <div className="mt-2.5">
+    <div className="mt-3">
       {/* biome-ignore lint/a11y/useSemanticElements: toolbar-sized toggles, not a form fieldset. */}
       <div role="group" aria-label={words.label} className="flex flex-wrap gap-1.5">
         {views.map(([view, label]) => (

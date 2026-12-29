@@ -1,5 +1,5 @@
-// Reviewing by behavior (Plans 021 and 023): "Analyze changes" and its review on the
-// Overview, commenting on its points, and the guide in the Files sidebar. The AI tool is the fake `claude` of
+// Reviewing by behavior (Plans 021, 023 and 024): "Analyze changes" and its review on the
+// Overview, commenting on its problems, and the guide in the Files sidebar. The AI tool is the fake `claude` of
 // support/fake-ai, so these tests prove how an answer is checked, shown and followed, not
 // how good a real model is.
 import { readFileSync } from 'node:fs'
@@ -86,7 +86,11 @@ async function everyDiffLoaded(page: Page): Promise<void> {
 
 const behavior = (page: Page, title: string) =>
   page.getByTestId('behavior').filter({ hasText: title })
-const point = (page: Page, text: string) => page.getByTestId('point').filter({ hasText: text })
+const problem = (page: Page, text: string) => page.getByTestId('problem').filter({ hasText: text })
+const openBehavior = (page: Page, title: string) =>
+  behavior(page, title)
+    .getByRole('button', { name: new RegExp(title) })
+    .click()
 const tag = (page: Page, title: string) => behavior(page, title).getByTestId('tag')
 
 test.describe('the review', () => {
@@ -94,7 +98,7 @@ test.describe('the review', () => {
     azureDevOps.scenario.files.search = true
   })
 
-  test('one click makes one list, and its points lead to the exact line and back', async ({
+  test('one click shows the problems first, and each leads to the exact line and back', async ({
     page,
     server,
     azureDevOps,
@@ -106,7 +110,7 @@ test.describe('the review', () => {
     await openOverview(page, server.origin)
     await expect(page.getByRole('button', { name: 'Analyze changes' })).toBeVisible()
     await expect(page.getByTestId('summary-provider')).toHaveText(
-      "Sends this pull request's changes to Anthropic (Claude Code)",
+      "Sends this pull request's changed files to Anthropic (Claude Code)",
     )
     // Nothing is read or run before the click.
     expect(runs(server)).toBe(0)
@@ -115,10 +119,8 @@ test.describe('the review', () => {
     await page.getByRole('button', { name: 'Analyze changes' }).click()
     const card = page.getByTestId('review-card')
     await expect(card).toBeFocused()
-    await expect(card.getByTestId('headline')).toHaveText(
-      '2 behaviors changed. 1 needs your attention.',
-    )
-    await expect(card).toContainText('Deduced from the diff by AI')
+    await expect(card.getByTestId('headline')).toHaveText('2 problems found. 2 left to decide.')
+    await expect(card).toContainText('An AI read the code and ran nothing')
     await expect(card.getByTestId('guide-footer')).toContainText(
       'Claude Code · Opus 5.6 · for update 2',
     )
@@ -129,13 +131,49 @@ test.describe('the review', () => {
     expect(prompt).not.toContain('General discussion about the whole pull request')
     expect(prompt).not.toContain('lockfileVersion')
 
-    // The behavior that needs the reviewer is open, the other is one line.
+    // Each problem is one example: the steps with their values, then right against wrong.
+    const found = card.getByTestId('problem')
+    await expect(found.getByRole('heading')).toHaveText([
+      'Clearing the filters moves Ana to another workspace',
+      'A slow search replaces newer results',
+      'The keyboard focus goes back to the top of the page',
+    ])
+    const workspace = found.first()
+    await expect(workspace).toContainText('High impact')
+    await expect(workspace).toContainText('filters.ts:42')
+    await expect(workspace).toContainText('Ana works in Finance.')
+    await expect(workspace.getByRole('listitem')).toHaveText([
+      '1Ana presses Clear filtersworkspace: Finance',
+      '2Every filter gets its default valueworkspace: Sales',
+      '3The page searches again120 results of Sales',
+    ])
+    await expect(workspace.getByRole('definition')).toHaveText([
+      'All results of Finance',
+      'All results of Sales',
+    ])
+    // The fix, as code in the place of the line.
+    await expect(workspace).toContainText('Keep filters.workspace when the filters are cleared.')
+    await expect(workspace.getByTestId('problem-code').locator('> span')).toHaveText([
+      '− clear: () => setFilters(defaultFilters),',
+      '+ clear: () => setFilters({ ...defaultFilters, workspace: filters.workspace }),',
+    ])
+    // What the code does not prove is apart, and says what it depends on.
+    const questions = card.getByTestId('questions')
+    await expect(questions.getByTestId('problem')).toHaveCount(1)
+    await expect(questions.getByTestId('problem-assumes')).toHaveText(
+      'Only if: The page moves the focus nowhere else after a search.',
+    )
+    await expect(found.nth(1).getByTestId('problem-assumes')).toHaveCount(0)
+
+    // What changed comes after, closed.
+    await expect(card.getByTestId('what-changed')).toContainText('What changed (2)')
     const search = behavior(page, 'Recover from an empty search')
     const audit = behavior(page, 'Record why an entry was written')
-    await expect(search).toHaveAttribute('data-open', 'true')
+    await expect(search).toHaveAttribute('data-open', 'false')
     await expect(audit).toHaveAttribute('data-open', 'false')
-    await expect(tag(page, 'Recover from')).toHaveText('3 points')
-    await expect(tag(page, 'Record why')).toHaveText('No points')
+    await expect(tag(page, 'Recover from')).toHaveText('2 problems')
+    await expect(tag(page, 'Record why')).toHaveText('')
+    await openBehavior(page, 'Recover from')
 
     // Its situations, before and after, in words and not only with a sign.
     const cases = search.getByTestId('case')
@@ -149,20 +187,8 @@ test.describe('the review', () => {
     await expect(cases.nth(2).getByRole('cell').last()).toHaveText('Same')
     await expect(cases.nth(2)).toContainText('Inferred')
     await expect(search.getByTestId('try-it')).toContainText('press Clear filters')
-    await expect(search.getByTestId('unsure')).toContainText('Whether the workspace')
 
-    // One list of points, the most serious first. The map and the rest wait for a click.
-    const points = search.getByTestId('point')
-    await expect(points.getByRole('heading')).toHaveText([
-      'Clearing filters may lose the selected workspace',
-      'A slow search may replace newer results',
-      'Focus may disappear with the reset button',
-    ])
-    await expect(points.first()).toContainText('High impact')
-    await expect(points.first()).toContainText('filters.ts:42')
-    await expect(points.first().getByTestId('point-quote')).toHaveText(
-      '+ clear: () => setFilters(defaultFilters),',
-    )
+    // The map and the rest wait for a click.
     for (const view of ['review-map', 'review-list', 'story']) {
       await expect(card.getByTestId(view)).toHaveCount(0)
     }
@@ -179,7 +205,7 @@ test.describe('the review', () => {
     ).toContainText('Generated file, left out on purpose.')
 
     // The line: a link without any of it, the guide in the sidebar, the line on screen.
-    await points.first().getByTestId('point-code').click()
+    await workspace.getByTestId('problem-code-link').click()
     await expect(page).toHaveURL(`${server.origin}${PR_PATH}/files?panel=guide`)
     await expect(page.getByTestId('guide-panel')).toBeVisible()
     const added = line(page, SEARCH_PATHS.filters, 'addition', 'setFilters(defaultFilters)')
@@ -195,7 +221,7 @@ test.describe('the review', () => {
     // Back finds the review as it was; another point leads to the old side of a file.
     await page.goBack()
     await expect(other).toHaveAttribute('data-open', 'true')
-    await points.nth(1).getByTestId('point-code').click()
+    await found.nth(1).getByTestId('problem-code-link').click()
     await expect(
       line(page, SEARCH_PATHS.load, 'deletion', 'show(await request(query, controller.signal))'),
     ).toBeInViewport()
@@ -218,14 +244,20 @@ test.describe('the review', () => {
   }) => {
     problems.allow(/500|Internal Server Error|net::ERR_ABORTED/)
     await analyze(page, server, SEARCH_GUIDE)
-    const workspace = page.getByTestId('point').nth(0)
-    await workspace.getByTestId('point-comment').click()
-    const composer = page.getByTestId('point-composer')
+    const workspace = page.getByTestId('problem').nth(0)
+    await workspace.getByTestId('problem-comment').click()
+    const composer = page.getByTestId('problem-composer')
     const field = composer.getByRole('textbox')
     await expect(field).toBeFocused()
     // Nothing in a suggested text may refer to a work item.
     await expect(field).toHaveValue(
-      'Clearing the filters also resets the workspace. Can `clear` keep `filters.workspace`? See \\#12 and @ana.',
+      [
+        'Clearing the filters also resets the workspace. Can `clear` keep `filters.workspace`? See \\#12 and @ana.',
+        '',
+        '```suggestion',
+        '    clear: () => setFilters({ ...defaultFilters, workspace: filters.workspace }),',
+        '```',
+      ].join('\n'),
     )
     await expect(workspace).toContainText('It is published as soon as you send it.')
     expect(azureDevOps.writes).toEqual([])
@@ -233,7 +265,7 @@ test.describe('the review', () => {
 
     // Cancel gives the button its focus back.
     await composer.getByRole('button', { name: 'Cancel' }).click()
-    await expect(workspace.getByTestId('point-comment')).toBeFocused()
+    await expect(workspace.getByTestId('problem-comment')).toBeFocused()
     await page.keyboard.press('Enter')
     await field.fill('Please keep the workspace.')
 
@@ -242,13 +274,13 @@ test.describe('the review', () => {
     await expect(composer.getByRole('alert')).toBeVisible()
     await expect(field).toHaveValue('Please keep the workspace.')
     await expect(workspace).toHaveAttribute('data-state', 'open')
-    await expect(tag(page, 'Recover from')).toHaveText('3 points')
+    await expect(page.getByTestId('headline')).toContainText('2 left to decide.')
 
     azureDevOps.writes.length = 0
     await composer.getByRole('button', { name: 'Comment', exact: true }).click()
     await expect(workspace).toHaveAttribute('data-state', 'commented')
     await expect(workspace).toBeFocused()
-    await expect(tag(page, 'Recover from')).toHaveText('2 points')
+    await expect(page.getByTestId('headline')).toContainText('1 left to decide.')
     await expect.poll(() => azureDevOps.writes.length).toBe(1)
     expect(azureDevOps.writes[0]).toMatchObject({
       method: 'POST',
@@ -263,10 +295,10 @@ test.describe('the review', () => {
       },
     })
 
-    // The old side of a file, and a point whose comment the page words itself.
-    await page.getByTestId('point').nth(1).getByTestId('point-comment').click()
+    // The old side of a file, and a problem whose comment the page words itself.
+    await page.getByTestId('problem').nth(1).getByTestId('problem-comment').click()
     await composer.getByRole('button', { name: 'Comment', exact: true }).click()
-    await expect(page.getByTestId('point').nth(1)).toHaveAttribute('data-state', 'commented')
+    await expect(page.getByTestId('problem').nth(1)).toHaveAttribute('data-state', 'commented')
     await expect.poll(() => azureDevOps.writes.length).toBe(2)
     expect(azureDevOps.writes[1]?.body).toMatchObject({
       threadContext: {
@@ -275,17 +307,18 @@ test.describe('the review', () => {
         leftFileEnd: { line: 20 },
       },
     })
-    await page.getByTestId('point').nth(2).getByTestId('point-comment').click()
+    await page.getByTestId('problem').nth(2).getByTestId('problem-comment').click()
     await expect(field).toHaveValue(
-      'A keyboard user presses Clear filters. The button unmounts and the focus goes back to the top of the page.',
+      'The keyboard focus goes back to the top of the page\n\nMove the focus to the list of results.',
     )
     await composer.getByRole('button', { name: 'Comment', exact: true }).click()
-    await expect(page.getByTestId('headline')).toHaveText('2 behaviors changed. None pending.')
-    await expect(tag(page, 'Recover from')).toHaveText('3 commented')
+    await expect(page.getByTestId('headline')).toHaveText(
+      '2 problems found. Nothing left to decide.',
+    )
 
     // Handing it over is another click, and a vote.
     const sent = page.getByTestId('sent')
-    await expect(sent).toContainText('3 comments of yours on these points')
+    await expect(sent).toContainText('3 comments of yours on these problems')
     await expect.poll(() => azureDevOps.writes.length).toBe(3)
     await sent.getByTestId('wait-for-author').click()
     await expect(sent.getByTestId('waiting')).toBeVisible()
@@ -299,50 +332,43 @@ test.describe('the review', () => {
     await page.getByTestId('regenerate-guide').click()
     await expect.poll(() => runs(server)).toBe(2)
     await expect(page.getByTestId('review-card')).toBeVisible()
-    await expect(page.getByTestId('point').first()).toHaveAttribute('data-state', 'commented')
-    await page.getByTestId('point-comment-link').first().click()
+    await expect(page.getByTestId('problem').first()).toHaveAttribute('data-state', 'commented')
+    await page.getByTestId('problem-comment-link').first().click()
     await expect(
       fileItem(page, SEARCH_PATHS.filters).getByText('Please keep the workspace.'),
     ).toBeVisible()
     expect(problems.list).toEqual([])
   })
 
-  test('set aside, take back and mark as right are notes, never a write', async ({
+  test('set aside and take back are notes, never a write', async ({
     page,
     server,
     azureDevOps,
     problems,
   }) => {
     await analyze(page, server, SEARCH_GUIDE)
-    const workspace = page.getByTestId('point').nth(0)
-    await workspace.getByTestId('point-dismiss').click()
+    const workspace = page.getByTestId('problem').nth(0)
+    await workspace.getByTestId('problem-dismiss').click()
     await expect(workspace).toHaveAttribute('data-state', 'dismissed')
     await expect(workspace).toBeFocused()
-    await expect(tag(page, 'Recover from')).toHaveText('2 points')
-    await workspace.getByTestId('point-reopen').click()
+    await expect(tag(page, 'Recover from')).toHaveText('1 problem')
+    await expect(page.getByTestId('headline')).toHaveText('2 problems found. 1 left to decide.')
+    await workspace.getByTestId('problem-reopen').click()
     await expect(workspace).toHaveAttribute('data-state', 'open')
-    await workspace.getByTestId('point-dismiss').click()
+    await workspace.getByTestId('problem-dismiss').click()
 
-    // A dismissed point also leaves the counts on the map.
+    // A dismissed problem also leaves the counts on the map.
     const search = behavior(page, 'Recover from')
+    await openBehavior(page, 'Recover from')
     await search.getByTestId('extra-map').click()
     const steps = search.getByTestId('map-step')
-    await expect(steps.filter({ hasText: 'Reload results' })).toContainText('1 point')
-    await expect(steps.filter({ hasText: 'Clear filters' })).not.toContainText('point')
-
-    const right = search.getByTestId('looks-right')
-    await right.click()
-    await expect(right).toHaveAttribute('aria-pressed', 'true')
-    await expect(tag(page, 'Recover from')).toHaveText('✓ Looks right')
-    await expect(page.getByTestId('headline')).toHaveText('2 behaviors changed. None pending.')
-    await right.click()
-    await expect(page.getByTestId('headline')).toContainText('1 needs your attention.')
-    await right.click()
+    await expect(steps.filter({ hasText: 'Reload results' })).toContainText('1 problem')
+    await expect(steps.filter({ hasText: 'Clear filters' })).not.toContainText('problem')
 
     // A new analysis starts over.
     await page.getByTestId('regenerate-guide').click()
     await expect.poll(() => runs(server)).toBe(2)
-    await expect(tag(page, 'Recover from')).toHaveText('3 points')
+    await expect(tag(page, 'Recover from')).toHaveText('2 problems')
     await expect(page.getByTestId('review-map')).toHaveCount(0)
     expect(azureDevOps.writes).toEqual([])
     expect(problems.list).toEqual([])
@@ -356,15 +382,15 @@ test.describe('the review', () => {
     await analyze(page, server, SEARCH_GUIDE)
     const search = behavior(page, 'Recover from')
     const map = search.getByTestId('review-map')
+    await openBehavior(page, 'Recover from')
     await search.getByTestId('extra-map').focus()
     await page.keyboard.press('Enter')
     await expect(map).toHaveAttribute('data-direction', 'across')
     for (const relation of ['calls', 'supplies', 'tests']) {
       await expect(map.getByText(relation, { exact: true })).toBeVisible()
     }
-    // The table and the points stay.
+    // The table stays.
     await expect(search.getByTestId('cases')).toBeVisible()
-    await expect(search.getByTestId('point')).toHaveCount(3)
 
     // Enter on a step shows why it matters and what it is connected to.
     await search.getByTestId('map-step').filter({ hasText: 'Reset test' }).focus()
@@ -454,7 +480,7 @@ test.describe('the review', () => {
     expect(problems.list).toEqual([])
   })
 
-  test('no points is not a clearance, and passed checks change nothing', async ({
+  test('no problem is not a clearance, and passed checks change nothing', async ({
     page,
     server,
     azureDevOps,
@@ -462,9 +488,9 @@ test.describe('the review', () => {
     for (const evaluation of azureDevOps.state.evaluations) evaluation.status = 'approved'
     await analyze(page, server, CLEAN_GUIDE)
     const card = page.getByTestId('review-card')
-    await expect(card.getByTestId('headline')).toHaveText(
-      '2 behaviors changed. Nothing was pointed out.',
-    )
+    await expect(card.getByTestId('headline')).toHaveText('No problem found.')
+    // With nothing to decide, the review starts at what changed.
+    await expect(behavior(page, 'Recover from')).toHaveAttribute('data-open', 'true')
     await expect(card).toContainText('can be wrong or miss problems')
     await expect(card.getByTestId('unverified')).toHaveCount(0)
     await expect(card).not.toContainText(/approved|passed|safe/i)
@@ -475,10 +501,11 @@ test.describe('the review', () => {
   test('only references that match the changes are shown', async ({ page, server }) => {
     await analyze(page, server, FLAWED_GUIDE)
     const card = page.getByTestId('review-card')
+    await openBehavior(page, 'Recover from')
     await card.getByTestId('extra-map').click()
     await expect(card.getByTestId('map-step')).toHaveCount(4)
     await expect(card).not.toContainText('nowhere.ts')
-    await expect(card.getByTestId('point')).toHaveCount(1)
+    await expect(card.getByTestId('problem')).toHaveCount(1)
     await expect(card.getByTestId('guide-partial')).toHaveText(
       '5 items of the answer did not match the changes and were left out.',
     )
@@ -594,10 +621,7 @@ test.describe('the guide in Files', () => {
       'single',
     )
     await expect(cited).toHaveAttribute('data-guide-line')
-    await guide
-      .getByTestId('guide-finding')
-      .filter({ hasText: 'lose the selected workspace' })
-      .click()
+    await guide.getByTestId('guide-finding').filter({ hasText: 'another workspace' }).click()
     await expect(
       line(page, SEARCH_PATHS.filters, 'addition', 'setFilters(defaultFilters)'),
     ).toHaveAttribute('data-guide-line')
@@ -669,7 +693,7 @@ test.describe('the guide in Files', () => {
       .click()
     await page.getByRole('button', { name: 'Analyze changes' }).click()
     // The finding's line changed in update 3: its reference is left out.
-    await expect(page.getByTestId('point')).toHaveCount(2)
+    await expect(page.getByTestId('problem')).toHaveCount(2)
     await page.getByTestId('start-guided-review').click()
     await expect(page.getByTestId('guide-panel')).toBeVisible()
     expect(runs(server)).toBe(2)
@@ -677,7 +701,7 @@ test.describe('the guide in Files', () => {
   })
 })
 
-test('a point on a hidden whitespace change waits for the reviewer', async ({
+test('a problem on a hidden whitespace change waits for the reviewer', async ({
   page,
   server,
   azureDevOps,
@@ -693,7 +717,7 @@ test('a point on a hidden whitespace change waits for the reviewer', async ({
     await new Promise((resolve) => setTimeout(resolve, 1500))
     await route.fallback()
   })
-  await page.getByTestId('point-code').click()
+  await page.getByTestId('problem-code-link').click()
   const notice = page.getByTestId('jump-notice')
   await expect(notice).toContainText('The cited line is hidden: only its whitespace changed.')
   await expect(page.locator('[data-guide-line]')).toHaveCount(0)
@@ -723,7 +747,7 @@ test('a jump stays on its line while the other files load, until the reviewer ac
   const cited = line(page, SEARCH_PATHS.load, 'deletion', 'controller.signal')
   const above = line(page, SEARCH_PATHS.filters, 'addition', 'setFilters(defaultFilters)')
   const jump = async () => {
-    await point(page, 'A slow search may replace').getByTestId('point-code').click()
+    await problem(page, 'A slow search replaces').getByTestId('problem-code-link').click()
     await expect(cited).toBeInViewport()
     await expect(above).toHaveCount(0)
   }

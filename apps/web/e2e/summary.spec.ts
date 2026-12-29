@@ -56,7 +56,7 @@ test('summarize with Claude Code: provider note, summary, cache on reload, Regen
     await openOverview(page, server.origin)
     const card = page.getByTestId('summary-card')
     await expect(card.getByTestId('summary-provider')).toHaveText(
-      "Sends this pull request's changes to Anthropic (Claude Code)",
+      "Sends this pull request's changed files to Anthropic (Claude Code)",
     )
     // Nothing is loaded or run before the click.
     expect(contentRequests()).toBe(0)

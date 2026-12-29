@@ -148,6 +148,7 @@ export function useSummary({
           const collected = await collectPatch({
             changeSet,
             load: (key, source) => fetchContent(queryClient, scope, key, source),
+            surroundings: operation === 'guide',
             signal: current.signal,
           })
           if (collected.files.included === 0) throw new SummaryError('nothing-to-summarize')

@@ -24,9 +24,9 @@ export const en = {
   stale: (regenerate: ReactNode) => <>Newer changes since this summary · {regenerate}</>,
   /** In the footer: `Claude Code · for update 3 · 2 minutes ago`. */
   forUpdate: (iteration: number) => `for update ${iteration}`,
-  /** `Sends this pull request's changes to Anthropic (Claude Code)` */
+  /** `Sends this pull request's changed files to Anthropic (Claude Code)` */
   providerNote: (provider: string, tool: string) =>
-    `Sends this pull request's changes to ${provider} (${tool})`,
+    `Sends this pull request's changed files to ${provider} (${tool})`,
   coverage: {
     /** `Covers 80 of 120 files`, then ` (detail)` when given. */
     covers: (included: number, total: number, detail: string) =>
@@ -77,7 +77,7 @@ export const ptBR: Translation<typeof en> = {
   stale: (regenerate) => <>Há alterações mais recentes que este resumo · {regenerate}</>,
   forUpdate: (iteration) => `da atualização ${iteration}`,
   providerNote: (provider, tool) =>
-    `Envia as alterações deste pull request para ${provider} (${tool})`,
+    `Envia os arquivos alterados deste pull request para ${provider} (${tool})`,
   coverage: {
     covers: (included, total, detail) =>
       `Cobre ${included} de ${total} ${total === 1 ? 'arquivo' : 'arquivos'}${detail.length > 0 ? ` (${detail})` : ''}`,
@@ -126,7 +126,7 @@ export const es: Translation<typeof en> = {
   stale: (regenerate) => <>Hay cambios más recientes que este resumen · {regenerate}</>,
   forUpdate: (iteration) => `de la actualización ${iteration}`,
   providerNote: (provider, tool) =>
-    `Envía los cambios de esta pull request a ${provider} (${tool})`,
+    `Envía los archivos modificados de esta pull request a ${provider} (${tool})`,
   coverage: {
     covers: (included, total, detail) =>
       `Cubre ${included} de ${total} ${total === 1 ? 'archivo' : 'archivos'}${detail.length > 0 ? ` (${detail})` : ''}`,

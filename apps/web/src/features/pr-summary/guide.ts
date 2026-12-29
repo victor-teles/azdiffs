@@ -5,42 +5,29 @@
 // so every changed file appears exactly once.
 import * as v from 'valibot'
 import type { ChangedFile } from '../pr-files/change-set.ts'
-import { answerId, changedLine, EvidenceSchema, list, prose } from './answer-fields.ts'
-import { type CitedLine, citedLine } from './changed-lines.ts'
+import { answerId, changedLine, code, EvidenceSchema, list, prose } from './answer-fields.ts'
+import { type CitedLine, citedLine, lineId } from './changed-lines.ts'
 import type { CollectedPatch, SkipReason } from './collect.ts'
 import { MAX_STORIES, type PartReader, readStory, type Story } from './story.ts'
 
 export const RELATIONS = ['calls', 'supplies', 'tests'] as const
 export type Relation = (typeof RELATIONS)[number]
 
-export const CATEGORIES = ['bug', 'security', 'performance', 'design', 'accessibility'] as const
+export const CATEGORIES = ['bug', 'security', 'performance'] as const
 export type FindingCategory = (typeof CATEGORIES)[number]
 
 /** Most serious first. */
-export const IMPACTS = ['high', 'medium', 'low'] as const
+export const IMPACTS = ['high', 'medium'] as const
 export type Impact = (typeof IMPACTS)[number]
-
-/** Why a changed line is worth reading in code, most serious first. */
-export const TOPICS = [
-  'access',
-  'secrets',
-  'deletion',
-  'migration',
-  'concurrency',
-  'external',
-] as const
-export type Topic = (typeof TOPICS)[number]
 
 /** Must match the server's cap (apps/cli/src/ai/run-tool.ts). */
 export const MAX_GUIDE_BYTES = 64 * 1024
 export const MAX_GROUPS = 12
 export const MAX_STEPS = 20
 export const MAX_LINKS = 24
-export const MAX_FINDINGS = 12
+export const MAX_FINDINGS = 5
 /** Per behavior. */
 export const MAX_CASES = 4
-const MAX_LINES_TO_READ = 3
-const MAX_UNSURE = 3
 
 /** What a situation is like now, next to before. `different` is neither better nor worse. */
 export const CASE_CHANGES = ['better', 'worse', 'different', 'same'] as const
@@ -79,34 +66,39 @@ export interface GuideGroup {
   cases: GuideCase[]
   /** How to see it in the product; null when the answer does not say. */
   tryIt: string | null
-  /** What the diff cannot tell about it. */
-  unsure: string[]
   steps: GuideStep[]
   links: GuideLink[]
   /** Null when the answer has none, or has one that cannot be used. */
   story: Story | null
 }
 
+/** One thing that happens in a finding's example, and what the code holds or answers then. */
+export interface Moment {
+  text: string
+  value: string | null
+}
+
+/** A problem on a changed line, told as one example that can be followed without the code. */
 export interface GuideFinding extends CitedLine {
+  /** Its `lineId`: a line has one finding. */
   id: string
   groupId: string
   stepId: string
   category: FindingCategory
   impact: Impact
   title: string
-  trigger: string
-  consequence: string
-  verify: string
+  /** The starting situation, with real values. */
+  example: string
+  /** The example played from there to the moment it goes wrong. */
+  trace: Moment[]
+  expected: string
+  actual: string
+  /** What must be so for the problem to exist and the code does not show; null when it does. */
+  assumes: string | null
+  fix: string
+  /** Code to put in place of the line; null when the fix does not fit there. */
+  replacement: string | null
   /** What the reviewer could write to the author; null when it cannot be used. */
-  comment: string | null
-}
-
-/** A changed line the tool says a person should read, whatever the story tells. */
-export interface LineToRead extends CitedLine {
-  groupId: string
-  topic: Topic
-  why: string
-  /** A question for the author that settles it; null when it cannot be used. */
   comment: string | null
 }
 
@@ -117,12 +109,10 @@ export interface OtherFile {
 }
 
 export interface ReviewGuide {
-  /** What needs the reviewer first: by the most serious finding, then a line to read. */
+  /** The ones with the most serious finding first. */
   groups: GuideGroup[]
-  /** Every finding of the pull request: impact, then group, step and answer order. */
+  /** What the code shows, then what it leaves open; each by impact, group, step and answer order. */
   findings: GuideFinding[]
-  /** In answer order. */
-  linesToRead: LineToRead[]
   /** In tree order. */
   other: OtherFile[]
   files: { total: number; included: number; grouped: number }
@@ -130,7 +120,7 @@ export interface ReviewGuide {
   discarded: number
   /** Findings dropped because their reference or a field could not be verified. */
   unverified: number
-  /** Valid findings beyond the limit. */
+  /** Valid findings beyond the limit, or on a line that has a more serious one. */
   truncated: number
 }
 
@@ -154,12 +144,10 @@ const GroupSchema = v.object({
   question: prose(280),
   cases: list,
   tryIt: v.optional(v.unknown()),
-  unsure: list,
   steps: v.pipe(v.array(v.unknown()), v.minLength(1)),
   links: list,
   findings: list,
   story: v.optional(v.unknown()),
-  mustRead: list,
 })
 
 const StepSchema = v.object({
@@ -184,27 +172,34 @@ const CaseSchema = v.object({
   evidence: v.optional(v.unknown()),
 })
 const TryItSchema = prose(320)
-const UnsureSchema = prose(200)
 const CommentSchema = prose(600)
 
-const FindingSchema = v.object({
-  step: v.string(),
-  category: v.picklist(CATEGORIES),
-  impact: v.picklist(IMPACTS),
-  title: prose(100),
-  trigger: prose(280),
-  consequence: prose(280),
-  verify: prose(280),
-  comment: v.optional(v.unknown()),
-  evidence: v.object(changedLine),
-})
+const AssumesSchema = prose(200)
 
-const LineToReadSchema = v.object({
-  topic: v.picklist(TOPICS),
-  why: prose(200),
-  comment: v.optional(v.unknown()),
-  evidence: v.unknown(),
-})
+const FindingSchema = v.pipe(
+  v.object({
+    step: v.string(),
+    category: v.picklist(CATEGORIES),
+    impact: v.picklist(IMPACTS),
+    title: prose(120),
+    example: prose(220),
+    // Like a story: a hole in the telling would mislead, so it drops the finding.
+    trace: v.pipe(
+      v.array(v.object({ text: prose(130), value: v.nullish(prose(48), null) })),
+      v.minLength(2),
+      v.maxLength(5),
+    ),
+    expected: prose(120),
+    actual: prose(120),
+    assumes: v.optional(v.unknown()),
+    fix: prose(280),
+    replacement: v.optional(v.unknown()),
+    comment: v.optional(v.unknown()),
+    evidence: v.object(changedLine),
+  }),
+  // Without a difference there is no problem.
+  v.check(({ expected, actual }) => expected.toLowerCase() !== actual.toLowerCase()),
+)
 
 const encoder = new TextEncoder()
 
@@ -227,7 +222,6 @@ interface Reading {
   changedLines: GuideInput['collected']['changedLines']
   groups: GuideGroup[]
   findings: RankedFinding[]
-  linesToRead: LineToRead[]
   /** Files a step already has: the first valid step of the whole guide wins. */
   claimed: Set<string>
   discarded: number
@@ -235,9 +229,9 @@ interface Reading {
 }
 
 interface RankedFinding {
-  finding: Omit<GuideFinding, 'id'>
-  /** Impact, group, step: the sort key. Ties keep the answer's order. */
-  rank: readonly [number, number, number]
+  finding: GuideFinding
+  /** Open or shown, impact, group, step: the sort key. Ties keep the answer's order. */
+  rank: readonly number[]
 }
 
 /** The steps an id of the answer names, for links and findings of the same group. */
@@ -254,7 +248,6 @@ export function buildGuide({ text, files, collected }: GuideInput): ReviewGuide 
     changedLines: collected.changedLines,
     groups: [],
     findings: [],
-    linesToRead: [],
     claimed: new Set(),
     discarded: 0,
     unverified: 0,
@@ -263,13 +256,11 @@ export function buildGuide({ text, files, collected }: GuideInput): ReviewGuide 
   if (reading.groups.length === 0) throw new UnusableGuideError('no usable groups')
 
   const distinct = distinctFindings(reading)
-  const { groups, linesToRead, claimed, skipped, discarded, unverified } = reading
+  const shown = distinct.slice(0, MAX_FINDINGS)
+  const { groups, findings, claimed, skipped, discarded, unverified } = reading
   return {
-    groups: mostSeriousFirst(groups, distinct, linesToRead),
-    findings: distinct
-      .slice(0, MAX_FINDINGS)
-      .map((finding, index) => ({ ...finding, id: `f${index}` })),
-    linesToRead,
+    groups: mostSeriousFirst(groups, shown),
+    findings: shown,
     other: files
       .filter((file) => !claimed.has(file.path))
       .map((file) => ({ path: file.path, skipped: skipped.get(file.path) ?? null })),
@@ -280,7 +271,7 @@ export function buildGuide({ text, files, collected }: GuideInput): ReviewGuide 
     },
     discarded,
     unverified,
-    truncated: Math.max(0, distinct.length - MAX_FINDINGS),
+    truncated: findings.length - shown.length,
   }
 }
 
@@ -296,14 +287,13 @@ function readGroup(reading: Reading, raw: unknown): void {
     reading.discarded++
     return
   }
-  const { title, question, steps: rawSteps, links, findings, story, mustRead } = parsed.output
-  const { cases, tryIt, unsure } = parsed.output
+  const { title, question, steps: rawSteps, links, findings, story, cases, tryIt } = parsed.output
   const id = `g${reading.groups.length}`
   const { steps, byId } = readSteps(reading, id, rawSteps)
   if (steps.length === 0) {
     // Nothing to show: its files stay under "other changes", its findings lost their step.
     const stories = story === undefined || story === null ? 0 : 1
-    reading.discarded += 1 + links.length + findings.length + stories + mustRead.length
+    reading.discarded += 1 + links.length + findings.length + stories
     reading.unverified += findings.length
     return
   }
@@ -317,18 +307,21 @@ function readGroup(reading: Reading, raw: unknown): void {
     const step = steps.findIndex((candidate) => candidate.id === finding.stepId)
     reading.findings.push({
       finding,
-      rank: [IMPACTS.indexOf(finding.impact), reading.groups.length, step],
+      rank: [
+        finding.assumes === null ? 0 : 1,
+        IMPACTS.indexOf(finding.impact),
+        reading.groups.length,
+        step,
+      ],
     })
   }
   const part = partReader(reading, byId)
-  readLinesToRead(reading, mustRead, id, part)
   reading.groups.push({
     id,
     title,
     question,
     cases: readCases(cases, part),
     tryIt: tryIt === undefined ? null : readText(TryItSchema, tryIt, part),
-    unsure: readUnsure(unsure, part),
     steps,
     links: readLinks(reading, links, byId),
     story: readGroupStory(reading, story, part),
@@ -376,38 +369,14 @@ function readCases(raw: readonly unknown[], part: PartReader): GuideCase[] {
   return kept
 }
 
-function readUnsure(raw: readonly unknown[], part: PartReader): string[] {
-  const texts = raw.flatMap((entry) => {
-    const text = v.safeParse(UnsureSchema, entry)
-    return text.success ? [text.output] : []
-  })
-  const kept = [...new Set(texts)].slice(0, MAX_UNSURE)
-  part.drop(raw.length - kept.length)
-  return kept
-}
-
-function readText(schema: ReturnType<typeof prose>, raw: unknown, part?: PartReader) {
+function readText(
+  schema: ReturnType<typeof prose>,
+  raw: unknown,
+  part?: PartReader,
+): string | null {
   const parsed = v.safeParse(schema, raw)
   if (!parsed.success) part?.drop(1)
   return parsed.success ? parsed.output : null
-}
-
-function readLinesToRead(
-  reading: Reading,
-  raw: readonly unknown[],
-  groupId: string,
-  part: PartReader,
-): void {
-  const lines = raw.flatMap((entry): LineToRead[] => {
-    const parsed = v.safeParse(LineToReadSchema, entry)
-    const cited = parsed.success ? part.cite(parsed.output.evidence) : null
-    if (!parsed.success || cited === null) return []
-    const { topic, why, comment } = parsed.output
-    return [{ ...cited, groupId, topic, why, comment: readText(CommentSchema, comment) }]
-  })
-  const kept = lines.slice(0, MAX_LINES_TO_READ)
-  part.drop(raw.length - kept.length)
-  reading.linesToRead.push(...kept)
 }
 
 /** The steps whose file was sent and is not claimed yet, and the ids that name exactly one. */
@@ -467,45 +436,59 @@ function readFinding(
   raw: unknown,
   groupId: string,
   byId: StepsById,
-): RankedFinding['finding'] | null {
+): GuideFinding | null {
   const parsed = v.safeParse(FindingSchema, raw)
   if (!parsed.success) return null
-  const { step: stepId, evidence, comment, ...words } = parsed.output
+  const { step: stepId, evidence, assumes, replacement, comment, ...words } = parsed.output
   const step = byId.get(stepId)
   if (step === undefined) return null
   const cited = citedLine(step.path, reading.changedLines.get(step.path), evidence)
   if (cited === null) return null
-  // Without a usable comment the finding still counts: the page words one from its fields.
-  const suggested = readText(CommentSchema, comment)
-  return { ...words, ...cited, comment: suggested, groupId, stepId: step.id }
+  // An assumption that cannot be read must not turn an open question into a problem.
+  const open = readText(AssumesSchema, assumes)
+  if (open === null && assumes !== undefined && assumes !== null && assumes !== '') return null
+  return {
+    ...words,
+    ...cited,
+    id: lineId(cited),
+    groupId,
+    stepId: step.id,
+    assumes: open,
+    replacement: readReplacement(replacement, cited),
+    // Without a usable comment the finding still counts: the page words one from its fields.
+    comment: readText(CommentSchema, comment),
+  }
 }
 
-/** Most serious first, one per changed line and category. */
-function distinctFindings(reading: Reading): RankedFinding['finding'][] {
-  const distinct = new Map<string, RankedFinding['finding']>()
+/** Only a line of the new version can be replaced, and only by something else. */
+function readReplacement(raw: unknown, { side, quote }: CitedLine): string | null {
+  const parsed = v.safeParse(code, raw)
+  if (!parsed.success || side !== 'additions') return null
+  return parsed.output.trim() === quote.trim() ? null : parsed.output
+}
+
+/** Most serious first, one per changed line. */
+function distinctFindings(reading: Reading): GuideFinding[] {
+  const distinct = new Map<string, GuideFinding>()
   const ranked = [...reading.findings].sort(
-    (a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || a.rank[2] - b.rank[2],
+    (a, b) => a.rank.map((value, at) => value - (b.rank[at] as number)).find(Boolean) ?? 0,
   )
   for (const { finding } of ranked) {
-    const key = JSON.stringify([finding.path, finding.side, finding.line, finding.category])
-    if (distinct.has(key)) reading.discarded++
-    else distinct.set(key, finding)
+    if (!distinct.has(finding.id)) distinct.set(finding.id, finding)
   }
   return [...distinct.values()]
 }
 
-/** `findings` most serious first. Behaviors that weigh the same keep the answer's order. */
+/** `findings` most serious first. Behaviors without one keep the answer's order, at the end. */
 function mostSeriousFirst(
   groups: readonly GuideGroup[],
-  findings: readonly RankedFinding['finding'][],
-  linesToRead: readonly LineToRead[],
+  findings: readonly GuideFinding[],
 ): GuideGroup[] {
-  const weight = ({ id }: GuideGroup) => {
-    const worst = findings.find((finding) => finding.groupId === id)
-    if (worst !== undefined) return IMPACTS.indexOf(worst.impact)
-    return linesToRead.some((line) => line.groupId === id) ? IMPACTS.length : IMPACTS.length + 1
+  const place = ({ id }: GuideGroup) => {
+    const first = findings.findIndex((finding) => finding.groupId === id)
+    return first === -1 ? findings.length : first
   }
-  return [...groups].sort((a, b) => weight(a) - weight(b))
+  return [...groups].sort((a, b) => place(a) - place(b))
 }
 
 /** Every file in guide order: the groups' steps, then the other changes. */

@@ -31,7 +31,14 @@ async function analyze(page: Page, server: DedicatedServer, guide: unknown): Pro
   await expect(page.getByTestId('review-card')).toBeVisible()
 }
 
-const openStory = (page: Page) => page.getByTestId('extra-story').click()
+/** Opens the first behavior when it is closed, then its story. */
+async function openStory(page: Page): Promise<void> {
+  const first = page.getByTestId('behavior').first()
+  if ((await first.getAttribute('data-open')) === 'false') {
+    await first.getByRole('button').first().click()
+  }
+  await first.getByTestId('extra-story').click()
+}
 
 const runs = (server: DedicatedServer): number =>
   readFileSync(server.claude.runs, 'utf8').split('\n').filter(Boolean).length
@@ -53,15 +60,9 @@ test('a story opens on request, a bad one is not offered, and a beat leads to it
   problems.allow(/net::ERR_ABORTED/)
   await analyze(page, server, STORY_GUIDE)
   const card = page.getByTestId('review-card')
-  // The behaviors with a point to raise come first; the calm one is last.
-  await expect(card.getByTestId('behavior').getByTestId('tag')).toHaveText([
-    '1 point',
-    '1 point',
-    'No points',
-  ])
-  await expect(card.getByTestId('headline')).toHaveText(
-    '3 behaviors changed. 2 need your attention.',
-  )
+  // The behavior with a problem comes first.
+  await expect(card.getByTestId('behavior').getByTestId('tag')).toHaveText(['1 problem', '', ''])
+  await expect(card.getByTestId('headline')).toHaveText('1 problem found. 1 left to decide.')
   const story = card.getByTestId('story')
   await expect(story).toHaveCount(0)
   await openStory(page)
@@ -106,7 +107,7 @@ test('a story opens on request, a bad one is not offered, and a beat leads to it
   await expect(newest).toContainText('does the list show the results of the last one?')
 
   // The map takes the story's place, and Step by step brings it back where it was.
-  await card.getByTestId('extra-map').click()
+  await card.getByTestId('behavior').first().getByTestId('extra-map').click()
   await expect(story).toHaveCount(0)
   await openStory(page)
   await expect(story.getByTestId('story-step')).toContainText('Step 5 of 5')
@@ -166,27 +167,6 @@ test('nothing moves by itself or with reduced motion', async ({ page, server }) 
   expect(await moving()).toBe(0)
 })
 
-test('one line is one point, whatever the tool says about it twice', async ({ page, server }) => {
-  await analyze(page, server, STORY_GUIDE)
-  const points = page.getByTestId('point')
-  // The tool's reason to read line 42 is also the finding's line.
-  await expect(points).toHaveCount(1)
-  await expect(points).toContainText('High impact')
-  await expect(points).toContainText('Data loss')
-  await expect(points).toContainText('Resets every filter, the workspace included.')
-
-  // A line that is only worth reading starts the comment with its question.
-  const newest = page.getByTestId('behavior').filter({ hasText: 'Show the newest results' })
-  await newest.getByRole('button', { name: /Show the newest results/ }).click()
-  const read = newest.getByTestId('point')
-  await expect(read).toContainText('Worth reading')
-  await expect(read).toContainText('Timing')
-  await read.getByTestId('point-comment').click()
-  await expect(read.getByRole('textbox')).toHaveValue(
-    'What cancels a search that is no longer needed?',
-  )
-})
-
 test('a new push takes the review away', async ({ page, server, azureDevOps }) => {
   await analyze(page, server, STORY_GUIDE)
   // Update 3 arrives; once the list of updates is old, the next visit finds it.
@@ -209,7 +189,7 @@ for (const locale of ['en-US', 'pt-BR', 'es-ES']) {
     await analyze(page, server, LONGEST_STORY_GUIDE)
     const card = page.getByTestId('review-card')
     await openStory(page)
-    await card.getByTestId('point-comment').click()
+    await card.getByTestId('problem-comment').click()
     // The inbox keeps its width: a window of 650px leaves the card what a page of 390px would.
     for (const width of [1440, 1024, 700, 650]) {
       await page.setViewportSize({ width, height: 1000 })
@@ -217,7 +197,7 @@ for (const locale of ['en-US', 'pt-BR', 'es-ES']) {
       // Every text stays inside its cell, panel or row; code scrolls in its own box.
       const cut = await card.evaluate((root) => {
         const elements = root.querySelectorAll(
-          '[data-testid^="story-"] *, [data-testid="case"] *, [data-testid="point"] :not(pre, pre *), h3 *',
+          '[data-testid^="story-"] *, [data-testid="case"] *, [data-testid="problem"] :not(pre, pre *), h3 *, h4 *',
         )
         return [...elements].flatMap((element) => {
           const box = element.getBoundingClientRect()
